@@ -11,6 +11,16 @@ import (
 // while the rest scrolls under it.
 var gridMargin = [4]float32{8, 8, 68, 8}
 
+// cellGap is the room between an item's icon and the name under it.
+const cellGap float32 = 6
+
+// gridCellBuild is an item's cell and the slot it shows, kept as the grid
+// builds so that the chosen one can be painted once the whole grid is there.
+type gridCellBuild struct {
+	index int
+	card  ui.Element
+}
+
 // gridBody shows the tab as a grid of cells, empty ones included: they are what
 // gives the tab its arrangement. The cells pack together with no gap, and the
 // page's padding belongs to the grid itself, so that the content scrolls under
@@ -22,22 +32,36 @@ func (v *view) gridBody(c *ui.Context, tab *CategoryNode) {
 		return
 	}
 	m := v.icons()
+	m.titleBox = titleRoom(c, m.gridFont)
 	pv := v.pageState(tab)
 	width, _ := c.Size()
 	room := width - gridMargin[1] - gridMargin[3]
 	pv.gridCols = max(1, int(math.Floor(float64(room/m.cellWidth))))
+	var cells []gridCellBuild
 	ui.Scroll(c).Grow(1).TrackScroll(&pv.gridScroll).Children(func() {
 		ui.Grid(c).Columns(pv.gridCols).Gap(0).Padding(gridMargin[:]...).Role(ui.RoleList).Children(func() {
 			for i := range slots {
-				v.gridCell(c, tab, i, slots[i], m)
+				v.gridCell(c, tab, i, slots[i], m, &cells)
 			}
 		})
 	})
+	// The chosen cell is painted now that the grid is whole: the pointer
+	// coming onto a cell chooses it as that cell builds, so a cell built
+	// before it still has the old choice and would paint itself as chosen
+	// too, lighting two items while the pointer crosses from one to the next.
+	if v.keySelTab == tab.GUID {
+		for _, cell := range cells {
+			if cell.index == v.keySel {
+				cell.card.Background(v.pal.hover)
+			}
+		}
+	}
 }
 
 // gridCell builds one cell: an item card, or the empty cell it may be. The card
 // draws no background of its own; the pointer shows one, as the states do.
-func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *string, m iconMetrics) {
+// cells collects the card built, for the grid to paint if it ends up chosen.
+func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *string, m iconMetrics, cells *[]gridCellBuild) {
 	if guid == nil {
 		v.emptyCell(c, index, m)
 		return
@@ -50,9 +74,10 @@ func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *strin
 	st := v.states[item.GUID]
 	p := v.pal
 
-	card := ui.Column(c).Height(m.cellHeight).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleListItem)
+	card := ui.Column(c).Height(m.cellHeight).Radius(8).Gap(cellGap).
+		AlignItems(ui.Center).Justify(ui.Start).Role(ui.RoleListItem)
 	card.Cursor(ui.CursorPointer)
+	*cells = append(*cells, gridCellBuild{index: index, card: card})
 	// Resting on an item chooses it, as if the keyboard had come to it: the
 	// arrows go on from there. A change of the hovered cell alone chooses,
 	// so arrows can leave the item the pointer still rests on.
@@ -67,9 +92,11 @@ func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *strin
 	}
 	selected := v.keySelTab == tab.GUID && index == v.keySel
 	card.Tooltip(item.Name)
-	// The chosen item and the pointer's item look the same.
+	// The pointer's item looks chosen. The chosen item itself is painted by
+	// the grid once it is whole, so that a choice made here reaches the cells
+	// built before this one (see gridBody).
 	switch {
-	case selected || hovered:
+	case hovered:
 		card.Background(p.hover)
 	case v.isLocated(item.GUID):
 		card.Background(p.accent.Alpha(0.12))
@@ -142,13 +169,14 @@ func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *strin
 				Focusable().FocusRing(false).Focus()
 		}
 		missing := v.app.isMissing(item.GUID)
-		v.itemIcon(c, item, m.gridIcon, item.RunAsAdmin, missing)
+		// The icon sits at a height of its own, so that a name taking two
+		// lines grows down under it rather than lifting it.
+		v.itemIcon(c, item, m.gridIcon, item.RunAsAdmin, missing).Margin(titleTop(m), 0, 0, 0)
 		titleColor := p.text
 		if missing {
 			titleColor = p.muted // the item no longer has anything to launch
 		}
-		ui.Text(c, item.Name).FontSize(m.gridFont).FontWeight(500).MaxLines(2).
-			TextAlign(ui.Center).MaxWidth(m.cellWidth - 8).TextColor(titleColor)
+		v.itemTitle(c, item.Name, m, titleColor)
 
 		// Files land before or after the cell, as its two halves take them.
 		left := ui.Box(c).Key("file-before").Absolute().Top(0).Bottom(0).Left(0).WidthPercent(50)

@@ -1145,6 +1145,88 @@ func TestViewSettingsChoosesIconSize(t *testing.T) {
 	}
 }
 
+// TestViewItemTitleKeepsIconInPlace 验证名字折成两行时图标不被顶上去：一格一行的条目
+// 和一格两行的条目，图标停在格子里的同一高度，第二行只往下长。
+func TestViewItemTitleKeepsIconInPlace(t *testing.T) {
+	app, _, tt := newTestView(t, 720, 460)
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Programs and tools for the long run", Path: "C:/tools/gamma.exe"}
+	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	tt.Frame()
+	// The fallback icon draws the name's first letter, which tells where the
+	// icon sits: a name of one line and a name of two keep their letters at
+	// one height.
+	one, ok := tt.Access("A")
+	if !ok {
+		t.Fatal("no Alpha icon")
+	}
+	two, ok := tt.Access("P")
+	if !ok {
+		t.Fatal("no Programs icon")
+	}
+	label, ok := tt.Access("Programs and tools for the long run")
+	if !ok {
+		t.Fatalf("no Programs label, texts %q", tt.Texts())
+	}
+	if label.Bounds.H <= 20 {
+		t.Fatalf("the test needs a name of two lines, it takes %v", label.Bounds.H)
+	}
+	if one.Bounds.Y != two.Bounds.Y {
+		t.Fatalf("a name of two lines must not lift its icon, %v against %v", two.Bounds.Y, one.Bounds.Y)
+	}
+}
+
+// TestViewItemTitleShrinksLongName 验证一行放不下的名字缩小字号：仅仅差一点的缩到一行，
+// 不会停在原字号上折成两行。
+func TestViewItemTitleShrinksLongName(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "PotPlayerMini64", Path: "C:/tools/gamma.exe"}
+	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	tt.Frame()
+	base := v.icons().gridFont
+	size, ok := v.titleSizes[titleKey{name: "PotPlayerMini64", font: base, width: v.icons().titleWidth()}]
+	if !ok {
+		t.Fatalf("the name must be measured, sizes %v", v.titleSizes)
+	}
+	if size >= base {
+		t.Fatalf("a name that just wraps must shrink, it keeps %v of %v", size, base)
+	}
+	label, ok := tt.Access("PotPlayerMini64")
+	if !ok {
+		t.Fatal("no label")
+	}
+	// One line of type, not the two it would take at the grid's font.
+	if label.Bounds.H > 20 {
+		t.Fatalf("the shrunk name must keep one line, it takes %v", label.Bounds.H)
+	}
+}
+
+// TestViewItemTitleShrinksTwoLines 验证两行才放得下的名字也把字号调小：仍然两行，但比
+// 格子里的字号小，不再顶到格子两边。
+func TestViewItemTitleShrinksTwoLines(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	name := "MobaXterm_Personal_25.0"
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: name, Path: "C:/tools/gamma.exe"}
+	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	tt.Frame()
+	base := v.icons().gridFont
+	size, ok := v.titleSizes[titleKey{name: name, font: base, width: v.icons().titleWidth()}]
+	if !ok {
+		t.Fatalf("the name must be measured, sizes %v", v.titleSizes)
+	}
+	if size >= base {
+		t.Fatalf("a name of two lines must shrink too, it keeps %v of %v", size, base)
+	}
+	label, ok := tt.Access(name)
+	if !ok {
+		t.Fatal("no label")
+	}
+	// Two lines of the grid's font take 32 DIPs; the shrunk name takes less,
+	// and stays within two lines.
+	if h := label.Bounds.H; h <= 20 || h >= 32 {
+		t.Fatalf("the name must keep two lines of smaller type, it takes %v", h)
+	}
+}
+
 // TestViewGridShowsRuntimeOnHover 验证网格单元左上角的时长默认不画，指针移到格子上
 // 才出现；没有时长的条目只画计时图标，不画占位的「--」。
 func TestViewGridShowsRuntimeOnHover(t *testing.T) {
@@ -1171,6 +1253,41 @@ func TestViewGridShowsRuntimeOnHover(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("--") {
 		t.Fatalf("a cell without runtime must not show a placeholder, texts %q", tt.Texts())
+	}
+}
+
+// TestViewHoverLightsOneItem 验证指针从一个条目移到相邻条目时只亮一个：走到的格子
+// 当帧就画上悬停底色，走开的格子当帧必须让出，否则会同时看到两个条目被选中。
+func TestViewHoverLightsOneItem(t *testing.T) {
+	_, _, tt := newTestView(t, 720, 460)
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha cell")
+	}
+	beta, ok := tt.Find("Beta")
+	if !ok {
+		t.Fatal("no Beta cell")
+	}
+	// A point inside each card, left of its icon and clear of its name and of
+	// the runtime in its corner: only the card's own fill colors it.
+	ax, ay := int(alpha.X+alpha.W/2-32), int(alpha.Y+alpha.H/2)
+	bx := int(beta.X + beta.W/2 - 32)
+	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.Frame()
+	lit, dark := tt.Image().At(ax, ay), tt.Image().At(bx, ay)
+	if lit == dark {
+		t.Fatalf("a hovered cell must differ from a resting one, both %v", lit)
+	}
+
+	// One frame, as a window paints one per move: the pointer crossed onto
+	// Beta, so Alpha must let go of the choice in that same frame.
+	tt.Move(beta.X+beta.W/2, beta.Y+beta.H/2)
+	tt.Advance(16 * time.Millisecond)
+	if got := tt.Image().At(ax, ay); got == lit {
+		t.Fatalf("Alpha must let go of the choice at once, it still fills %v", got)
+	}
+	if got := tt.Image().At(bx, ay); got == dark {
+		t.Fatalf("the cell the pointer came onto must light at once, it fills %v", got)
 	}
 }
 
