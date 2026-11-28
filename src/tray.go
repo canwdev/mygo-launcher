@@ -96,7 +96,9 @@ func (a *App) keepInBackground() bool {
 func (a *App) hideWindow() {
 	if a.win != nil {
 		a.win.Hide()
-		releaseMemory()
+		// As on minimize: the sweep runs beside the window rather than
+		// holding up the frame that hides it.
+		go releaseMemory()
 	}
 }
 

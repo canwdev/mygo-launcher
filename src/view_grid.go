@@ -148,7 +148,10 @@ func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *strin
 	if item.GUID == v.folderGUID {
 		v.folderAnchored = true
 	}
-	v.contextMenu(c, card, itemMenuKey(tab.GUID, item.GUID, index), v.itemMenu(item, tab.GUID, index))
+	key := itemMenuKey(tab.GUID, item.GUID, index)
+	v.contextMenu(c, card, key, func() []menuEntry {
+		return v.itemMenu(item, tab.GUID, index)
+	})
 
 	if selected {
 		// Where Enter opens a folder panel, and what the keyboard scrolls to
@@ -222,5 +225,7 @@ func (v *view) emptyCell(c *ui.Context, index int, m iconMetrics) {
 		v.fileDropHalf(box, left, v.tabGUID(), index, true, false, p)
 		v.fileDropHalf(box, right, v.tabGUID(), index+1, true, true, p)
 	})
-	v.contextMenu(c, box, emptyMenuKey(v.tabGUID(), index), v.emptyMenu(index))
+	v.contextMenu(c, box, emptyMenuKey(v.tabGUID(), index), func() []menuEntry {
+		return v.emptyMenu(index)
+	})
 }

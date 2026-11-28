@@ -55,6 +55,10 @@ type App struct {
 	// availability check or a launch; the grid dims them.
 	missing map[string]bool
 
+	// states is the map state() fills for the view each frame, kept so that a
+	// frame does not make another.
+	states map[string]ItemState
+
 	// updates reports whether the updater plugin is used.
 	updates bool
 
@@ -105,9 +109,16 @@ func NewApp() *App {
 	return app
 }
 
-// state reports what the view shows of every item.
+// state reports what the view shows of every item. The map is kept from frame
+// to frame and emptied first: a window rebuilds every frame, and a fresh map of
+// every item each time is garbage the collector sweeps while the window draws.
 func (a *App) state() map[string]ItemState {
-	out := make(map[string]ItemState, len(a.store.Apps))
+	out := a.states
+	if out == nil {
+		out = make(map[string]ItemState, len(a.store.Apps))
+		a.states = out
+	}
+	clear(out)
 	for guid, item := range a.store.Apps {
 		if item == nil {
 			continue
@@ -225,7 +236,9 @@ func (a *App) minimize() {
 		return
 	}
 	a.win.Minimize()
-	releaseMemory()
+	// The sweep runs beside the window: FreeOSMemory collects twice and gives
+	// the memory back, which a frame being drawn should not wait for.
+	go releaseMemory()
 }
 
 // releaseMemory returns to the system what the last frames left behind: a

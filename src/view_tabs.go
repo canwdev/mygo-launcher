@@ -132,7 +132,9 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		} else if v.hoverTab == guid {
 			v.hoverTab = ""
 		}
-		v.contextMenu(c, b, tabMenuKey(guid), v.tabMenu(guid, name))
+		v.contextMenu(c, b, tabMenuKey(guid), func() []menuEntry {
+			return v.tabMenu(guid, name)
+		})
 
 		b.Children(func() {
 			color, weight := p.muted, 500

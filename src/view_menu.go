@@ -1,8 +1,6 @@
 package main
 
 import (
-	"strconv"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,24 +12,33 @@ type menuEntry struct {
 	action func()
 }
 
-// Menu keys name a menu by the element it belongs to, so that two cells of the
-// same item keep their own open state.
-func itemMenuKey(tabGUID, guid string, slot int) string {
-	return "item:" + tabGUID + ":" + guid + ":" + strconv.Itoa(slot)
+// menuKey names a menu by the element it belongs to, so that two cells of the
+// same item keep their own open state. It is a value, not a built string: every
+// cell asks for its key on every frame, and joining strings there would
+// allocate one per cell per frame.
+type menuKey struct {
+	kind    string
+	tabGUID string
+	guid    string
+	slot    int
 }
 
-func emptyMenuKey(tabGUID string, slot int) string {
-	return "empty:" + tabGUID + ":" + strconv.Itoa(slot)
+func itemMenuKey(tabGUID, guid string, slot int) menuKey {
+	return menuKey{kind: "item", tabGUID: tabGUID, guid: guid, slot: slot}
 }
 
-func tabMenuKey(guid string) string { return "tab:" + guid }
+func emptyMenuKey(tabGUID string, slot int) menuKey {
+	return menuKey{kind: "empty", tabGUID: tabGUID, slot: slot}
+}
+
+func tabMenuKey(guid string) menuKey { return menuKey{kind: "tab", guid: guid} }
 
 // menuOpen returns the flag that keeps a context menu open: MyGo's
 // ContextMenuBase shows the menu while it is true, and the menu state lives as
 // long as the element it belongs to.
-func (v *view) menuOpen(key string) *bool {
+func (v *view) menuOpen(key menuKey) *bool {
 	if v.menus == nil {
-		v.menus = map[string]*bool{}
+		v.menus = map[menuKey]*bool{}
 	}
 	open := v.menus[key]
 	if open == nil {
@@ -41,16 +48,16 @@ func (v *view) menuOpen(key string) *bool {
 	return open
 }
 
-// contextMenu gives target a right-click menu of entries, drawn in the window
-// as MyGo draws its popover menus: the items take the keyboard, Escape and a
-// press outside close it.
-func (v *view) contextMenu(c *ui.Context, target ui.Element, key string, entries []menuEntry) {
-	if len(entries) == 0 {
-		return
-	}
+// contextMenu gives target a right-click menu, drawn in the window as MyGo
+// draws its popover menus: the items take the keyboard, Escape and a press
+// outside close it. entries builds the menu's rows, and runs only while the
+// menu shows: a menu that is closed costs nothing to keep on an element, where
+// building its rows for every cell of the grid every frame cost most of a
+// frame's allocations.
+func (v *view) contextMenu(c *ui.Context, target ui.Element, key menuKey, entries func() []menuEntry) {
 	parts := ui.ContextMenuBase(c, target, v.menuOpen(key))
 	parts.Popup(func(panel ui.Element) {
-		v.menuPanel(c, parts, panel, entries)
+		v.menuPanel(c, parts, panel, entries())
 	})
 }
 

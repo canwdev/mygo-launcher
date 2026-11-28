@@ -115,7 +115,7 @@ type view struct {
 
 	// menus keeps whether each context menu shows, by the element it belongs
 	// to, as MyGo's ContextMenuBase asks for.
-	menus map[string]*bool
+	menus map[menuKey]*bool
 
 	// folderGUID is the folder item whose contents the panel lists, "" while
 	// it is closed; folderDir is the folder listed and folderRoot the folder of
