@@ -4,7 +4,9 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -140,20 +142,25 @@ func startProcess(path string, args []string, workDir string, elevated bool) (wi
 	return h, nil
 }
 
+// sessionEnvNames are the logon-session variables CreateEnvironmentBlock leaves
+// out: it builds the block from the registry, while USERNAME / USERDOMAIN are
+// put there by Windows at logon. Without USERNAME a bundled Python app dies in
+// getpass.getuser(), which falls back to the Unix-only pwd module (Anki:
+// ModuleNotFoundError: No module named 'pwd').
+var sessionEnvNames = []string{"USERNAME", "USERDOMAIN"}
+
 // createProcessFreshEnv starts path with an environment block read from the
 // registry now instead of the launcher's own environment: variables the user
 // changed after the launcher started apply to the new process.
 func createProcessFreshEnv(path string, args []string, workDir string) (windows.Handle, error) {
-	var token windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
+	entries, err := freshEnvironment()
+	if err != nil {
 		return 0, err
 	}
-	defer token.Close()
-	var env *uint16
-	if err := windows.CreateEnvironmentBlock(&env, token, false); err != nil {
+	env, err := envBlock(entries)
+	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = windows.DestroyEnvironmentBlock(env) }()
 
 	app, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -184,6 +191,93 @@ func createProcessFreshEnv(path string, args []string, workDir string) (windows.
 	}
 	_ = windows.CloseHandle(pi.Thread)
 	return pi.Process, nil
+}
+
+// freshEnvironment reads the environment from the registry now and adds the
+// session variables CreateEnvironmentBlock leaves out.
+func freshEnvironment() ([]string, error) {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
+		return nil, err
+	}
+	defer token.Close()
+	var block *uint16
+	if err := windows.CreateEnvironmentBlock(&block, token, false); err != nil {
+		return nil, err
+	}
+	defer func() { _ = windows.DestroyEnvironmentBlock(block) }()
+	return withSessionEnv(envStrings(block)), nil
+}
+
+// envStrings splits an environment block into NAME=VALUE entries.
+func envStrings(block *uint16) []string {
+	var entries []string
+	for start := block; start != nil && *start != 0; {
+		n := 0
+		for p := start; *p != 0; p = (*uint16)(unsafe.Add(unsafe.Pointer(p), unsafe.Sizeof(*p))) {
+			n++
+		}
+		entries = append(entries, windows.UTF16ToString(unsafe.Slice(start, n)))
+		start = (*uint16)(unsafe.Add(unsafe.Pointer(start), uintptr(n+1)*unsafe.Sizeof(*start)))
+	}
+	return entries
+}
+
+// envBlock joins entries into a CREATE_UNICODE_ENVIRONMENT block: every entry
+// already ends with a NUL, plus one more for the double NUL that ends the block.
+// The returned pointer points into the slice's array, which stays reachable
+// through it for the CreateProcess call.
+func envBlock(entries []string) (*uint16, error) {
+	buf := make([]uint16, 0, 1024)
+	for _, entry := range entries {
+		units, err := windows.UTF16FromString(entry)
+		if err != nil {
+			return nil, err
+		}
+		buf = append(buf, units...)
+	}
+	buf = append(buf, 0)
+	if len(buf) == 1 {
+		buf = append(buf, 0)
+	}
+	return &buf[0], nil
+}
+
+// withSessionEnv adds the session variables above: the launcher's own copy first
+// (they are fixed at logon and the user cannot change them), and USERNAME from
+// the last segment of USERPROFILE when even that is missing — a launcher started
+// with a bare environment (Task Scheduler, a host that passes a short list) has
+// no USERNAME of its own.
+func withSessionEnv(entries []string) []string {
+	values := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		if name, value, ok := strings.Cut(entry, "="); ok {
+			values[strings.ToUpper(name)] = value
+		}
+	}
+	for _, name := range sessionEnvNames {
+		if values[strings.ToUpper(name)] != "" {
+			continue
+		}
+		value := os.Getenv(name)
+		if value == "" && name == "USERNAME" {
+			if profile := values["USERPROFILE"]; profile != "" {
+				if base := filepath.Base(profile); base != "." && base != `\` {
+					value = base
+				}
+			}
+		}
+		if value != "" {
+			entries = append(entries, name+"="+value)
+			values[strings.ToUpper(name)] = value
+		}
+	}
+	// 补进来的变量排在末尾，按 Windows 的习惯再排一次序（大小写不敏感，
+	// "=C:=..." 这类隐藏条目自然排在最前）。
+	sort.SliceStable(entries, func(i, j int) bool {
+		return strings.ToUpper(entries[i]) < strings.ToUpper(entries[j])
+	})
+	return entries
 }
 
 // startUntracked launches path without returning a process handle, so nothing

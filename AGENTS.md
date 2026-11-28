@@ -303,6 +303,11 @@ F1–F12 可单独用。按下时主窗口可见且聚焦就隐藏，否则 `sho
   `%APPDATA%` 这类变量，其余相对 `absBase`。`expandPath` 展开变量，字段里保留原样。
 - 启动 `.exe` 用 `CreateProcessW` + `CreateEnvironmentBlock` 取当前环境，所以用户之后改的环境
   变量对新进程立即生效；`.bat` / 提权 / shell 目标仍走 `ShellExecuteEx`。
+- `CreateEnvironmentBlock` 只按注册表拼环境，**不带 `USERNAME` / `USERDOMAIN` 这类登录会话变量**
+  （它们由 Windows 在登录时放进环境，不落注册表）。`withSessionEnv` 补这两项：先取启动器自己的
+  副本，没有再从 `USERPROFILE` 推 `USERNAME`。少了 `USERNAME`，捆绑 Python 的程序会在
+  `getpass.getuser()` 里退到 Unix 才有的 `pwd` 模块，启动即崩（Anki 就是这样，报
+  `ModuleNotFoundError: No module named 'pwd'`）。新增会话变量也走这里，别在启动处另拼环境块。
 - 计时器默认关闭，只在开启时跟踪可执行程序（`startTracked`）；关闭时清空 `running`、不结束
   进程、不画时长。`timeableItem` 按扩展名判断，不读磁盘。
 - 可用性检查把缺失条目记在内存 `App.missing`（不写 store），网格据此置灰。
