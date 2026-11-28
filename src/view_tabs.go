@@ -68,16 +68,28 @@ func (v *view) tabChip(c *ui.Context, index int) {
 			b.Background(p.hover)
 		}
 		// The line shows where a dragged page lands: at the left edge of the
-		// chip when the pointer aims before it, at the right edge when after.
-		if overTab && !dragging {
+		// chip when the pointer aims before it, at the right edge when after; a
+		// finger's drag of a chip says the same through its own target.
+		switch {
+		case overTab && !dragging:
 			insertLine(b, true, dropAfter(b, true), p)
+		case v.touchChipDragging() && v.touchDrag.over.tab == guid:
+			insertLine(b, true, v.touchDrag.over.after, p)
+		}
+		// The page a finger holds, or drags, looks lifted too.
+		if v.touchChipSource(guid) {
+			b.Opacity(0.4)
 		}
 
 		// An item dragged over the tab: dropping moves it there, Cmd/Ctrl
 		// copies. Resting on it a moment shows the page, so the drop can aim
 		// at a place in it; files from Explorer do the same.
 		_, overItem := ui.DragOver[dragItem](b)
-		if (overItem || filesOver) && !overTab {
+		// A finger dragging an item onto another page's chip aims at the end of
+		// that page; its own page's chip is no destination, as for the mouse.
+		itemOver := v.touchGrab != nil && v.touchGrab.kind == touchGrabItem && v.touchDrag != nil &&
+			v.touchDrag.over.slot < 0 && v.touchDrag.over.tab == guid && guid != v.tabGUID()
+		if (overItem || filesOver) && !overTab || itemOver {
 			// The chip takes an item: outline it without a border, which would
 			// take room and move its name.
 			b.DrawOver(func(pt *ui.Painter, r ui.Rect) {
@@ -120,8 +132,11 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		if b.Hovered() && v.hoverIgnoredTab != "" && v.hoverIgnoredTab != guid {
 			v.hoverIgnoredTab = ""
 		}
-		// Resting the pointer on a page shows it after a moment.
-		if b.Hovered() && !selected && !overItem && !filesOver && !v.keyboardNav && guid != v.hoverIgnoredTab {
+		// Resting the pointer on a page shows it after a moment. A finger has
+		// no hover: it shows a page by tapping it, and a finger resting on a
+		// chip is how a hold's menu begins, so it must not turn the page under
+		// it while it rests.
+		if b.Hovered() && !selected && !overItem && !filesOver && !v.keyboardNav && !v.touchHolds && guid != v.hoverIgnoredTab {
 			if v.hoverTab != guid {
 				v.hoverTab, v.hoverSince = guid, c.Now()
 			}
@@ -155,6 +170,10 @@ func (v *view) pageInput(ev ui.InputEvent) bool {
 	case ui.InputPointerMove:
 		v.pointerBack()
 	}
+	if ev.Kind == ui.InputScroll && (v.touchState == touchArmed || v.touchState == touchDragging) {
+		// The finger that holds an item moves it, not the grid under it.
+		return true
+	}
 	return v.wheelInput(ev)
 }
 
@@ -169,8 +188,9 @@ func (v *view) pointerBack() {
 // wheelInput switches pages with a vertical wheel when the preference asks, and
 // takes the wheel so that the grid does not scroll. Shift swaps the two: while
 // the wheel switches pages, Shift+wheel scrolls, and while it does not, Shift
-// turns it on. The whole window content is the target; the system's title bar
-// is outside it.
+// turns it on. A finger on the page is not the wheel: its scroll pans the grid,
+// whatever the preference says (trackTouches). The whole window content is the
+// target; the system's title bar is outside it.
 func (v *view) wheelInput(ev ui.InputEvent) bool {
 	if v.folderGUID != "" {
 		// The folder panel takes the wheel: its list scrolls, and nothing turns
@@ -181,6 +201,13 @@ func (v *view) wheelInput(ev ui.InputEvent) bool {
 		return false
 	}
 	if ev.Mods != 0 && ev.Mods != ui.Shift {
+		return false
+	}
+	if ev.Precise && v.touchHolds {
+		// A finger scrolls what it rests on, as it does everywhere: the grid
+		// pans, and no page turns. The wheel's notches are not precise, so the
+		// mouse keeps turning pages, as does a touchpad with no finger down.
+		v.wheelSum = 0
 		return false
 	}
 	if ev.Mods == ui.Shift && v.prefs.WheelPages {
@@ -213,12 +240,40 @@ func (v *view) wheelInput(ev ui.InputEvent) bool {
 	switch {
 	case v.wheelSum >= step:
 		v.wheelSum = 0
-		v.switchPage(1)
+		v.turnPage(1, ev.Precise)
 	case v.wheelSum <= -step:
 		v.wheelSum = 0
-		v.switchPage(-1)
+		v.turnPage(-1, ev.Precise)
 	}
 	return true
+}
+
+// turnPage turns to the next or previous page. A precise scroll's turn waits for
+// the next frame, which knows whether a finger sent it: the platform sends a
+// finger's move and the scroll it makes of it before the frame that would see
+// the finger, and that scroll pans the grid rather than turning the page
+// (view.go's turnPendingPage).
+func (v *view) turnPage(delta int, precise bool) {
+	if precise {
+		v.wheelTurn = delta
+		v.refresh()
+		return
+	}
+	v.switchPage(delta)
+}
+
+// turnPendingPage turns the page a precise scroll asked for, unless a finger on
+// the page sent that scroll.
+func (v *view) turnPendingPage() {
+	if v.wheelTurn == 0 {
+		return
+	}
+	turn := v.wheelTurn
+	v.wheelTurn = 0
+	if v.touchHolds {
+		return // a finger's scroll pans the grid instead
+	}
+	v.switchPage(turn)
 }
 
 // scrollPage scrolls the page's grid by dy, for Shift+wheel while the wheel

@@ -38,7 +38,14 @@ func (v *view) gridBody(c *ui.Context, tab *CategoryNode) {
 	room := width - gridMargin[1] - gridMargin[3]
 	pv.gridCols = max(1, int(math.Floor(float64(room/m.cellWidth))))
 	var cells []gridCellBuild
-	ui.Scroll(c).Grow(1).TrackScroll(&pv.gridScroll).Children(func() {
+	scroll := ui.Scroll(c).Grow(1).TrackScroll(&pv.gridScroll)
+	if v.touchWatching() && tab.GUID == v.tabGUID() {
+		// Where the cells are, for the finger that holds one and drags it: a
+		// hold looks up what it picked up, a drag what it is over (view_touch.go).
+		clear(v.touchCells)
+		v.touchGrid = scroll.Bounds()
+	}
+	scroll.Children(func() {
 		ui.Grid(c).Columns(pv.gridCols).Gap(0).Padding(gridMargin[:]...).Role(ui.RoleList).Children(func() {
 			for i := range slots {
 				v.gridCell(c, tab, i, slots[i], m, &cells)
@@ -104,6 +111,13 @@ func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *strin
 		card.Background(p.accent.Alpha(0.07))
 	}
 
+	if tab.GUID == v.tabGUID() {
+		v.noteTouchCell(index, card)
+	}
+	if d := v.touchDrag; d != nil && d.over.tab == tab.GUID && d.over.slot == index {
+		insertLine(card, true, d.over.after, p)
+	}
+
 	card.Drag(dragItem{guid: item.GUID, slot: index, tab: tab.GUID})
 	// The line shows where the drop lands: at the left edge of the cell when
 	// the pointer aims before it, at the right edge when after it. The cell
@@ -126,6 +140,10 @@ func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *strin
 	if dragging {
 		card.Opacity(0.4)
 		v.itemDraggingNow = true
+	}
+	// An item a finger holds, or drags, looks lifted too.
+	if v.touchSource(tab.GUID, index) {
+		card.Opacity(0.4)
 	}
 
 	if card.Clicked() {
@@ -208,6 +226,10 @@ func (v *view) emptyCell(c *ui.Context, index int, m iconMetrics) {
 	box := ui.Box(c).Height(m.cellHeight).Radius(8)
 	if box.Hovered() {
 		box.Background(p.hover)
+	}
+	v.noteTouchCell(index, box)
+	if d := v.touchDrag; d != nil && d.over.tab == v.tabGUID() && d.over.slot == index {
+		insertLine(box, true, d.over.after, p)
 	}
 	if _, over := ui.DragOver[dragItem](box); over {
 		insertLine(box, true, dropAfter(box, true), p)

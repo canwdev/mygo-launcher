@@ -122,7 +122,8 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - 图标与单元格大小由 `icon_size`（`small` / `medium` / `large`）决定，见 `src/icon_size.go`。
 - **菜单只通过右键打开**，没有 ⋯ 按钮：网格单元、空白和页面胶囊各自用 `src/view_menu.go` 的
   `contextMenu` 挂 `ui.ContextMenuBase` 自绘菜单，打开状态按元素键（`menuKey`，值类型）存在
-  `view.menus`。例外是文件夹条目的面板——那是「打开文件夹」，所以单击展开。
+  `view.menus`。例外是文件夹条目的面板——那是「打开文件夹」，所以单击展开。触屏上按住半秒松手
+  就是右键（MyGo 的触摸手势在抬起时补右键），菜单在手指下也能开。
 - **菜单项惰性构建**：`contextMenu` 收的是返回 `[]menuEntry` 的函数，`Popup` 只在菜单打开时才调它
   （MyGo 的 `Popup` 关闭时连回调都不进）。别改回先建好再传——那会给每个格子每帧建一套菜单和
   闭包，实测占一帧 50% 的分配量。
@@ -136,6 +137,18 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - `page` 始终挂 `HandleInput(wheelInput)`：开启「滚轮切换页面」时竖直滚轮被吃掉并切页，Shift
   则滚动网格；一次事件最多切一页。指针停在胶囊上滚轮切页时，用 `hoverIgnoredTab` 压掉它的
   200ms 悬停切换。
+- **手指不是滚轮**：`page.Touches()` 每帧记下 `touchHolds`，有手指时竖直的精确滚动留给网格，
+  不切页；精确滚动的切页要等下一帧（`turnPendingPage`）确认，因为平台先发手指的移动和它滚动、
+  帧后到（细节见 `docs/TOUCH.md`）。手指停住时胶囊不按悬停切页。测试里别用 `Tester.FingerDown`
+  （会为整个测试进程打开 MyGo 的移动端触摸路径），用 `TouchDown/Move/Up` 加 `Scroll`。
+- **触屏拖拽**（`src/view_touch.go`）：平台把手指的移动只发成滚动，`Drag`/`Dragged` 收不到指针
+  移动，所以条目和页面胶囊由启动器自己的手势拖（`touchGrab` 的 kind 分两者）：跟上一根手指 →
+  按住 500ms 武装并记下源格或源胶囊 → 移动满 8 DIP 开始拖（`pageInput` 吃掉 `InputScroll`，网格
+  和胶囊条都不滚）→ 抬手走 `dropDragged`/`moveItemToTab`（条目）或 `moveTab`（胶囊）。武装的阈值
+  和 MyGo 补右键的相同，所以按住松手仍是平台开的菜单，按住移动才是拖。格子和网格的位置只在跟随
+  手指时记进 `touchCells`/`touchGrid`（`Bounds()` 是上一帧的框，拖动期间布局不动）；胶囊的落点按
+  `tabRects` 的中线算，条末尾的空白放到最后。拖动副本是自绘的 `ui.Overlay`，不是框架
+  `Dragging()` 那份。
 
 ### 键盘与 Tooltip
 

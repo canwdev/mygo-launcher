@@ -29,6 +29,7 @@ Download the installer or portable build for your architecture from [Releases](h
 - **Start at login**: starts in the background when you sign in to Windows; open it from the tray, the hotkey, or by launching it again. Task Manager’s Startup page can turn it off
 - **Appearance**: minimize after launching an item, always on top, light / dark / follow system, custom accent color; replaceable program icon and main window background picture (with adjustable opacity), whole-window opacity, a Windows 11 backdrop (Mica or Acrylic), and a custom window title, with window and tray icons following the theme
 - **Wheel**: switches pages by default, and Shift+wheel scrolls the grid; settings can invert this
+- **Touch**: a tap clicks, a finger pans the grid instead of turning pages, pressing and holding for half a second then lifting opens the context menu, and a hold that moves drags items and pages to another place
 - **Right click**: Properties and the native shell menu for files and folders; the Recycle Bin can be emptied from its menu and its icon follows its state
 - **Language**: Simplified Chinese and English, chosen on first launch from the Windows display language
 - **Environment**: launched programs use the system's current environment variables, so variables changed while the launcher runs take effect immediately

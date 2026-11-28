@@ -102,6 +102,29 @@ type view struct {
 	wheelSum        float32
 	hoverIgnoredTab string
 
+	// touchHolds says a finger rests on the page this frame, and wheelTurn the
+	// page a precise scroll asked for, which the next frame turns unless the
+	// finger was the scroll's. A finger's scroll pans the grid where the wheel
+	// and the touchpad turn pages, and MyGo gives both as precise scrolls, so
+	// the fingers are what tells them apart (view_tabs.go).
+	touchHolds bool
+	wheelTurn  int
+
+	// touchState is what the view makes of the finger it follows: the hold that
+	// picks an item up, the drag that moves it, or the scroll it gives up to.
+	// touchFinger is the finger followed, touchStart when it landed, touchGrab
+	// what the hold picked up, and touchDrag where it drags it (view_touch.go).
+	touchState  touchState
+	touchFinger uint64
+	touchStart  time.Time
+	touchGrab   *touchGrab
+	touchDrag   *touchDrag
+	// touchCells are where the page's cells were in the last frame, by slot, and
+	// touchGrid the grid's box: what a hold picks up and a drag drops on is
+	// looked up there.
+	touchCells map[int]ui.Rect
+	touchGrid  ui.Rect
+
 	// iconTimer redraws the app icons after the accent picker settles;
 	// aboutIcon is the tinted icon of the settings' About row, kept until the
 	// accent or appearance changes.
@@ -312,6 +335,8 @@ func (v *view) view(c *ui.Context) {
 
 	page := ui.Column(c).Fill()
 	page.HandleInput(v.pageInput)
+	v.trackTouches(c, page)
+	v.turnPendingPage()
 	// The whole window takes files dragged from Explorer: those over a tab
 	// chip go to that tab (see tabChip), the rest to the active one.
 	if files := page.DroppedFiles(); len(files) > 0 {
@@ -342,6 +367,7 @@ func (v *view) view(c *ui.Context) {
 	})
 	v.dialogs(c)
 	v.search(c)
+	v.touchPreview(c)
 
 	// What this frame saw of a drag serves the next one.
 	v.itemDragging, v.itemDraggingNow = v.itemDraggingNow, false

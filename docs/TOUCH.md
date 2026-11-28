@@ -1,52 +1,97 @@
 # 触摸与滚动支持
 
-本文记录 MyGo 与 MyGo Launcher 对触摸、触摸板和滚轮的输入支持，供以后决定是否补上触摸屏
-滑动时参考。结论按 MyGo 发布版模块（`go.mod` 的 `require`）的实现整理。
+本文记录鼠标滚轮、触摸板和触摸屏在 MyGo Launcher 里的行为，以及它们来自 MyGo 的哪一层。
+结论按 `go.mod` 的 MyGo 发布版（v0.10.0）整理，发布平台是 Windows。
 
 ## 结论
 
-| 输入方式 | Windows | Linux |
+| 输入 | 主窗口的网格 | 设置、文件夹面板等列表 |
 | --- | --- | --- |
-| 鼠标滚轮（竖直/横向） | 支持，按系统「每次滚动行数」换算，带平滑动画 | 支持 |
-| 精确式触摸板双指滑动 | 支持，按像素跟手，松手有惯性 | 支持 |
-| 触摸板双指捏合 | 支持，Windows 发送为 Ctrl+滚轮，转为 `ui.InputZoom` | 支持 |
-| 触摸屏单指拖动滚动 | **不支持** | 支持 |
-| 触摸屏双指捏合 / 双指滚动 | **不支持** | 支持 |
+| 鼠标滚轮 | 切页（设置 → 行为 → 滚轮切换页面，默认开）；Shift 滚动网格 | 滚动 |
+| 触摸板双指滑动 | 竖直切页；Shift 滚动网格 | 滚动，带惯性 |
+| 触摸板捏合 | 无反应（`ui.InputZoom` 没人接） | 同左 |
+| 触屏轻点 | 点击：启动条目、展开文件夹面板、按按钮 | 同左 |
+| 触屏单指滑动 | **滚动网格，不切页** | 滚动 |
+| 触屏按住 ≥0.5 秒后松手 | 在按下的位置打开右键菜单（条目、空白格、页面胶囊） | 文件夹面板的行打开系统的右键菜单 |
+| 触屏按住 ≥0.5 秒后移动 | **拖动**：条目换位、拖到另一个页面的胶囊上移到该页末尾；页面胶囊换顺序 | —— |
+| 触屏双指 | 捏合（`ui.InputZoom`，没人接）；两指一起移动同样报成滚动 | 同左 |
 
-Windows 是本项目的发布平台，所以触摸屏滑动目前等于没有：界面不会跟手滚动。
+「按下的位置」都指手指落下的地方：MyGo 的触摸手势在手指抬起时才补发一次按下和一次抬起。
 
-## 代码依据（MyGo）
+## MyGo 的 Windows 触摸（v0.10.0）
 
-- Windows 后端的输入入口是 `internal/windows/surface.go`。它只处理
-  `WM_MOUSEWHEEL`（`0x020A`）和 `WM_MOUSEHWHEEL`（`0x020E`）：`wmMouseWheel` 分支把
-  滚轮增量换算成 DIP，`delta % 120 != 0` 时标记 `Precise`，按 `Ctrl+滚轮` 判断触摸板捏合并
-  转成 `PointerZoom`。
-- MyGo 全模块没有 `RegisterTouchWindow`、`WM_TOUCH`、`WM_POINTER`、`WM_GESTURE`、
-  `GetTouchInputInfo` 之类的调用。未注册触摸的窗口由 Windows 把触屏「提升」为鼠标输入，
-  只保留主指针的按下、移动和抬起。
-- `ui/scroll.go` 的滚动容器只消费滚轮/`InputScroll`；没有「拖着内容滚」的实现。滚动条拖动
-  走普通指针事件，触屏可以拖滚动条，但滑块很细，不适合当手势用。
-- Linux 后端另有 `internal/linux/touch.go`：单指拖动转成 `Precise` 的滚动，双指转成
-  `InputZoom`，说明「跟手滚动」在引擎层是现成的，缺的只是 Windows 的触摸消息。
+- `internal/windows/pointer.go` 接管 `WM_POINTERDOWN/UPDATE/UP`：手指的消息不再由
+  `DefWindowProc` 变成鼠标消息（笔的、以及落在网页或标题栏拖动区上的手指除外），而是交给
+  `internal/platform/touch.go` 的 `TouchGesture`。
+- `TouchGesture` 只做四件事：移动小于 `TouchSlop`（8 DIP）且按住不到 `LongPress`（500ms）的算
+  轻点，抬起时补一次左键按下和抬起，位置是落点；按住满 500ms 的补右键；移动超过 8 DIP 的只发
+  精确滚动（`Precise`，没有 `Momentum`）；两根手指的距离发 `PointerZoom`。
+- 所以触屏上**没有指针移动**：驱动不了 `Drag`/`Dragged`，`Element.LongPressed()` 也不会为真——
+  `ui/touch.go` 那套桌面与手机通用的触摸处理只在 ios/android/js 的 `init()` 里由 `enableTouch`
+  打开，Windows 桌面没有开启。
+- 每个手指的 `TouchDown/TouchMove/TouchUp` 照常送到 `ui`：视图问 `Element.Touches()` 才会跟踪
+  它们，落点所在的元素链也在落下时记下。这是启动器认出「手指」的唯一依据。
+- 手指的点按和滚动**没有** `Touch` 标记（`SurfaceEvent.Touch` 只在移动端置位），于是框架把手指
+  当鼠标看：悬停跟着手指走，tooltip 照样可能弹。
 
-## 在本启动器里的表现（Windows）
+## 启动器里怎么用
 
-- 主界面 [wheelInput](../src/view_tabs.go) 会吃掉竖直滚动：滚轮和触摸板双指上下滑默认用于
-  切换页面（`Precise` 事件的阈值是 120 DIP），按住 Shift 才滚动网格；横向 `DX` 不经过它。
-- 设置窗口、文件夹面板等普通 `ui.Scroll` 列表用滚轮和触摸板正常滚动。
-- 触屏上：轻点等于左键点击（点条目会启动），按住移动等于左键拖拽。MyGo 的拖动阈值只有
-  4 DIP，所以在条目上滑动会把条目拖起来，而不是滚动；空白区域滑动没有滚动效果。
+`src/view_tabs.go`：
 
-## 如果要支持 Windows 触摸屏
+- `wheelInput` 只把「没有手指按着」的精确滚动当触摸板：有手指时竖直滚动原样留给网格的
+  `ui.Scroll`，并清掉 `wheelSum`。滚轮的一格不是精确滚动，所以鼠标永远切页。
+- 精确滚动的切页要等到下一帧（`turnPage` → `view.go` 的 `turnPendingPage`）才执行：平台在一条
+  消息里先发手指的移动、再发它滚动，而帧要等 `WM_PAINT`，手指可能已经动了很远。等帧里
+  `trackTouches` 看过之后，是手指就丢掉这一页，只当滚动。滚轮的一格不经过这一步。
+- 页面胶囊的 200ms 悬停切页要求 `!v.touchHolds`：手指没有悬停，停在那里是长按的开始。
 
-需要改 MyGo 的 Windows 后端，本仓库不用动界面代码：
+`src/view_menu.go` 不需要改：按住松手就是普通右键（`ui.menuPress` → Windows 上等抬起再
+`menuRelease`），条目、空白格和页面胶囊的 `ContextMenuBase` 照常打开。
 
-1. 用 `RegisterTouchWindow`（或 `EnableMouseInPointer` + `WM_POINTER*`）接收触点；
-2. 单指拖动转成 `Precise` 的 `InputScroll`（Linux `touch.go` 的做法）；
-3. 双指的距离转成 `InputZoom`，中点移动转成滚动；
-4. 轻点、长按右键等保持系统或自行模拟。
+## 触屏拖拽（`src/view_touch.go`）
 
-升级 MyGo 模块版本后重新构建即可。唯一的启动器侧顾虑是：触屏滑过条目时，
-拖动会先于滚动被识别，可能需要按输入类型区分「条目拖动」和「内容滚动」。
+手指的移动在平台层就变成了滚动，`Drag` 收不到指针移动，所以条目由启动器自己的一条手势拖动，
+和手机上的启动器一样先按住：
 
-本轮决定先不改 MyGo，也不在本仓库另做触摸层，只记录以上结论。
+1. **跟随**（`touchHeld`）：`page.Touches()` 里第一根落下的手指被跟上。它一动超过 8 DIP 就交给
+   MyGo 滚动；按住不动满 500ms 就进入下一步。按住的手指不发事件，帧靠 `c.After(50ms)` 续。
+2. **武装**（`touchArmed`）：按住的落点下面是一个条目格或页面胶囊才算武装（空白格、页面背景不
+   拖），被拿起的那一格或那个胶囊画成半透明。武装的判定和 MyGo 补右键的判定是同一个（500ms、
+   8 DIP），所以按住松手仍然是平台的右键菜单，按住移动才拖。
+3. **拖动**（`touchDragging`）：移动超过 8 DIP 进入拖动，`pageInput` 把所有 `InputScroll` 吃掉，
+   网格和胶囊条都不再滚；`ui.Overlay` 在手指下画一份副本（条目是一格，页面是一个胶囊）。
+4. **落点**：每帧按手指位置查（`touchDropAt`）。拖条目时：另一个页面的胶囊把它移到那里末尾，当前
+   页的格子按左右半边插在它前面或后面，网格的其余部分放到页末。拖页面时只看胶囊条：按各个胶囊
+   的中线决定插在哪个前面，条末尾的空白放到最后。格子位置在构建时记进 `touchCells`（`Bounds()`，
+   窗口 DIP），拖动期间布局不动，所以一直准。
+5. **落地**：抬手用 `dropTouchDrag` 落到现成的 `dropDragged`/`moveItemToTab`/`moveTab`，和第二根
+   手指、`TouchCanceled` 取消时什么都不做。
+
+限制（都是有意留的）：拖到网格边缘不会自动滚；胶囊条也不会因为手指停在边上而滚动；不能把条目
+拖到另一个页面的某个格子里（只能经胶囊放到那个页面的末尾），因为别的页面没有构建。
+
+## 不改 MyGo 做不到的
+
+- 滚动的惯性和越界回弹：`TouchGesture` 不发 `Momentum`，桌面的 `ui/touch.go` 没开。
+- 双指捏合没有消费者；要缩放网格得自己接 `ui.InputZoom`。
+- 手指下的 hover 和 tooltip 照旧（`Touch` 标记没置位）。
+- 8 DIP 和 500ms 写死在 `internal/platform/touch.go`，不能调。
+- 按住就弹菜单（不等松手）做不到：自己弹会恰好在松手时撞上平台补的那次右键。
+- 拖动时跟着手指的副本是启动器画的，不是框架的 `Drag` 预览。
+
+## 如果 MyGo 在 Windows 桌面上打开触摸处理
+
+`ui/touch.go` 一旦在桌面启用，滚动、长按和拖动都由它接管：手指拖 `Drag` 元素会直接拖起来
+（`draggableAlong`），长按优先给 `drags()` 的元素进入拖动，滚动带惯性。届时：
+
+- 删掉启动器的 `view_touch.go`、`trackTouches`/`turnPendingPage` 和 `gridBody`/`gridCell` 里的
+  触屏钩子，改回框架的 `Drag`；
+- 注意它的 `longPress` 对可拖动元素是「按住 → 拖动」优先，按住再松手会当成点击（在 `Tester`
+  的移动端路径上实测过），和现在 Windows 平台松手弹菜单不一样。
+
+## 测试
+
+`src/view_touch_test.go` 用 `tt.TouchDown/Move/Up` 加 `tt.Scroll(..., Precise)` 模拟后端发来的
+那一串事件。**不要用 `tt.FingerDown`**：它会为整个测试进程打开 `enableTouch`，让后面的测试都跑
+在移动端的触摸路径上。按住要一帧一帧地推进（`holdFinger`）：静止的手指不发事件，能看见 500ms
+过去的帧来自 `After`，而 Tester 的时钟只有 `Advance` 会走到那里。
