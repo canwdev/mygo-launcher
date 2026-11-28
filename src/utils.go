@@ -1,12 +1,24 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 )
+
+// jsonBOM is the byte order mark an editor on Windows puts at the start of a
+// file it saves as UTF-8. JSON has no room for it: a decoder rejects the whole
+// document, which would read a file the user edited by hand as empty.
+var jsonBOM = []byte{0xEF, 0xBB, 0xBF}
+
+// withoutBOM drops a leading byte order mark, so that the JSON a file holds is
+// read whether an editor added one or not.
+func withoutBOM(data []byte) []byte {
+	return bytes.TrimPrefix(data, jsonBOM)
+}
 
 func sanitizeBase(name string) string {
 	base := strings.Map(func(r rune) rune {

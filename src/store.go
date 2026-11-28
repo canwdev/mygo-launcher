@@ -201,6 +201,7 @@ func settingsMissingKey(data []byte, key string) bool {
 // ok=false means the content is not valid JSON: a file caught mid-edit must not
 // be taken as an empty store.
 func parseStore(data []byte) (AppStore, bool) {
+	data = withoutBOM(data)
 	var store AppStore
 	if err := json.Unmarshal(data, &store); err != nil {
 		return AppStore{}, false

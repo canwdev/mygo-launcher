@@ -340,3 +340,26 @@ func TestSettingsShowsAppearanceRows(t *testing.T) {
 		t.Fatalf("a chosen picture must show its opacity, texts %q", settings.Texts())
 	}
 }
+
+// TestPrefsTolerateBOM 验证带 BOM 的 ui-state.json 照常读出来，而不是静默回落到
+// 默认设置：记事本保存会加这个 BOM，回落等于把用户的设置清空一次。
+func TestPrefsTolerateBOM(t *testing.T) {
+	old := absBase
+	absBase = t.TempDir()
+	t.Cleanup(func() { absBase = old })
+	if err := os.MkdirAll(filepath.Join(absBase, dataDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"theme":"dark","accent":"bang-4","window_material":"mica","icon_size":"large"}`
+	path := filepath.Join(dataBase(), uiStateFile)
+	if err := os.WriteFile(path, append([]byte{0xEF, 0xBB, 0xBF}, body...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prefs, ok := readPrefs()
+	if !ok {
+		t.Fatal("a leading BOM must not make the preferences unreadable")
+	}
+	if prefs.Theme != "dark" || prefs.Accent != "bang-4" || prefs.WindowMaterial != "mica" {
+		t.Fatalf("the preferences must read through the BOM, got %+v", prefs)
+	}
+}

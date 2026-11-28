@@ -87,7 +87,7 @@ func readPrefs() (uiPrefs, bool) {
 		// that cannot be read or parsed is not.
 		return p, os.IsNotExist(err)
 	}
-	if err := json.Unmarshal(data, &p); err != nil {
+	if err := json.Unmarshal(withoutBOM(data), &p); err != nil {
 		return defaultPrefs(), false
 	}
 	switch p.Theme {

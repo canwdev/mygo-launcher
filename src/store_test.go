@@ -205,3 +205,24 @@ func TestConvertItemPathsRoundTrip(t *testing.T) {
 		t.Fatalf("working directory must be relative again: %q", item.WorkingDir)
 	}
 }
+
+// TestStoreToleratesBOM 验证记事本之类保存时写的 UTF-8 BOM 不会让 store 被当成
+// 无效 JSON：用户手改的数据必须照常读进来。
+func TestStoreToleratesBOM(t *testing.T) {
+	body := `{"apps":{"a":{"guid":"a","name":"Alpha","path":"C:/tools/alpha.exe"}},"categories":[{"name":"T","slots":["a"]}],"settings":{"auto_time":true}}`
+	plain, ok := parseStore([]byte(body))
+	if !ok || plain.Apps["a"] == nil {
+		t.Fatalf("the store without a BOM must read, ok=%v", ok)
+	}
+	withBOM, ok := parseStore(append([]byte{0xEF, 0xBB, 0xBF}, body...))
+	if !ok {
+		t.Fatal("a leading BOM must not make the store invalid")
+	}
+	item := withBOM.Apps["a"]
+	if item == nil || item.Name != "Alpha" {
+		t.Fatalf("the item must read through the BOM, got %+v", item)
+	}
+	if withBOM.Settings.AutoHide != plain.Settings.AutoHide {
+		t.Fatalf("the settings must read the same, %+v != %+v", withBOM.Settings, plain.Settings)
+	}
+}
