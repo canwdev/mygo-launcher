@@ -121,8 +121,11 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   **之后**构建（否则点击落在半区），它自己也注册成文件放置区，并始终构建以保证元素 ID 稳定。
 - 图标与单元格大小由 `icon_size`（`small` / `medium` / `large`）决定，见 `src/icon_size.go`。
 - **菜单只通过右键打开**，没有 ⋯ 按钮：网格单元、空白和页面胶囊各自用 `src/view_menu.go` 的
-  `contextMenu` 挂 `ui.ContextMenuBase` 自绘菜单，打开状态按元素键存在 `view.menus`。例外是
-  文件夹条目的面板——那是「打开文件夹」，所以单击展开。
+  `contextMenu` 挂 `ui.ContextMenuBase` 自绘菜单，打开状态按元素键（`menuKey`，值类型）存在
+  `view.menus`。例外是文件夹条目的面板——那是「打开文件夹」，所以单击展开。
+- **菜单项惰性构建**：`contextMenu` 收的是返回 `[]menuEntry` 的函数，`Popup` 只在菜单打开时才调它
+  （MyGo 的 `Popup` 关闭时连回调都不进）。别改回先建好再传——那会给每个格子每帧建一套菜单和
+  闭包，实测占一帧 50% 的分配量。
 - 条目菜单始终有「插入空白」；菜单项不预先查磁盘，路径不存在时由 `App.reveal` /
   `App.updateIcon` 返回 `PathMissing` 再提示。
 - 单元单击即启动（文件夹条目例外，单击开 `src/view_folder.go` 的面板：逐层进入、文件用系统
@@ -288,6 +291,15 @@ F1–F12 可单独用。按下时主窗口可见且聚焦就隐藏，否则 `sho
 - 「不在任务栏显示」（`tray_only`）用 `SkipTaskbar` + `DisableMinimize`，依赖托盘存在，所以
   后台关闭时禁用；它只去掉任务栏按钮，**Alt+Tab 里仍有窗口**。
 - 托盘悬停提示只显示窗口标题，不带安装路径；`findMainWindow` 因此不按标题找窗口。
+
+## Win32 回调
+
+`syscall.NewCallback` 占的是 Go 运行时回调表里的**一个永久槽位**，表大小 2000，没有归还的
+API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumWindowsCallback` /
+`enumChildCallback`），每次枚举复用，状态走包级变量（`windowScanNow` / `childScanNow`，各带
+一把锁）。**别在函数里现建回调**——`listRunningWindows` 每打开一次窗口选择器就跑一次，两千次
+就把进程打死在 `too many callback functions` 上。`TestListRunningWindowsKeepsOneCallback`
+跑满 2100 轮看着这条（`-short` 下跳过）。
 
 ## 数据
 
