@@ -1398,6 +1398,26 @@ func (msgs Messages) IconSizeHint() string {
 	return Catalog.Format(msgs.locale, "iconSizeHint", nil)
 }
 
+// ItemNameFit says "Fit item names"
+// in the language the app shows.
+func ItemNameFit() string { return In(i18n.Locale()).ItemNameFit() }
+
+// ItemNameFit says "Fit item names"
+// in the language of msgs.
+func (msgs Messages) ItemNameFit() string {
+	return Catalog.Format(msgs.locale, "itemNameFit", nil)
+}
+
+// ToggleItemNameFit says "Toggle fitting item names"
+// in the language the app shows.
+func ToggleItemNameFit() string { return In(i18n.Locale()).ToggleItemNameFit() }
+
+// ToggleItemNameFit says "Toggle fitting item names"
+// in the language of msgs.
+func (msgs Messages) ToggleItemNameFit() string {
+	return Catalog.Format(msgs.locale, "toggleItemNameFit", nil)
+}
+
 // ProgramIcon says "Program icon"
 // in the language the app shows.
 func ProgramIcon() string { return In(i18n.Locale()).ProgramIcon() }

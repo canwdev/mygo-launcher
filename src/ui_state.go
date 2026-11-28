@@ -17,6 +17,10 @@ type uiPrefs struct {
 	Accent    string `json:"accent,omitempty"`    // preset id or #rrggbb; empty is blue
 	Language  string `json:"language,omitempty"`  // auto, en or zh-Hans
 	IconSize  string `json:"icon_size,omitempty"` // small, medium or large
+	// ItemNameFit sets an item's name tighter, and smaller where that is what
+	// it takes, so that a long name keeps one line instead of wrapping into
+	// two. It is off unless the settings turn it on.
+	ItemNameFit bool `json:"item_name_fit,omitempty"`
 	// GPU draws with the graphics card; off draws in memory to keep the
 	// footprint low. The renderer is chosen when the window opens.
 	GPU bool `json:"gpu,omitempty"`

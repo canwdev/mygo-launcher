@@ -37,10 +37,10 @@ type view struct {
 	// states is what the app reports of each item for this frame.
 	states map[string]ItemState
 
-	// titleSizes keeps the size each item's name is drawn at, by the name and
-	// the metrics it was measured with, so that a frame measures a name once
-	// (see view.titleFit).
-	titleSizes map[titleKey]float32
+	// titles keeps the size and the letter spacing each item's name is drawn
+	// at, by the name and the metrics it was measured with, so that a frame
+	// measures a name once (see view.titleFit).
+	titles map[titleKey]title
 
 	// pending holds state changes asked for while the view was building, which
 	// run before the next build pass, so a collection is never changed in the

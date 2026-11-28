@@ -1,8 +1,10 @@
 package main
 
 import (
+	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -50,14 +52,14 @@ func (v *view) runtimeField(c *ui.Context, item *AppItem, st ItemState) ui.Eleme
 	return field
 }
 
-// titleMinSize is the smallest size an item's name shrinks to: a name still too
-// long for two lines at that size is cut with an ellipsis.
-const titleMinSize float32 = 9
+// titleTight is the most of its width a name may lose to letter spacing, of the
+// size of its type: the letters of a long name sit closer, as a label of a
+// launchpad's tile does, but never so close that they touch.
+const titleTight float32 = 0.04
 
-// titleTwoLine is the size a name that needs two lines is drawn at, against the
-// grid's font: a long name takes two lines, and smaller type there keeps the
-// cells even and the words from running edge to edge.
-const titleTwoLine float32 = 0.85
+// titleMinSize is the smallest size an item's name shrinks to: what one line
+// cannot hold at that size is set in two, and the ellipsis cuts what is left.
+const titleMinSize float32 = 10
 
 // titleRoom is the room a name keeps under its icon: two lines of the grid's
 // font, whether the name wraps to them or not. A line is measured at four times
@@ -86,70 +88,94 @@ type titleKey struct {
 	width float32
 }
 
-// titleFit is the size an item's name is drawn at. A name that keeps one line at
-// a smaller size takes it, down to titleMinSize: a name a little smaller reads
-// better than one wrapped in two lines. A name too long for one line even then
-// keeps two, at titleTwoLine of the grid's font, and smaller where it needs more
-// room than two lines, down to titleMinSize, where the ellipsis cuts what is
-// left. A name measured once is kept, as every frame builds the page anew.
-func (v *view) titleFit(c *ui.Context, name string, m iconMetrics) float32 {
-	width := m.titleWidth()
+// title is how an item's name is drawn: the size of its type, and how tightly
+// its letters sit.
+type title struct {
+	size    float32
+	spacing float32
+}
+
+// titleFit is how an item's name is drawn so that it keeps one line: a name
+// wider than its cell first loses letter spacing, no more than titleTight of its
+// size, and then shrinks as little as it takes, down to titleMinSize. A name too
+// long for one line even there is drawn smallest and tightest, and takes two
+// lines as before. A name measured once is kept, as every frame builds the page
+// anew.
+func (v *view) titleFit(c *ui.Context, name string, m iconMetrics) title {
+	base, width := m.gridFont, m.titleWidth()
+	fitted := title{size: base}
 	if width <= 0 || name == "" {
-		return m.gridFont
+		return fitted
 	}
-	key := titleKey{name: name, font: m.gridFont, width: width}
-	if size, ok := v.titleSizes[key]; ok {
-		return size
+	key := titleKey{name: name, font: base, width: width}
+	if kept, ok := v.titles[key]; ok {
+		return kept
 	}
-	line := titleLine(c, m.gridFont)
-	smallest := max(titleMinSize, m.gridFont*0.7)
-	// largest is the largest size at or below the grid's font where the name
-	// keeps within lines lines, and 0 where none of them, down to the smallest,
-	// holds it.
-	largest := func(lines int) float32 {
-		room := float32(lines)*line + 0.5
-		for size := m.gridFont; size >= smallest; size -= 0.5 {
-			if _, h := c.MeasureText(width, ui.Span{Text: name, Size: size, Weight: 500}); h <= room {
-				return size
+	if w := titleWidthAt(c, name, base, 0); w > width {
+		// A letter of the name takes the spacing after it, so the width a name
+		// loses is its letters times the spacing taken away, and its advances
+		// grow with its size.
+		letters := float32(utf8.RuneCountInString(name))
+		smallest := max(titleMinSize, base*0.7)
+		fitted = title{size: smallest, spacing: -titleTight * smallest}
+		for size := base; ; size -= 0.5 {
+			if size < smallest {
+				size = smallest
+			}
+			tightest := -titleTight * size
+			need := (width - w*size/base) / letters
+			if need >= tightest {
+				// Rounding of the type can leave the name a little over the
+				// cell, so the spacing is tightened until it holds.
+				for spacing := roundSpacing(min(need, 0)); spacing >= tightest; spacing = roundSpacing(spacing - 0.05) {
+					if titleWidthAt(c, name, size, spacing) <= width {
+						return v.keepTitle(key, title{size: size, spacing: spacing})
+					}
+				}
+			}
+			if size == smallest {
+				break
 			}
 		}
-		return 0
 	}
-	size := smallest
-	if one := largest(1); one > 0 {
-		size = one
-	} else if two := largest(2); two > 0 {
-		// Two lines: a size down from the grid's font, so that a long name is
-		// smaller than the names around it and its lines stay clear of the
-		// cell's edges.
-		size = max(min(two, halfStep(m.gridFont*titleTwoLine)), smallest)
-	}
-	if v.titleSizes == nil {
-		v.titleSizes = map[titleKey]float32{}
-	} else if len(v.titleSizes) >= 4096 {
-		clear(v.titleSizes) // names renamed away must not pile up
-	}
-	v.titleSizes[key] = size
-	return size
+	return v.keepTitle(key, fitted)
 }
 
-// titleLine is the height the text system counts a line of type at, whatever
-// the size of the type: a name's height against it counts the lines it wraps
-// into, which is how a name is told apart from one that takes two.
-func titleLine(c *ui.Context, size float32) float32 {
-	_, h := c.MeasureText(0, ui.Span{Text: "M", Size: size, Weight: 500})
-	return max(h, size)
+// keepTitle remembers how a name is drawn, and returns it.
+func (v *view) keepTitle(key titleKey, fitted title) title {
+	if v.titles == nil {
+		v.titles = map[titleKey]title{}
+	} else if len(v.titles) >= 4096 {
+		clear(v.titles) // names renamed away must not pile up
+	}
+	v.titles[key] = fitted
+	return fitted
 }
 
-// halfStep rounds a size down to half a DIP, the steps sizes are chosen in.
-func halfStep(size float32) float32 { return float32(int(size*2)) / 2 }
+// titleWidthAt is the width a name takes on one line at size, with spacing after
+// each of its letters.
+func titleWidthAt(c *ui.Context, name string, size, spacing float32) float32 {
+	w, _ := c.MeasureText(0, ui.Span{Text: name, Size: size, Weight: 500, LetterSpacing: spacing})
+	return w
+}
+
+// roundSpacing rounds a letter spacing down to a hundredth of a DIP, tighter
+// than it was, so that the name it is measured for keeps inside its cell.
+func roundSpacing(spacing float32) float32 {
+	return float32(math.Floor(float64(spacing)*100)) / 100
+}
 
 // itemTitle draws an item's name under its icon: the room of two lines whether
-// the name takes them or not, and the size that keeps it within them.
+// the name takes them or not, at the size and spacing the settings ask for.
 func (v *view) itemTitle(c *ui.Context, name string, m iconMetrics, color ui.Color) {
+	t := title{size: m.gridFont}
+	if v.prefs.ItemNameFit {
+		t = v.titleFit(c, name, m)
+	}
 	ui.Box(c).Height(m.titleBox).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, name).FontSize(v.titleFit(c, name, m)).FontWeight(500).MaxLines(2).
-			TextAlign(ui.Center).MaxWidth(m.titleWidth()).TextColor(color)
+		ui.Text(c, name).FontSize(t.size).FontWeight(500).MaxLines(2).
+			LetterSpacing(t.spacing).TextAlign(ui.Center).
+			MaxWidth(m.titleWidth()).TextColor(color)
 	})
 }
 

@@ -136,6 +136,8 @@
   "custom": "自定义",
   "iconSize": "图标大小",
   "iconSizeHint": "网格中图标与单元格的大小",
+  "itemNameFit": "名称适应宽度",
+  "toggleItemNameFit": "切换名称适应宽度",
   "programIcon": "程序图标",
   "windowTitle": "窗口标题",
   "chooseIcon": "选择图标…",

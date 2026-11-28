@@ -311,6 +311,11 @@ func (v *view) settingsAppearance(c *ui.Context, m locales.Messages, group setti
 				v.changedSettings()
 			}
 		})
+		row(m.ItemNameFit(), "", func() {
+			if ui.Switch(c, &v.prefs.ItemNameFit).Label(m.ToggleItemNameFit()).Changed() {
+				v.changedSettings()
+			}
+		})
 		row(m.ProgramIcon(), "", func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				if icon := v.aboutIconImage(); icon != nil {

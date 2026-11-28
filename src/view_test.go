@@ -1145,6 +1145,30 @@ func TestViewSettingsChoosesIconSize(t *testing.T) {
 	}
 }
 
+// TestViewSettingsFitsItemNames 验证「名称适应宽度」默认关闭，开关写回 ui-state.json。
+func TestViewSettingsFitsItemNames(t *testing.T) {
+	_, v, _ := newTestView(t, 720, 460)
+	if v.prefs.ItemNameFit {
+		t.Fatal("fitting item names must be off by default")
+	}
+	settings := newTestSettings(t, v)
+	if err := settings.Click("Toggle fitting item names"); err != nil {
+		t.Fatalf("fit item names: %v", err)
+	}
+	if !v.prefs.ItemNameFit {
+		t.Fatal("the toggle must turn fitting names on")
+	}
+	if !loadPrefs().ItemNameFit {
+		t.Fatal("the setting must be saved")
+	}
+	if err := settings.Click("Toggle fitting item names"); err != nil {
+		t.Fatalf("fit item names again: %v", err)
+	}
+	if v.prefs.ItemNameFit {
+		t.Fatal("the toggle must turn fitting names off")
+	}
+}
+
 // TestViewItemTitleKeepsIconInPlace 验证名字折成两行时图标不被顶上去：一格一行的条目
 // 和一格两行的条目，图标停在格子里的同一高度，第二行只往下长。
 func TestViewItemTitleKeepsIconInPlace(t *testing.T) {
@@ -1175,55 +1199,71 @@ func TestViewItemTitleKeepsIconInPlace(t *testing.T) {
 	}
 }
 
-// TestViewItemTitleShrinksLongName 验证一行放不下的名字缩小字号：仅仅差一点的缩到一行，
-// 不会停在原字号上折成两行。
-func TestViewItemTitleShrinksLongName(t *testing.T) {
+// TestViewItemTitleFitsOneLine 验证一行放不下的名字压到一行：字距只收紧一点（字母之间仍
+// 有间隙），不够时再把字号缩小，最终占一行。
+func TestViewItemTitleFitsOneLine(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
-	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "PotPlayerMini64", Path: "C:/tools/gamma.exe"}
-	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
-	tt.Frame()
-	base := v.icons().gridFont
-	size, ok := v.titleSizes[titleKey{name: "PotPlayerMini64", font: base, width: v.icons().titleWidth()}]
-	if !ok {
-		t.Fatalf("the name must be measured, sizes %v", v.titleSizes)
-	}
-	if size >= base {
-		t.Fatalf("a name that just wraps must shrink, it keeps %v of %v", size, base)
-	}
-	label, ok := tt.Access("PotPlayerMini64")
-	if !ok {
-		t.Fatal("no label")
-	}
-	// One line of type, not the two it would take at the grid's font.
-	if label.Bounds.H > 20 {
-		t.Fatalf("the shrunk name must keep one line, it takes %v", label.Bounds.H)
-	}
-}
-
-// TestViewItemTitleShrinksTwoLines 验证两行才放得下的名字也把字号调小：仍然两行，但比
-// 格子里的字号小，不再顶到格子两边。
-func TestViewItemTitleShrinksTwoLines(t *testing.T) {
-	app, v, tt := newTestView(t, 720, 460)
-	name := "MobaXterm_Personal_25.0"
+	v.prefs.ItemNameFit = true
+	name := "VhdManager_x64"
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: name, Path: "C:/tools/gamma.exe"}
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
 	tt.Frame()
-	base := v.icons().gridFont
-	size, ok := v.titleSizes[titleKey{name: name, font: base, width: v.icons().titleWidth()}]
+	m := v.icons()
+	title, ok := v.titles[titleKey{name: name, font: m.gridFont, width: m.titleWidth()}]
 	if !ok {
-		t.Fatalf("the name must be measured, sizes %v", v.titleSizes)
+		t.Fatalf("the name must be measured, titles %v", v.titles)
 	}
-	if size >= base {
-		t.Fatalf("a name of two lines must shrink too, it keeps %v of %v", size, base)
+	if title.spacing < -titleTight*title.size || title.spacing > 0 {
+		t.Fatalf("the letters must stay apart, spacing %v at size %v", title.spacing, title.size)
 	}
 	label, ok := tt.Access(name)
 	if !ok {
 		t.Fatal("no label")
 	}
-	// Two lines of the grid's font take 32 DIPs; the shrunk name takes less,
-	// and stays within two lines.
-	if h := label.Bounds.H; h <= 20 || h >= 32 {
-		t.Fatalf("the name must keep two lines of smaller type, it takes %v", h)
+	alpha, ok := tt.Access("Alpha")
+	if !ok {
+		t.Fatal("no Alpha label")
+	}
+	// One line, not the two this name takes at the grid's font.
+	if label.Bounds.H*1.5 > alpha.Bounds.H*2 {
+		t.Fatalf("the name must keep one line, it takes %v against one line's %v", label.Bounds.H, alpha.Bounds.H)
+	}
+
+	// Turned off, the name is set as it always was: the grid's font, wrapped.
+	v.prefs.ItemNameFit = false
+	tt.Frame()
+	if label, ok := tt.Access(name); !ok || label.Bounds.H < alpha.Bounds.H*1.5 {
+		t.Fatalf("with the setting off the name must wrap again, it takes %v", label.Bounds.H)
+	}
+}
+
+// TestViewItemTitleShrinksWhatOneLineCannotHold 验证一行怎么都放不下的名字缩到最小字号，仍然
+// 两行，并且字距不会挤到极限以外。
+func TestViewItemTitleShrinksWhatOneLineCannotHold(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	v.prefs.ItemNameFit = true
+	name := "MobaXterm_Personal_25.0"
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: name, Path: "C:/tools/gamma.exe"}
+	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	tt.Frame()
+	m := v.icons()
+	title := v.titles[titleKey{name: name, font: m.gridFont, width: m.titleWidth()}]
+	if title.size != max(titleMinSize, m.gridFont*0.7) {
+		t.Fatalf("a name too long for one line must shrink as far as it goes, it keeps %v", title.size)
+	}
+	if title.spacing < -titleTight*title.size {
+		t.Fatalf("the letters must stay apart, spacing %v at size %v", title.spacing, title.size)
+	}
+	label, ok := tt.Access(name)
+	if !ok {
+		t.Fatal("no label")
+	}
+	alpha, ok := tt.Access("Alpha")
+	if !ok {
+		t.Fatal("no Alpha label")
+	}
+	if label.Bounds.H < alpha.Bounds.H*1.5 {
+		t.Fatalf("the name must keep two lines, it takes %v against one line's %v", label.Bounds.H, alpha.Bounds.H)
 	}
 }
 

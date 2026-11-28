@@ -136,6 +136,8 @@
   "custom": "Custom",
   "iconSize": "Icon size",
   "iconSizeHint": "The size of icons and cells in the grid",
+  "itemNameFit": "Fit item names",
+  "toggleItemNameFit": "Toggle fitting item names",
   "programIcon": "Program icon",
   "windowTitle": "Window title",
   "chooseIcon": "Choose icon…",
