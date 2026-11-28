@@ -303,4 +303,12 @@ func (a *App) pruneIcons() {
 			_ = os.Remove(filepath.Join(full, e.Name()))
 		}
 	}
+	// The decoded images go with the files: an item deleted this way took its
+	// icon file with it, and a bitmap kept for it in memory would never be
+	// drawn again.
+	for icon := range a.icons {
+		if (isAutoIcon(icon) || isCustomIcon(icon)) && !referenced[filepath.Base(icon)] {
+			delete(a.icons, icon)
+		}
+	}
 }
