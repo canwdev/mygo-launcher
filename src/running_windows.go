@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -48,78 +49,109 @@ const (
 	appsFolderPrefix = `shell:AppsFolder\`
 )
 
+// windowScan is what one walk of the top-level windows gathers. The callback
+// that fills it is made once for the process rather than once per walk:
+// syscall.NewCallback takes a slot in a fixed table that is never given back,
+// and a slot per opening of the window picker would use the table up and take
+// the app down with "too many callback functions".
+type windowScan struct {
+	self uint32
+	seen map[string]bool
+	out  []runningWindow
+}
+
+// The walk in progress: Windows' callback takes no context of its own, and
+// handing a pointer through the lParam would be a uintptr the pointer checker
+// rightly questions. The lock makes a second walk wait for the first.
+var (
+	windowScanMu  sync.Mutex
+	windowScanNow *windowScan
+)
+
+// enumWindowsCallback is scanWindow as Windows can call it, made for the life
+// of the process (see windowScan).
+var enumWindowsCallback = syscall.NewCallback(scanWindow)
+
 // listRunningWindows lists the programs with a visible top-level window, one
 // per executable: further windows of the same program are left out, as the
 // picker adds the program, not a window.
 func listRunningWindows() []runningWindow {
-	self := uint32(os.Getpid())
-	seen := map[string]bool{}
-	var out []runningWindow
-	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
-		if visible, _, _ := procIsWindowVisible.Call(hwnd); visible == 0 {
-			return 1
-		}
-		if style, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle); uint32(style)&wsExToolWindow != 0 {
-			return 1
-		}
-		// Owned windows are dialogs and popups of another window; the picker
-		// adds their program through the owner.
-		if owner, _, _ := procGetWindowOwner.Call(hwnd, gwOwner); owner != 0 {
-			return 1
-		}
-		title := strings.TrimSpace(windowTitle(hwnd))
-		if title == "" || title == "Program Manager" {
-			return 1
-		}
-		// A cloaked window is one the shell keeps for a packaged app that is
-		// not on screen, as its start tile's hidden copy.
-		var cloaked uint32
-		if r, _, _ := procDwmGetWindowAttr.Call(hwnd, dwmwaCloaked,
-			uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked)); r == 0 && cloaked != 0 {
-			return 1
-		}
-		var pid uint32
-		procGetWindowThreadProcess.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if pid == 0 || pid == self {
-			return 1
-		}
-		path, ok := processImage(pid)
-		if !ok || path == "" {
-			return 1
-		}
-		// A packaged app's window is a frame of ApplicationFrameHost: the app
-		// owns one of its child windows, and its AUMID is what starts it.
-		if isFrameWindow(hwnd, path) {
-			appID, appPID, ok := hostedApp(hwnd)
-			if !ok {
-				return 1
-			}
-			path, pid = appsFolderPrefix+appID, appPID
-		} else {
-			// The shell's own surfaces are not programs to add.
-			switch strings.ToLower(filepath.Base(path)) {
-			case "textinputhost.exe", "shellexperiencehost.exe",
-				"startmenuexperiencehost.exe", "searchhost.exe", "lockapp.exe":
-				return 1
-			}
-		}
-		key := strings.ToLower(path)
-		if seen[key] {
-			return 1
-		}
-		seen[key] = true
-		name := title
-		if !isShellTarget(path) {
-			name = appDisplayName(path)
-			if name == "" || strings.EqualFold(name, filepath.Base(path)) {
-				name = defaultTitle(path)
-			}
-		}
-		out = append(out, runningWindow{Name: name, Title: title, Path: path, PID: pid})
+	s := &windowScan{self: uint32(os.Getpid()), seen: map[string]bool{}}
+	windowScanMu.Lock()
+	defer windowScanMu.Unlock()
+	windowScanNow = s
+	defer func() { windowScanNow = nil }()
+	_ = windows.EnumWindows(enumWindowsCallback, nil)
+	return s.out
+}
+
+// scanWindow is one window of the walk behind listRunningWindows.
+func scanWindow(hwnd, _ uintptr) uintptr {
+	s := windowScanNow
+	if s == nil {
+		return 0 // no walk is running: stop
+	}
+	if visible, _, _ := procIsWindowVisible.Call(hwnd); visible == 0 {
 		return 1
-	})
-	_ = windows.EnumWindows(cb, nil)
-	return out
+	}
+	if style, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle); uint32(style)&wsExToolWindow != 0 {
+		return 1
+	}
+	// Owned windows are dialogs and popups of another window; the picker
+	// adds their program through the owner.
+	if owner, _, _ := procGetWindowOwner.Call(hwnd, gwOwner); owner != 0 {
+		return 1
+	}
+	title := strings.TrimSpace(windowTitle(hwnd))
+	if title == "" || title == "Program Manager" {
+		return 1
+	}
+	// A cloaked window is one the shell keeps for a packaged app that is
+	// not on screen, as its start tile's hidden copy.
+	var cloaked uint32
+	if r, _, _ := procDwmGetWindowAttr.Call(hwnd, dwmwaCloaked,
+		uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked)); r == 0 && cloaked != 0 {
+		return 1
+	}
+	var pid uint32
+	procGetWindowThreadProcess.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 || pid == s.self {
+		return 1
+	}
+	path, ok := processImage(pid)
+	if !ok || path == "" {
+		return 1
+	}
+	// A packaged app's window is a frame of ApplicationFrameHost: the app
+	// owns one of its child windows, and its AUMID is what starts it.
+	if isFrameWindow(hwnd, path) {
+		appID, appPID, ok := hostedApp(hwnd)
+		if !ok {
+			return 1
+		}
+		path, pid = appsFolderPrefix+appID, appPID
+	} else {
+		// The shell's own surfaces are not programs to add.
+		switch strings.ToLower(filepath.Base(path)) {
+		case "textinputhost.exe", "shellexperiencehost.exe",
+			"startmenuexperiencehost.exe", "searchhost.exe", "lockapp.exe":
+			return 1
+		}
+	}
+	key := strings.ToLower(path)
+	if s.seen[key] {
+		return 1
+	}
+	s.seen[key] = true
+	name := title
+	if !isShellTarget(path) {
+		name = appDisplayName(path)
+		if name == "" || strings.EqualFold(name, filepath.Base(path)) {
+			name = defaultTitle(path)
+		}
+	}
+	s.out = append(s.out, runningWindow{Name: name, Title: title, Path: path, PID: pid})
+	return 1
 }
 
 // isFrameWindow reports whether hwnd is the frame of a packaged app, which
@@ -131,29 +163,59 @@ func isFrameWindow(hwnd uintptr, path string) bool {
 	return strings.EqualFold(windowClass(hwnd), "ApplicationFrameWindow")
 }
 
+// childScan is what one walk of a frame window's children looks for, and the
+// callback that fills it is made once, for the same reason windowScan's is.
+type childScan struct {
+	framePID uint32
+	appID    string
+	pid      uint32
+	found    bool
+}
+
+// The child walk in progress, kept apart from the window walk so that one can
+// run inside the other.
+var (
+	childScanMu  sync.Mutex
+	childScanNow *childScan
+)
+
+// enumChildCallback is scanChild as Windows can call it, made once.
+var enumChildCallback = syscall.NewCallback(scanChild)
+
 // hostedApp finds the package app in a frame window: the app owns a child
 // window, while the frame belongs to the host, so its process has no AUMID.
 func hostedApp(hwnd uintptr) (appID string, pid uint32, ok bool) {
-	var framePID uint32
-	procGetWindowThreadProcess.Call(hwnd, uintptr(unsafe.Pointer(&framePID)))
-	cb := syscall.NewCallback(func(child, _ uintptr) uintptr {
-		var childPID uint32
-		procGetWindowThreadProcess.Call(child, uintptr(unsafe.Pointer(&childPID)))
-		if childPID == 0 || childPID == framePID {
-			return 1
-		}
-		childPath, hasImage := processImage(childPID)
-		if !hasImage || strings.EqualFold(filepath.Base(childPath), "applicationframehost.exe") {
-			return 1
-		}
-		if id := appUserModelID(childPID); id != "" {
-			appID, pid, ok = id, childPID, true
-			return 0
-		}
+	s := &childScan{}
+	procGetWindowThreadProcess.Call(hwnd, uintptr(unsafe.Pointer(&s.framePID)))
+	childScanMu.Lock()
+	defer childScanMu.Unlock()
+	childScanNow = s
+	defer func() { childScanNow = nil }()
+	windows.EnumChildWindows(windows.HWND(hwnd), enumChildCallback, nil)
+	return s.appID, s.pid, s.found
+}
+
+// scanChild is one child window of the walk behind hostedApp, stopping at the
+// first that names a package app.
+func scanChild(child, _ uintptr) uintptr {
+	s := childScanNow
+	if s == nil {
+		return 0 // no walk is running: stop
+	}
+	var childPID uint32
+	procGetWindowThreadProcess.Call(child, uintptr(unsafe.Pointer(&childPID)))
+	if childPID == 0 || childPID == s.framePID {
 		return 1
-	})
-	windows.EnumChildWindows(windows.HWND(hwnd), cb, nil)
-	return appID, pid, ok
+	}
+	childPath, hasImage := processImage(childPID)
+	if !hasImage || strings.EqualFold(filepath.Base(childPath), "applicationframehost.exe") {
+		return 1
+	}
+	if id := appUserModelID(childPID); id != "" {
+		s.appID, s.pid, s.found = id, childPID, true
+		return 0
+	}
+	return 1
 }
 
 // windowClass is the class name Windows registered hwnd under.
