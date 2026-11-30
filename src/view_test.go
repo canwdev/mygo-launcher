@@ -1535,10 +1535,21 @@ func drag(tt *ui.Tester, from, to ui.Rect) {
 func dragTo(tt *ui.Tester, from ui.Rect, x2, y2 float32) {
 	x1, y1 := from.X+from.W/2, from.Y+from.H/2
 	tt.Press(x1, y1)
+	glide(tt, x1, y1, x2, y2)
+	tt.Release(x2, y2)
+}
+
+// glide moves the pointer from one point to another in steps, as a drag does.
+func glide(tt *ui.Tester, x1, y1, x2, y2 float32) {
 	for i := 1; i <= 8; i++ {
 		tt.Move(x1+(x2-x1)*float32(i)/8, y1+(y2-y1)*float32(i)/8)
 	}
-	tt.Release(x2, y2)
+}
+
+// cellPitch is the distance between the cells holding two names: a name sits in
+// the middle of its cell, so their middles say where the cells are.
+func cellPitch(a, b ui.Rect) float32 {
+	return (b.X + b.W/2) - (a.X + a.W/2)
 }
 
 // tabSlots lists a tab's slots, "empty" for a nil one.
@@ -1643,6 +1654,104 @@ func TestViewGridDragReorders(t *testing.T) {
 
 	if got := tabSlots(app, 0); len(got) != 3 || got[0] != "b" || got[1] != "a" || got[2] != "empty" {
 		t.Fatalf("slots = %v, want the dragged item first and the empty cell last", got)
+	}
+}
+
+// TestViewDropsItemOnBlank 验证空白格是落点：条目拖到空白上就落在它的位置。
+func TestViewDropsItemOnBlank(t *testing.T) {
+	app, _, tt := newTestView(t, 720, 520)
+	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, nil)
+	tt.Frame()
+
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha cell")
+	}
+	beta, ok := tt.Find("Beta")
+	if !ok {
+		t.Fatal("no Beta cell")
+	}
+	// The blank after Beta: one cell along the row.
+	blankX := beta.X + beta.W/2 + cellPitch(alpha, beta)
+	dragTo(tt, alpha, blankX+20, beta.Y+beta.H/2) // the blank's right half
+
+	if got := tabSlots(app, 0); len(got) != 3 || got[0] != "b" || got[2] != "a" {
+		t.Fatalf("slots = %v, want the dropped item in the blank", got)
+	}
+}
+
+// TestViewBlankLightsOnlyForDrops 验证空白格只在对它拖放时点亮：指针停在上面
+// 什么都不画（空白没有被选中，见 TestHoverBlankLeavesNoChoice），拖动经过时才
+// 亮，作为落点的提示。
+func TestViewBlankLightsOnlyForDrops(t *testing.T) {
+	app, _, tt := newTestView(t, 720, 520)
+	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, nil)
+	tt.Frame()
+
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha cell")
+	}
+	beta, ok := tt.Find("Beta")
+	if !ok {
+		t.Fatal("no Beta cell")
+	}
+	// The blank after Beta: its middle, and a point inside it but out of the
+	// copy that follows the pointer, which covers where the pointer is.
+	atX, atY := beta.X+beta.W/2+cellPitch(alpha, beta), alpha.Y-24
+	seenX := atX + 30
+	shade := func() uint32 {
+		r, g, b, _ := tt.Image().RGBAAt(int(seenX), int(atY)).RGBA()
+		return (r>>8)<<16 | (g>>8)<<8 | b>>8
+	}
+
+	tt.Move(360, 460) // the empty part of the page
+	tt.Frame()
+	resting := shade()
+	tt.Move(atX, atY)
+	tt.Frame()
+	if got := shade(); got != resting {
+		t.Fatalf("a blank must draw nothing under the resting pointer, %06x not %06x", got, resting)
+	}
+
+	// Carried over it, the blank lights; carried over the page's empty part,
+	// it does not: the difference is the blank's own background, not the
+	// copy following the pointer.
+	tt.Press(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	glide(tt, alpha.X+alpha.W/2, alpha.Y+alpha.H/2, atX-30, atY)
+	tt.Frame()
+	over := shade()
+	glide(tt, atX-30, atY, 360, 470)
+	tt.Frame()
+	away := shade()
+	tt.Release(360, 470)
+	if over == away {
+		t.Fatalf("a blank must light up while an item is dragged over it, still %06x", over)
+	}
+}
+
+// TestViewDragsBlankCell 验证空白格本身也能拖：把空位拖到别处，条目依次让位。
+func TestViewDragsBlankCell(t *testing.T) {
+	app, _, tt := newTestView(t, 720, 520)
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
+	app.store.Categories[0].Slots = []*string{ptrString("a"), nil, ptrString("c")}
+	tt.Frame()
+
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha cell")
+	}
+	gamma, ok := tt.Find("Gamma")
+	if !ok {
+		t.Fatal("no Gamma cell")
+	}
+	// The hole between Alpha and Gamma sits one cell along, half their distance.
+	pitch := cellPitch(alpha, gamma) / 2
+	dragTo(tt, ui.Rect{X: alpha.X + pitch, Y: alpha.Y, W: alpha.W, H: alpha.H},
+		gamma.X+gamma.W/2+20, gamma.Y+gamma.H/2)
+
+	if got := tabSlots(app, 0); len(got) != 3 || got[0] != "a" || got[1] != "c" || got[2] != "empty" {
+		t.Fatalf("slots = %v, want the hole moved after Gamma", got)
 	}
 }
 

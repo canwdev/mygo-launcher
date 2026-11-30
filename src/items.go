@@ -368,17 +368,27 @@ func clamp(v, lo, hi int) int {
 }
 
 // dragItem is a value dragged from a row or a cell: the item and where it came
-// from.
+// from. A blank cell drags too, moving the hole it is: guid is empty then, and
+// blank says so.
 type dragItem struct {
-	guid string
-	slot int
-	tab  string
+	guid  string
+	slot  int
+	tab   string
+	blank bool
 }
 
 // dropDragged puts a dropped item at slot at of tab: it reorders within the
-// page it came from, or moves to another page, or copies either way.
+// page it came from, or moves to another page, or copies either way. A blank
+// moves the hole it is, which stays on its own page.
 func (v *view) dropDragged(dragged dragItem, tab *CategoryNode, at int, copyItem bool) {
 	if tab == nil {
+		return
+	}
+	if dragged.blank {
+		// A hole stays on its page: another page's slots are none of its own.
+		if dragged.tab == tab.GUID {
+			v.later(func() { v.reorderSlots(dragged.slot, dropTo(dragged.slot, at, false), false) })
+		}
 		return
 	}
 	if dragged.tab != tab.GUID {

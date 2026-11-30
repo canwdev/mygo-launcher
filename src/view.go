@@ -345,13 +345,18 @@ func (v *view) view(c *ui.Context) {
 	// An item dropped where no row, cell or page chip takes it lands at the
 	// end of the page shown, rather than nowhere.
 	if dragged, ok := ui.Drop[dragItem](page); ok {
-		copyItem := c.Modifiers()&ui.Cmd != 0
-		guid := v.tabGUID()
 		at := 0
 		if tab := v.tab(); tab != nil {
 			at = len(tab.Slots)
 		}
-		v.later(func() { v.moveItemToTabAt(dragged.guid, guid, at, copyItem) })
+		if dragged.blank {
+			// A hole let go past every cell moves to the end of its page.
+			v.dropDragged(dragged, v.tab(), at, false)
+		} else {
+			copyItem := c.Modifiers()&ui.Cmd != 0
+			guid := v.tabGUID()
+			v.later(func() { v.moveItemToTabAt(dragged.guid, guid, at, copyItem) })
+		}
 	}
 	page.Children(func() {
 		v.header(c)
@@ -486,14 +491,17 @@ func dropAfter(e ui.Element, vertical bool) bool {
 // fileDropHalf makes half of an item a target for files dragged from another
 // app, inserting them at at, and shows the insertion line on the item it is
 // half of. A native drop says which element it is over, not where in it, so
-// the halves say before or after.
-func (v *view) fileDropHalf(parent, half ui.Element, tabGUID string, at int, vertical, after bool, p palette) {
+// the halves say before or after. It reports whether files are over it, for
+// the cell to show it would take them.
+func (v *view) fileDropHalf(parent, half ui.Element, tabGUID string, at int, vertical, after bool, p palette) bool {
 	if files := half.DroppedFiles(); len(files) > 0 {
 		v.later(func() { v.app.addPathsAt(files, tabGUID, at) })
 	}
-	if half.FileDragOver() {
+	over := half.FileDragOver()
+	if over {
 		insertLine(parent, vertical, after, p)
 	}
+	return over
 }
 
 // insertLine shows where a drop lands: a vertical line at the left or right

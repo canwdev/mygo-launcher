@@ -219,19 +219,48 @@ func (v *view) gridCell(c *ui.Context, tab *CategoryNode, index int, guid *strin
 	})
 }
 
-// emptyCell is a cell holding nothing: it takes a dropped item, and its menu
-// adds or removes empty cells.
+// emptyCell is a cell holding nothing: it takes a dropped item, its hole drags,
+// and its menu adds or removes empty cells. The pointer merely resting on it
+// lights nothing — it has nothing to choose, so a background would read as an
+// item being chosen — while what is dragged over it lights it: that is how it
+// says it takes a drop.
 func (v *view) emptyCell(c *ui.Context, index int, m iconMetrics) {
 	p := v.pal
-	box := ui.Box(c).Height(m.cellHeight).Radius(8)
-	if box.Hovered() {
-		box.Background(p.hover)
+	box := ui.Box(c).Height(m.cellHeight)
+	// The pointer resting on a blank leaves nothing chosen, as the keys never
+	// rest on one; without this the item it left keeps the background of the
+	// choice, and two cells look chosen. Clearing only while something is
+	// chosen keeps it to the move onto the blank, so a pointer that rests there
+	// cannot take back what the keys chose.
+	if box.Hovered() && !v.keyboardNav && (v.hoverSlotTab != "" || v.keySel >= 0) {
+		v.hoverSlotTab, v.hoverSlot = "", -1
+		v.keySelTab, v.keySel = "", -1
 	}
 	v.noteTouchCell(index, box)
+	// The hole drags too, so that it can be moved: a blank has nothing to show,
+	// so its copy is an outline of the cell and the cell it leaves fades, as an
+	// item's does.
+	box.Drag(dragItem{slot: index, tab: v.tabGUID(), blank: true})
+	dragging := box.Dragging()
+	if dragging {
+		box.Opacity(0.4)
+		box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			pt.Stroke(r, p.muted, 8, 2)
+		})
+		// Every page stays built while the hole is carried, as for an item, so
+		// that showing another page does not end the drag.
+		v.itemDraggingNow = true
+	}
+	// taking is what lights the blank: something is over it to be dropped.
+	taking := false
 	if d := v.touchDrag; d != nil && d.over.tab == v.tabGUID() && d.over.slot == index {
+		taking = true
 		insertLine(box, true, d.over.after, p)
 	}
-	if _, over := ui.DragOver[dragItem](box); over {
+	// A cell does not take what it drags: the line and the light would promise
+	// a drop there, which changes nothing.
+	if _, over := ui.DragOver[dragItem](box); over && !dragging {
+		taking = true
 		insertLine(box, true, dropAfter(box, true), p)
 	}
 	if dragged, ok := ui.Drop[dragItem](box); ok {
@@ -244,9 +273,12 @@ func (v *view) emptyCell(c *ui.Context, index int, m iconMetrics) {
 	box.Children(func() {
 		left := ui.Box(c).Key("file-before").Absolute().Top(0).Bottom(0).Left(0).WidthPercent(50)
 		right := ui.Box(c).Key("file-after").Absolute().Top(0).Bottom(0).Right(0).WidthPercent(50)
-		v.fileDropHalf(box, left, v.tabGUID(), index, true, false, p)
-		v.fileDropHalf(box, right, v.tabGUID(), index+1, true, true, p)
+		taking = v.fileDropHalf(box, left, v.tabGUID(), index, true, false, p) || taking
+		taking = v.fileDropHalf(box, right, v.tabGUID(), index+1, true, true, p) || taking
 	})
+	if taking {
+		box.Background(p.hover)
+	}
 	v.contextMenu(c, box, emptyMenuKey(v.tabGUID(), index), func() []menuEntry {
 		return v.emptyMenu(index)
 	})

@@ -83,8 +83,10 @@ func (v *view) tabChip(c *ui.Context, index int) {
 
 		// An item dragged over the tab: dropping moves it there, Cmd/Ctrl
 		// copies. Resting on it a moment shows the page, so the drop can aim
-		// at a place in it; files from Explorer do the same.
-		_, overItem := ui.DragOver[dragItem](b)
+		// at a place in it; files from Explorer do the same. A hole belongs to
+		// its page and is no item: a chip takes neither it nor the pause.
+		draggedItem, overItem := ui.DragOver[dragItem](b)
+		overItem = overItem && !draggedItem.blank
 		// A finger dragging an item onto another page's chip aims at the end of
 		// that page; its own page's chip is no destination, as for the mouse.
 		itemOver := v.touchGrab != nil && v.touchGrab.kind == touchGrabItem && v.touchDrag != nil &&
@@ -109,7 +111,7 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		} else if v.dragHoverTab == guid {
 			v.dragHoverTab = ""
 		}
-		if dragged, ok := ui.Drop[dragItem](b); ok {
+		if dragged, ok := ui.Drop[dragItem](b); ok && !dragged.blank {
 			copyItem := c.Modifiers()&ui.Cmd != 0
 			// Dropping an item on the page it already belongs to changes
 			// nothing; copying it there still makes another.

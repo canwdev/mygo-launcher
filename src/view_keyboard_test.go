@@ -173,6 +173,52 @@ func TestHoverChoosesAndArrowsContinue(t *testing.T) {
 	}
 }
 
+// TestHoverBlankLeavesNoChoice 验证指针停在空白格上时没有条目被选中：空白不
+// 点亮自己，指针离开的条目也要交出选中，否则两格同时亮、看起来像选中了空白。
+// 指针停着不动时，方向键的选择不能被它擦掉。
+func TestHoverBlankLeavesNoChoice(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, nil)
+	tt.Frame()
+
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatalf("no Alpha cell, texts %q", tt.Texts())
+	}
+	beta, ok := tt.Find("Beta")
+	if !ok {
+		t.Fatalf("no Beta cell, texts %q", tt.Texts())
+	}
+	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.Frame()
+	if v.keySel != 0 {
+		t.Fatalf("hovering the first item must choose it, keySel=%d", v.keySel)
+	}
+
+	// The blank after Beta: one cell along the row.
+	if cellPitch(alpha, beta) <= 0 {
+		t.Fatalf("cells must sit left to right, Alpha %v Beta %v", alpha, beta)
+	}
+	tt.Move(beta.X+beta.W/2+cellPitch(alpha, beta), beta.Y+beta.H/2)
+	tt.Frame()
+	if v.keySel != -1 || v.keySelTab != "" {
+		t.Fatalf("a blank under the pointer must leave nothing chosen, keySel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+	// A pointer that rests there must not keep clearing.
+	tt.Frame()
+	if v.keySel != -1 {
+		t.Fatalf("a rested pointer on a blank must stay empty, keySel=%d", v.keySel)
+	}
+
+	// With nothing chosen the keys start over at the first item, and the
+	// resting pointer on the blank must leave that choice alone.
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if v.keySel != 0 {
+		t.Fatalf("after a blank the keys choose the first item, keySel=%d", v.keySel)
+	}
+}
+
 // TestKeyboardEnterReachesChosenItem 验证用键盘导航后，回车作用于选中的条目，
 // 而不是之前点过的按钮。
 func TestKeyboardEnterReachesChosenItem(t *testing.T) {
