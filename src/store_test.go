@@ -226,3 +226,131 @@ func TestStoreToleratesBOM(t *testing.T) {
 		t.Fatalf("the settings must read the same, %+v != %+v", withBOM.Settings, plain.Settings)
 	}
 }
+
+// TestLoadStoreQuarantinesInvalidJSON 验证损坏的 store 被改名留底：启动拿到空
+// store，用户原来的字节仍在旁边，之后的保存只写新文件、不动那份留底。
+func TestLoadStoreQuarantinesInvalidJSON(t *testing.T) {
+	old := absBase
+	absBase = t.TempDir()
+	t.Cleanup(func() { absBase = old })
+
+	dir := filepath.Join(absBase, dataDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(absBase, saveFile)
+	broken := []byte(`{"apps": {"a": {"guid": "a"`)
+	if err := os.WriteFile(path, broken, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	store := loadStore()
+	if len(store.Apps) != 0 || len(store.Categories) != 1 {
+		t.Fatalf("a damaged store must start on the default one, got %+v", store)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the damaged file must be moved aside, stat err = %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), filepath.Base(saveFile)+".corrupt-") {
+			kept = filepath.Join(dir, e.Name())
+		}
+	}
+	if kept == "" {
+		t.Fatalf("no quarantine file beside the store, got %v", entries)
+	}
+	if data, err := os.ReadFile(kept); err != nil || string(data) != string(broken) {
+		t.Fatalf("the quarantine must keep the bytes, got %q, %v", data, err)
+	}
+
+	app := &App{
+		store:        store,
+		runtimeStats: map[string]int64{},
+		running:      map[string]*runningProc{},
+		icons:        map[string]ui.ImageSource{},
+	}
+	app.save()
+	if data, err := os.ReadFile(kept); err != nil || string(data) != string(broken) {
+		t.Fatalf("a save must leave the quarantine alone, got %q, %v", data, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("a save must write a new store, got %v", err)
+	}
+}
+
+// TestLoadStoreQuarantinesUnreadableStore 验证 store 的位置存在但读不出来时同样
+// 留底（这里用同名目录占位，Windows 上读目录会失败且不是「不存在」）：下一次
+// 保存不能盖掉那里的东西。
+func TestLoadStoreQuarantinesUnreadableStore(t *testing.T) {
+	old := absBase
+	absBase = t.TempDir()
+	t.Cleanup(func() { absBase = old })
+
+	dir := filepath.Join(absBase, dataDir)
+	path := filepath.Join(absBase, saveFile)
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	store := loadStore()
+	if len(store.Apps) != 0 || len(store.Categories) != 1 {
+		t.Fatalf("an unreadable store must start on the default one, got %+v", store)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the unreadable store must be moved aside, stat err = %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept bool
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), filepath.Base(saveFile)+".corrupt-") {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Fatalf("no quarantine beside the store, got %v", entries)
+	}
+}
+
+// TestStoreWritesVersion 验证保存的文件带版本号，读回后仍是该版本；没有版本
+// 字段的旧文件读成 0，其余默认值照旧。
+func TestStoreWritesVersion(t *testing.T) {
+	app := newTestApp(t)
+	app.save()
+
+	data, err := os.ReadFile(filepath.Join(absBase, saveFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw.Version != storeVersion {
+		t.Fatalf("the store must be written at version %d, got %d", storeVersion, raw.Version)
+	}
+	store, ok := parseStore(data)
+	if !ok || store.Version != storeVersion {
+		t.Fatalf("a versioned store must read back at %d, got %+v (ok=%v)", storeVersion, store.Version, ok)
+	}
+
+	legacy, ok := parseStore([]byte(`{"apps":{},"categories":[{"guid":"c","name":"T"}]}`))
+	if !ok {
+		t.Fatal("parseStore rejected a file without a version")
+	}
+	if legacy.Version != 0 {
+		t.Fatalf("a file without the field must read as version 0, got %d", legacy.Version)
+	}
+	if !legacy.Settings.AutoHide || !legacy.Settings.BackgroundOnClose {
+		t.Fatalf("the oldest defaults must still apply, got %+v", legacy.Settings)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"go-launcher/locales"
@@ -23,6 +24,12 @@ const (
 	customIconsDir = dataDir + "/custom-icons"
 	uiStateFile    = dataDir + "/ui-state.json"
 )
+
+// storeVersion is the format version of saveFile, kept in its "version" field.
+// It is written on every save; a file without it comes from before the field
+// existed. Raise it when a field changes meaning or goes away, and migrate the
+// older versions in parseStore.
+const storeVersion = 1
 
 // absBase is the directory stored paths are relative to, and dataBase the
 // folder holding mygo-launcher-data.
@@ -73,6 +80,9 @@ type Settings struct {
 }
 
 type AppStore struct {
+	// Version is the format the file is written in, storeVersion for a file
+	// the app writes itself; 0 for one from before the field existed.
+	Version    int                 `json:"version"`
 	Apps       map[string]*AppItem `json:"apps"` // global app pool
 	Categories []CategoryNode      `json:"categories"`
 	Settings   Settings            `json:"settings"`
@@ -170,7 +180,8 @@ func resolveLaunchPath(p string) string {
 
 func defaultStore() AppStore {
 	return AppStore{
-		Apps: map[string]*AppItem{},
+		Version: storeVersion,
+		Apps:    map[string]*AppItem{},
 		Categories: []CategoryNode{
 			{GUID: uuid.NewString(), Name: locales.DefaultTabName(), Slots: []*string{}},
 		},
@@ -178,21 +189,43 @@ func defaultStore() AppStore {
 	}
 }
 
-// settingsMissingKey reports whether the raw JSON's settings object lacks the
-// given key (or the whole settings block is missing).
-func settingsMissingKey(data []byte, key string) bool {
-	var probe struct {
-		Settings json.RawMessage `json:"settings"`
+// storeJSON is the store as the file holds it. The settings are pointers so
+// that a key an older file lacks is told from one the user set to false: a
+// file written before the setting existed takes its default, while a setting
+// turned off stays off. Adding a setting means adding it here as well; a nil
+// pointer is the default.
+type storeJSON struct {
+	Version    int                 `json:"version"`
+	Apps       map[string]*AppItem `json:"apps"`
+	Categories []CategoryNode      `json:"categories"`
+	Settings   storedSettings      `json:"settings"`
+}
+
+// storedSettings is Settings with every key optional, as the file may hold it.
+type storedSettings struct {
+	AbsolutePaths     *bool `json:"absolute_paths"`
+	AutoTime          *bool `json:"auto_time"`
+	AutoHide          *bool `json:"auto_hide"`
+	AlwaysOnTop       *bool `json:"always_on_top"`
+	BackgroundOnClose *bool `json:"background_on_close"`
+}
+
+// settings builds what the app runs with: a key the file lacks keeps the
+// default the oldest files implied.
+func (s storedSettings) settings() Settings {
+	keep := func(dst bool, src *bool) bool {
+		if src != nil {
+			return *src
+		}
+		return dst
 	}
-	if err := json.Unmarshal(data, &probe); err != nil || len(probe.Settings) == 0 {
-		return true
+	return Settings{
+		AbsolutePaths:     keep(false, s.AbsolutePaths),
+		AutoTime:          keep(false, s.AutoTime),
+		AutoHide:          keep(true, s.AutoHide),
+		AlwaysOnTop:       keep(false, s.AlwaysOnTop),
+		BackgroundOnClose: keep(true, s.BackgroundOnClose),
 	}
-	var keys map[string]json.RawMessage
-	if err := json.Unmarshal(probe.Settings, &keys); err != nil {
-		return true
-	}
-	_, ok := keys[key]
-	return !ok
 }
 
 // parseStore reads the store JSON and fills in defaults (the auto_hide key of
@@ -202,15 +235,15 @@ func settingsMissingKey(data []byte, key string) bool {
 // be taken as an empty store.
 func parseStore(data []byte) (AppStore, bool) {
 	data = withoutBOM(data)
-	var store AppStore
-	if err := json.Unmarshal(data, &store); err != nil {
+	var raw storeJSON
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return AppStore{}, false
 	}
-	if settingsMissingKey(data, "auto_hide") {
-		store.Settings.AutoHide = true
-	}
-	if settingsMissingKey(data, "background_on_close") {
-		store.Settings.BackgroundOnClose = true
+	store := AppStore{
+		Version:    raw.Version,
+		Apps:       raw.Apps,
+		Categories: raw.Categories,
+		Settings:   raw.Settings.settings(),
 	}
 	if store.Apps == nil {
 		store.Apps = map[string]*AppItem{}
@@ -249,21 +282,53 @@ func parseStore(data []byte) (AppStore, bool) {
 }
 
 func loadStore() AppStore {
-	data, err := os.ReadFile(filepath.Join(dataBase(), saveFile))
+	path := filepath.Join(dataBase(), saveFile)
+	data, err := os.ReadFile(path)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			// The file is there but unreadable: locked by another program, a
+			// permission, a folder in its place. Keep its bytes too, so the
+			// next save writes a new file instead of over them.
+			quarantineStore(path)
+		}
 		return defaultStore()
 	}
 	store, ok := parseStore(data)
 	if !ok {
+		// Not a store: a half-finished edit, or a disk that damaged it. Keep
+		// the bytes under another name and start fresh, so the next save
+		// writes a new file instead of over the user's.
+		quarantineStore(path)
 		return defaultStore()
 	}
 	return store
+}
+
+// quarantineStore moves a store file that could not be read out of the way, to
+// go-launcher-data.json.corrupt-<timestamp> beside it, so nothing is lost and
+// the app can still save. A file that cannot be moved is copied instead; one
+// that cannot be read either is left where it is.
+func quarantineStore(path string) {
+	stamp := time.Now().Format("20060102-150405")
+	target := path + ".corrupt-" + stamp
+	if _, err := os.Stat(target); err == nil {
+		// Two quarantines in the same second: keep the finer stamp.
+		target = path + ".corrupt-" + time.Now().Format("20060102-150405.000000000")
+	}
+	if err := os.Rename(path, target); err == nil {
+		return
+	}
+	// Another program may hold the file open; the copy still keeps the bytes.
+	if data, err := os.ReadFile(path); err == nil {
+		_ = os.WriteFile(target, data, 0o644)
+	}
 }
 
 // writeStoreAtomic writes the store and returns the bytes written, so the
 // caller can record the file fingerprint that tells its own writes from edits
 // made by hand.
 func writeStoreAtomic(store AppStore) ([]byte, error) {
+	store.Version = storeVersion
 	data, err := json.MarshalIndent(store, "", "  ")
 	if err != nil {
 		return nil, err
