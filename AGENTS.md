@@ -36,6 +36,9 @@ go tool mygo i18n check              # 检查各语言的键与参数
 GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编译
 ```
 
+- 门禁：`.github/workflows/ci.yml` 在 push master 和 PR 时跑 gofmt、`go vet`、`i18n check`、
+  `go mod tidy -diff`、`go test ./...` 与 Linux 桩编译；`-diff` 不改文件，只要求提交前 tidy 过。
+  打 `v*` tag 由 `release.yml` 打包，它在 build 前也会跑一遍 `go test`。
 - CI 发布 Windows 10/11 的 x64 与 arm64。Windows 386 能编译但运行时退出，Go 1.27 也不再支持
   Windows 7/8。
 - UPX 曾试过，因内存从约 50MB 涨到约 90MB 且要维护 MyGo 补丁而弃用（`docs/UPDATES.md`）。
@@ -330,10 +333,21 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
 - 都在 `mygo-launcher-data/`，位置由 `src/data_root.go` 决定：安装版在
   `%LOCALAPPDATA%\MyGo Launcher\`（按卸载项的 `InstallLocation` 判断），便携版和开发构建在 exe
   旁。旧版留在安装目录的数据由 `migrateDataDir` 首次启动迁走，卸载器默认保留用户数据。
-- 内容：`go-launcher-data.json`（store：`apps` / `categories` / `settings`）、`ui-state.json`
-  （窗口偏好）、`window-state.json`（两个窗口的几何）、`cached-icons/`、`custom-icons/`。
+- 内容：`go-launcher-data.json`（store：`version` / `apps` / `categories` / `settings`）、
+  `ui-state.json`（窗口偏好）、`window-state.json`（两个窗口的几何）、`cached-icons/`、
+  `custom-icons/`。
 - store 只经 `App.save` → `writeStoreAtomic` 写入并记录指纹，监听器（`src/store_watch.go`）
-  据此区分自己的写入和手工编辑；改到一半的非法 JSON 会被忽略，不当成空 store。
+  据此区分自己的写入和手工编辑。
+- **格式版本**在 `version` 字段（`storeVersion`，目前 1），每次写入都带；没有这个字段的文件
+  来自它存在之前，读成 0。改动字段含义或删字段时递增版本，并在 `parseStore` 里按
+  `raw.Version` 迁移。
+- **设置项用可选键**：`parseStore` 读的是 `storeJSON` / `storedSettings`（字段都是 `*bool`），
+  键缺失取该设置的默认值，写了 `false` 就保持关闭——这是旧文件兼容的唯一手段。**新增设置项要
+  同时在 `Settings` 和 `storedSettings` 里加一行**，漏了会读不到文件里的值。
+- 非法 JSON 的两条路径不同：运行中手改到一半，`reloadStoreIfChanged` 返回
+  `storeReloadInvalid`，保留当前 store 并弹提示；**启动时**遇到非法 JSON，`loadStore` 调
+  `quarantineStore` 把文件改名为 `go-launcher-data.json.corrupt-<时间戳>`（改名失败则复制留底），
+  再以默认 store 启动，不提示——原来的字节留在数据目录里，之后的保存只写新文件。
 - 条目路径相对 `absBase`（除非开了「新条目使用绝对路径」），图标路径**始终**相对数据文件夹，
   `convertItemPaths` 不转换图标路径。
 - 「转为便携」（`toStoredPath`）：数据目录内是普通相对路径，落在已知用户目录时用最长匹配的

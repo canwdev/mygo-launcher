@@ -1,0 +1,65 @@
+name: CI
+
+# 推送 master 与开 PR 时跑一遍检查；打 tag 走 release.yml，这里不打包。
+# 分支上的临时提交可以直接手动触发，不必等 PR。
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+# 只读代码：检查不写仓库
+permissions:
+  contents: read
+
+# 同一个分支或 PR 只跑最新的那次，新的推送取消旧的
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Test and check
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          # 跟随 go.mod 的 go 指令，与 release.yml 一致，不用手动同步
+          go-version-file: go.mod
+          cache: true
+
+      # 便宜的先跑：格式、vet、文案、依赖整洁任一失败就不必等测试
+      - name: Check formatting
+        shell: pwsh
+        run: |
+          $files = gofmt -l src locales
+          if ($files) {
+            $files | ForEach-Object { Write-Host "::error file=$_::needs gofmt" }
+            throw 'gofmt found unformatted files'
+          }
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Check the locale catalogues
+        run: go tool mygo i18n check
+
+      # -diff 只比较不改文件；go.mod 或 go.sum 需要整理时以非零退出
+      - name: Check go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      - name: Test
+        run: go test ./... -count=1
+
+      # _other.go 的桩必须能编译：Linux 版就是由它构成的
+      - name: Build the non-Windows stub
+        run: go build -o "$env:RUNNER_TEMP/launcher-linux" ./src
+        env:
+          GOOS: linux
+          GOARCH: amd64

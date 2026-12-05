@@ -93,7 +93,7 @@ jobs:
       # 私钥来自 GitHub secret：丢失后已安装的旧版本无法再接受新更新，
       # 泄露则可以被用来推送任意代码。
       - name: Test
-        run: go test ./...
+        run: go test ./... -count=1
 
       - name: Build and upload the signed update
         env:
