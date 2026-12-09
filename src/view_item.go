@@ -6,13 +6,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // runtimeField shows an item's accumulated time, with what a running process is
 // adding. Clicking it edits the runtime. It returns the field, which the grid
 // places in a cell's corner.
-func (v *view) runtimeField(c *ui.Context, item *AppItem, st ItemState) ui.Element {
+func (v *view) runtimeField(item *AppItem, st ItemState) ui.Element {
 	p := v.pal
 	guid := item.GUID
 	color := p.muted
@@ -30,12 +31,15 @@ func (v *view) runtimeField(c *ui.Context, item *AppItem, st ItemState) ui.Eleme
 	if v.baseline(guid) > 0 || v.liveMs(guid) > 0 {
 		text = v.runtimeText(guid)
 	}
-	field := ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(2, 5).Radius(5)
+	field := ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(2, 5), s.Radius(5))
 	field.Tooltip(hint)
 	if !timed {
-		field.Cursor(ui.CursorPointer)
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		field.Cursor(s.CursorPointer)
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if field.Hovered() && !timed && !v.keyboardNav {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		field.Background(p.hover)
 	}
 	field.OnClick(func() {
@@ -44,9 +48,11 @@ func (v *view) runtimeField(c *ui.Context, item *AppItem, st ItemState) ui.Eleme
 		}
 	})
 	field.Children(func() {
-		ui.Icon(c, iconClock).Size(11, 11).TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(iconClock).Style(s.Width(11), s.Height(11), s.TextColor(color))
 		if text != "" {
-			ui.Text(c, text).FontSize(11.5).FontFeatures("tnum").TextColor(color)
+			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(text).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(color))
 		}
 	})
 	return field
@@ -65,9 +71,11 @@ const titleMinSize float32 = 10
 // font, whether the name wraps to them or not. A line is measured at four times
 // the font, as the text system measures type smaller than its own with the
 // default line, which is taller than the type's.
-func titleRoom(c *ui.Context, font float32) float32 {
+func titleRoom(font float32) float32 {
+	c := ui.Current()
 	probe := 4 * font
-	_, h := c.MeasureText(0, ui.Span{Text: "M", Size: probe, Weight: 500})
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+	_, h := c.MeasureText(0, ui.Span{Text: "M", Style: s.Of(s.FontSize(probe), s.FontWeight(500))})
 	return 2 * h / probe * font
 }
 
@@ -101,7 +109,7 @@ type title struct {
 // long for one line even there is drawn smallest and tightest, and takes two
 // lines as before. A name measured once is kept, as every frame builds the page
 // anew.
-func (v *view) titleFit(c *ui.Context, name string, m iconMetrics) title {
+func (v *view) titleFit(name string, m iconMetrics) title {
 	base, width := m.gridFont, m.titleWidth()
 	fitted := title{size: base}
 	if width <= 0 || name == "" {
@@ -111,7 +119,7 @@ func (v *view) titleFit(c *ui.Context, name string, m iconMetrics) title {
 	if kept, ok := v.titles[key]; ok {
 		return kept
 	}
-	if w := titleWidthAt(c, name, base, 0); w > width {
+	if w := titleWidthAt(name, base, 0); w > width {
 		// A letter of the name takes the spacing after it, so the width a name
 		// loses is its letters times the spacing taken away, and its advances
 		// grow with its size.
@@ -128,7 +136,7 @@ func (v *view) titleFit(c *ui.Context, name string, m iconMetrics) title {
 				// Rounding of the type can leave the name a little over the
 				// cell, so the spacing is tightened until it holds.
 				for spacing := roundSpacing(min(need, 0)); spacing >= tightest; spacing = roundSpacing(spacing - 0.05) {
-					if titleWidthAt(c, name, size, spacing) <= width {
+					if titleWidthAt(name, size, spacing) <= width {
 						return v.keepTitle(key, title{size: size, spacing: spacing})
 					}
 				}
@@ -154,8 +162,10 @@ func (v *view) keepTitle(key titleKey, fitted title) title {
 
 // titleWidthAt is the width a name takes on one line at size, with spacing after
 // each of its letters.
-func titleWidthAt(c *ui.Context, name string, size, spacing float32) float32 {
-	w, _ := c.MeasureText(0, ui.Span{Text: name, Size: size, Weight: 500, LetterSpacing: spacing})
+func titleWidthAt(name string, size, spacing float32) float32 {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+	w, _ := c.MeasureText(0, ui.Span{Text: name, Style: s.Of(s.FontSize(size), s.FontWeight(500), s.LetterSpacing(spacing))})
 	return w
 }
 
@@ -167,15 +177,17 @@ func roundSpacing(spacing float32) float32 {
 
 // itemTitle draws an item's name under its icon: the room of two lines whether
 // the name takes them or not, at the size and spacing the settings ask for.
-func (v *view) itemTitle(c *ui.Context, name string, m iconMetrics, color ui.Color) {
+func (v *view) itemTitle(name string, m iconMetrics, color s.Color) {
 	t := title{size: m.gridFont}
 	if v.prefs.ItemNameFit {
-		t = v.titleFit(c, name, m)
+		t = v.titleFit(name, m)
 	}
-	ui.Box(c).Height(m.titleBox).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, name).FontSize(t.size).FontWeight(500).MaxLines(2).
-			LetterSpacing(t.spacing).TextAlign(ui.Center).
-			MaxWidth(m.titleWidth()).TextColor(color)
+	// TODO(mygo 1.0): .Height(m.titleBox) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.Height(m.titleBox), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): .FontSize(t.size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .LetterSpacing(t.spacing) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.LetterSpacing(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MaxWidth(m.titleWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(name).Style(s.FontSize(t.size), s.FontWeight(500), s.MaxLines(2), s.LetterSpacing(t.spacing), s.TextAlign(s.Center), s.MaxWidth(m.titleWidth()), s.TextColor(color))
 	})
 }
 
@@ -183,23 +195,26 @@ func (v *view) itemTitle(c *ui.Context, name string, m iconMetrics, color ui.Col
 // badge, the administrator shield sits in its bottom-left corner; with gray,
 // the icon is drawn without its colors. It returns the icon's box, which the
 // grid places in its cell.
-func (v *view) itemIcon(c *ui.Context, item *AppItem, size float32, badge, gray bool) ui.Element {
+func (v *view) itemIcon(item *AppItem, size float32, badge, gray bool) ui.Element {
 	p := v.pal
-	box := ui.Box(c).Size(size, size)
+	box := ui.Box().Style(s.Width(size), s.Height(size))
 	box.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := v.app.iconImage(item); src != nil {
-			img := ui.Image(c, src).Size(size, size).Fit(ui.Contain)
+			img := ui.Image(src).Fit(ui.Contain).Style(s.Width(size), s.Height(size))
 			if gray {
 				img.Grayscale()
 			}
 		} else {
-			fallback := ui.Box(c).Size(size, size).Radius(size / 4).Background(p.hover).Center()
+			// TODO(mygo 1.0): .Background(p.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			fallback := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/4), s.Background(p.hover), s.Align(s.Center), s.Justify(s.Center))
 			fallback.Children(func() {
-				ui.Text(c, initial(item.Name)).FontSize(size * 0.42).FontWeight(600).TextColor(p.muted)
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(initial(item.Name)).Style(s.FontSize(size*0.42), s.FontWeight(600), s.TextColor(p.muted))
 			})
 		}
 		if badge {
-			v.adminBadge(c, size)
+			v.adminBadge(size)
 		}
 	})
 	return box
@@ -207,13 +222,13 @@ func (v *view) itemIcon(c *ui.Context, item *AppItem, size float32, badge, gray 
 
 // adminBadge marks an elevated item over the bottom-left corner of its icon,
 // as Windows marks its shortcuts.
-func (v *view) adminBadge(c *ui.Context, iconSize float32) {
+func (v *view) adminBadge(iconSize float32) {
 	d := max(13, iconSize*0.3)
-	badge := ui.Box(c).Absolute().Left(0).Bottom(0).Size(d, d).Radius(999).
-		Center().Background(v.pal.bg).Role(ui.RoleImage).
+	// TODO(mygo 1.0): .Background(v.pal.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	badge := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Bottom(0), s.Width(d), s.Height(d), s.Radius(999), s.Align(s.Center), s.Justify(s.Center), s.Background(v.pal.bg)).Role(ui.RoleImage).
 		Label(v.msgs().RunAsAdministrator())
 	badge.Children(func() {
-		ui.Icon(c, iconShield).Size(d*0.72, d*0.72).TextColor(c.Theme().Warning)
+		ui.Icon(iconShield).Style(s.Width(d*0.72), s.Height(d*0.72), s.TextColor(s.Palette.Warning))
 	})
 }
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"go-launcher/locales"
@@ -175,26 +176,32 @@ func shortcutFunctionKey(key ui.Key) bool {
 // shortcutControl is the settings row's control: the shortcut as a button that
 // starts recording, and a way to clear it; while recording, a read-only input
 // takes the next chord and shows nothing of what it types.
-func (v *view) shortcutControl(c *ui.Context) {
+func (v *view) shortcutControl() {
 	m := v.msgs()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.shortcutRecording {
-		ui.TextInput(c, &v.shortcutDraft).Bind(&v.shortcutInput).AutoFocus().
-			ReadOnly(true).Placeholder(m.ShortcutRecording()).Width(170).
-			OnTextKey(v.captureShortcut)
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.shortcutDraft in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		ui.TextInput(&v.shortcutDraft).
+			Placeholder(m.ShortcutRecording()).
+			OnTextKey(v.captureShortcut).Bind(&v.shortcutInput).AutoFocus().
+			ReadOnly(true).Style(s.Width(170))
+
 		return
 	}
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 		label := m.ShortcutUnset()
 		if v.prefs.Shortcut != "" {
 			label = shortcutLabel(v.prefs.Shortcut)
 		}
-		if ui.Button(c, label).Clicked() {
+		ui.Button(label).OnClick(func() {
 			v.startShortcutRecording()
-		}
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.prefs.Shortcut != "" {
-			if ui.Button(c, m.Clear()).Clicked() {
+			ui.Button(m.Clear()).OnClick(func() {
 				v.changeShortcut("")
-			}
+			})
 		}
 	})
 }

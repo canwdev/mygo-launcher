@@ -29,9 +29,11 @@ func (v *view) overlayOpen() bool {
 // keyboard binds the window's keys while the page shows alone: the arrows and
 // Enter choose and run items, the page keys turn pages, and Escape puts the
 // window away. A floating layer leaves them unbound, so its own keys win.
-func (v *view) keyboard(c *ui.Context) {
+func (v *view) keyboard() {
 	// The window's own commands work over a menu too; a dialog keeps them
 	// out, as OnWindowShortcut does by itself.
+	c := ui.Current()
+	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 	c.OnWindowShortcut(ui.Cmd, ui.KeyF, v.openSearch)
 	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, v.openSettings)
 	if v.overlayOpen() {

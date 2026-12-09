@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -109,11 +110,13 @@ func (v *view) touchChipDragging() bool {
 // trackTouches reads the fingers on the page: whether one rests there, for the
 // wheel and the chips' hover, and the hold, drag and drop of the one the view
 // follows.
-func (v *view) trackTouches(c *ui.Context, page ui.Element) {
+func (v *view) trackTouches(page ui.Element) {
+	c := ui.Current()
 	v.touchHolds = false
 	var mine, first ui.Touch
 	var hasMine, hasFirst, lifted, canceled bool
 	down := 0
+	// TODO(mygo 1.0): Touches is gone: .OnTouch(func(t ui.Touch) { … })
 	for _, touch := range page.Touches() {
 		if touch.Phase >= ui.TouchEnded {
 			if touch.ID == v.touchFinger {
@@ -173,6 +176,7 @@ func (v *view) trackTouches(c *ui.Context, page ui.Element) {
 			return
 		}
 		if c.Now().Sub(v.touchStart) < touchHold {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(touchHoldPoll)
 			return
 		}
@@ -344,13 +348,14 @@ func (v *view) dropTouchChip(grab *touchGrab, over touchDrop) {
 
 // touchPreview draws the item a finger drags under the finger, so that what is
 // held shows while the grid itself stays put.
-func (v *view) touchPreview(c *ui.Context) {
+func (v *view) touchPreview() {
+	c := ui.Current()
 	drag, grab := v.touchDrag, v.touchGrab
 	if drag == nil || grab == nil {
 		return
 	}
 	if grab.kind == touchGrabChip {
-		v.touchChipPreview(c, grab, drag)
+		v.touchChipPreview(grab, drag)
 		return
 	}
 	item := v.app.item(grab.guid)
@@ -358,32 +363,38 @@ func (v *view) touchPreview(c *ui.Context) {
 		return
 	}
 	p, m := v.pal, v.icons()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
 	left := min(max(drag.x-m.cellWidth/2, 4), max(4, width-m.cellWidth-4))
 	top := min(max(drag.y-m.cellHeight/2, 4), max(4, height-m.cellHeight-4))
-	ui.Overlay(c, func() {
-		card := ui.Column(c).Absolute().Left(left).Top(top).
-			Width(m.cellWidth).Height(m.cellHeight).Radius(10).Gap(cellGap).
-			AlignItems(ui.Center).Justify(ui.Start).
-			Background(p.bg).Border(1, p.hairline).
-			Shadow(0, 10, 26, -6, ui.RGBA(0, 0, 0, 0.35)).
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(m.cellWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(m.cellHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		card := ui.Column().Style(s.Position(s.Absolute), s.Left(left), s.Top(top), s.Width(m.cellWidth), s.Height(m.cellHeight), s.Radius(10), s.Gap(cellGap), s.Align(s.Center), s.Justify(s.Start), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 26, Spread: -6, Color: s.RGBA(0, 0, 0, 0.35)})).
 			IgnoreInput(true).AccessHidden(true)
 		card.Children(func() {
-			v.itemIcon(c, item, m.gridIcon, item.RunAsAdmin, v.app.isMissing(item.GUID)).
-				Margin(titleTop(m), 0, 0, 0)
-			v.itemTitle(c, item.Name, m, p.text)
+			// TODO(mygo 1.0): .Margin(titleTop(m)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			v.itemIcon(item, m.gridIcon, item.RunAsAdmin, v.app.isMissing(item.GUID)).
+				Style(s.Margin(titleTop(m), 0, 0, 0))
+			v.itemTitle(item.Name, m, p.text)
 		})
 	})
 }
 
 // touchChipPreview draws the page's chip a finger drags under the finger, the
 // size of the chip it came from.
-func (v *view) touchChipPreview(c *ui.Context, grab *touchGrab, drag *touchDrag) {
+func (v *view) touchChipPreview(grab *touchGrab, drag *touchDrag) {
+	c := ui.Current()
 	tab := v.app.tab(grab.tab)
 	if tab == nil {
 		return
 	}
 	p := v.pal
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
 	chipWidth, chipHeight := float32(96), float32(32)
 	if r := v.tabRects[grab.tab]; r.W > 0 {
@@ -391,15 +402,16 @@ func (v *view) touchChipPreview(c *ui.Context, grab *touchGrab, drag *touchDrag)
 	}
 	left := min(max(drag.x-chipWidth/2, 4), max(4, width-chipWidth-4))
 	top := min(max(drag.y-chipHeight/2, 4), max(4, height-chipHeight-4))
-	ui.Overlay(c, func() {
-		chip := ui.Row(c).Absolute().Left(left).Top(top).
-			Width(chipWidth).Height(chipHeight).Padding(0, 12).Radius(7).Gap(4).
-			AlignItems(ui.Center).
-			Background(p.bg).Border(1, p.hairline).
-			Shadow(0, 8, 20, -6, ui.RGBA(0, 0, 0, 0.35)).
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		chip := ui.Row().Style(s.Position(s.Absolute), s.Left(left), s.Top(top), s.Width(chipWidth), s.Height(chipHeight), s.Padding(0, 12), s.Radius(7), s.Gap(4), s.Align(s.Center), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 20, Spread: -6, Color: s.RGBA(0, 0, 0, 0.35)})).
 			IgnoreInput(true).AccessHidden(true)
 		chip.Children(func() {
-			ui.Text(c, tab.Name).FontSize(13).FontWeight(600).TextColor(p.text).SingleLine()
+			// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tab.Name).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true))
 		})
 	})
 }

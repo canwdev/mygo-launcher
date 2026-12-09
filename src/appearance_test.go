@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -207,12 +208,13 @@ func TestViewDrawsCustomBackground(t *testing.T) {
 func TestThemeAccentStates(t *testing.T) {
 	newTestApp(t)
 	var theme ui.Theme
-	tt := ui.NewTester(func(c *ui.Context) {
-		applyPalette(c, "#ff0000")
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		applyPalette("#ff0000")
 		theme = *c.Theme()
 	}, 200, 120)
 	tt.Frame()
-	for name, col := range map[string]ui.Color{
+	for name, col := range map[string]s.Color{
 		"accent":   theme.Accent,
 		"hover":    theme.AccentHover,
 		"pressed":  theme.AccentPressed,
@@ -230,11 +232,12 @@ func TestTooltipsFollowTheTheme(t *testing.T) {
 	newTestApp(t)
 	for _, dark := range []bool{false, true} {
 		var theme ui.Theme
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			th := *c.Theme()
 			th.Dark = dark
 			c.SetTheme(&th)
-			applyPalette(c, "")
+			applyPalette("")
 			theme = *c.Theme()
 		}, 200, 120)
 		tt.Frame()
@@ -246,7 +249,7 @@ func TestTooltipsFollowTheTheme(t *testing.T) {
 		}
 		// The pill sits on the window's side of the scale: light over a light
 		// appearance, dark over a dark one, so it reads as part of the app.
-		lum := func(c ui.Color) int { return int(c.R) + int(c.G) + int(c.B) }
+		lum := func(c s.Color) int { return int(c.R) + int(c.G) + int(c.B) }
 		if dark && lum(theme.Inverse) > lum(theme.InverseText) {
 			t.Fatalf("the dark appearance needs an inverse text lighter than its pill, got %+v on %+v", theme.InverseText, theme.Inverse)
 		}

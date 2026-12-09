@@ -4,10 +4,14 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"go-launcher/locales"
 )
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // view is the window's interface: a function of the app's state, rebuilt for
 // every frame. Everything in it is main thread state, as the store is.
 type view struct {
@@ -283,6 +287,7 @@ func (v *view) later(fn func()) {
 // (a click, a menu entry) shows what it changed.
 func (v *view) refresh() {
 	if v.ctx != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		v.ctx.Invalidate()
 		return
 	}
@@ -306,7 +311,8 @@ func (v *view) drain() bool {
 	return ran
 }
 
-func (v *view) view(c *ui.Context) {
+func (v *view) view() {
+	c := ui.Current()
 	v.ctx = c
 	v.lang = c.Locale()
 	deferred := v.drain()
@@ -314,36 +320,43 @@ func (v *view) view(c *ui.Context) {
 	// The folder panel anchors to the cell of the item it lists, which must be
 	// built this frame: a page switch takes it away.
 	v.folderAnchored = false
-	v.showMessages(c)
+	v.showMessages()
 
 	// A runtime display that counts up needs a frame now and then; the clock
 	// goroutine redraws while this says so.
 	v.app.tick.Store(v.anyRunning() && v.app.store.Settings.AutoTime)
 
-	v.keyboard(c)
+	v.keyboard()
 	v.keyboardFocus = v.keyboardNav && !v.overlayOpen()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	v.bgWindowW, v.bgWindowH = c.Size()
 
 	// Without a backdrop the material reports nothing, and the window keeps
 	// its own background.
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	v.material = c.Vibrancy()
-	p := applyPalette(c, v.prefs.Accent)
+	p := applyPalette(v.prefs.Accent)
 	v.pal = p
 	// The material paints behind the whole window: the top bar shows it as it
 	// is, and the content below it lays the palette's tint over its own area.
-	c.Root().Background(v.surface(p.bg))
+	// TODO(mygo 1.0): .Background(v.surface(p.bg)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	c.Root().Style(s.Background(v.surface(p.bg)))
 
-	page := ui.Column(c).Fill()
+	page := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 	page.HandleInput(v.pageInput)
-	v.trackTouches(c, page)
+	v.trackTouches(page)
 	v.turnPendingPage()
 	// The whole window takes files dragged from Explorer: those over a tab
 	// chip go to that tab (see tabChip), the rest to the active one.
+	// TODO(mygo 1.0): DroppedFiles() is gone: use .OnFileDrop(func(files []string) { … })
 	if files := page.DroppedFiles(); len(files) > 0 {
 		v.app.addPaths(files, v.tabGUID())
 	}
 	// An item dropped where no row, cell or page chip takes it lands at the
 	// end of the page shown, rather than nowhere.
+	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if dragged, ok := ui.Drop[dragItem](page); ok {
 		at := 0
 		if tab := v.tab(); tab != nil {
@@ -359,20 +372,21 @@ func (v *view) view(c *ui.Context) {
 		}
 	}
 	page.Children(func() {
-		v.header(c)
+		v.header()
 		// The content lays the palette's tint over the material, at
 		// materialTintAlpha, so the grid's texts keep a known tone. The top
 		// bar above it paints nothing and shows the material itself.
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(v.windowFill(p.bg)).Children(func() {
-			v.body(c)
-			v.folderMenu(c)
-			v.busyLine(c)
-			v.addFab(c)
+		// TODO(mygo 1.0): .Background(v.windowFill(p.bg)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Background(v.windowFill(p.bg))).Children(func() {
+			v.body()
+			v.folderMenu()
+			v.busyLine()
+			v.addFab()
 		})
 	})
-	v.dialogs(c)
-	v.search(c)
-	v.touchPreview(c)
+	v.dialogs()
+	v.search()
+	v.touchPreview()
 
 	// What this frame saw of a drag serves the next one.
 	v.itemDragging, v.itemDraggingNow = v.itemDraggingNow, false
@@ -395,6 +409,7 @@ func (v *view) view(c *ui.Context) {
 	if deferred {
 		// An action queued for this pass changed the state this frame shows
 		// the old value of: build once more.
+		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 		c.Invalidate()
 	}
 }
@@ -415,7 +430,8 @@ func (v *view) applyTheme() {
 
 // showMessages hands the toasts and the busy line that goroutines queued to
 // this frame.
-func (v *view) showMessages(c *ui.Context) {
+func (v *view) showMessages() {
+	c := ui.Current()
 	toasts, busy := v.app.takeMessages()
 	for _, msg := range toasts {
 		c.Toast(msg)
@@ -425,38 +441,45 @@ func (v *view) showMessages(c *ui.Context) {
 
 // busyLine is the strip at the foot of the window shown while a long task
 // runs.
-func (v *view) busyLine(c *ui.Context) {
+func (v *view) busyLine() {
 	if v.busy == "" {
 		return
 	}
 	p := v.pal
-	ui.Row(c).Height(30).Padding(0, 12).Gap(8).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.hairline).Children(func() {
-		ui.Spinner(c).Size(12, 12)
-		ui.Text(c, v.busy).FontSize(12).TextColor(p.muted)
+	// TODO(mygo 1.0): .BorderColor(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Height(30), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(p.hairline), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Spinner().Style(s.Width(12), s.Height(12))
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(v.busy).Style(s.FontSize(12), s.TextColor(p.muted))
 	})
 }
 
 // addFab is the round button at the window's bottom right corner: it opens the
 // add menu, files from disk or an item made by hand.
-func (v *view) addFab(c *ui.Context) {
+func (v *view) addFab() {
 	p := v.pal
 	m := v.msgs()
-	b := ui.ButtonBase(c).Absolute().Bottom(20).Right(20).Size(46, 46).Radius(999).Center().
-		Background(p.accent).TextColor(p.onAccent).Label(m.AddButton()).
-		Tooltip(m.AddButtonHint()).FocusRing(false).
-		Shadow(0, 8, 22, -6, ui.RGBA(0, 0, 0, 0.35))
+	// TODO(mygo 1.0): .Background(p.accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(p.onAccent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	b := ui.ButtonBase().Style(s.Position(s.Absolute), s.Bottom(20), s.Right(20), s.Width(46), s.Height(46), s.Radius(999), s.Align(s.Center), s.Justify(s.Center), s.Background(p.accent), s.TextColor(p.onAccent), s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: -6, Color: s.RGBA(0, 0, 0, 0.35)})).Label(m.AddButton()).
+		Tooltip(m.AddButtonHint()).FocusRing(false)
+
 	fill := p.accent
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
-		fill = p.accent.Mix(ui.RGB(255, 255, 255), 0.12)
+		fill = p.accent.Mix(s.RGB(255, 255, 255), 0.12)
 	}
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 	b.Background(b.AnimateColor("bg", fill, ui.Animation{Duration: 120 * time.Millisecond}))
-	pose := ui.Pose{}
+	pose := s.Transform{}
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	if b.Pressed() {
 		pose.Scale = 0.92
 	}
+	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 	b.AnimatePose(pose, ui.Snappy)
-	b.Children(func() { ui.Icon(c, iconPlus).Size(20, 20) })
+	b.Children(func() { ui.Icon(iconPlus).Style(s.Width(20), s.Height(20)) })
 	b.OnClick(func() {
 		if v.pickerOpen {
 			v.closeWindowPicker()
@@ -464,7 +487,7 @@ func (v *view) addFab(c *ui.Context) {
 		}
 		v.openWindowPicker()
 	})
-	v.windowPicker(c, b)
+	v.windowPicker(b)
 }
 
 // tabGUID is the guid of the active tab, or "" when there is none.
@@ -480,6 +503,7 @@ func (v *view) tabGUID() string {
 // native drop, as files from Explorer, knows where it landed but not that the
 // pointer is over e, so the position in e's box decides.
 func dropAfter(e ui.Element, vertical bool) bool {
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	x, y, _ := e.PointerPosition()
 	b := e.Bounds()
 	if vertical {
@@ -494,9 +518,11 @@ func dropAfter(e ui.Element, vertical bool) bool {
 // the halves say before or after. It reports whether files are over it, for
 // the cell to show it would take them.
 func (v *view) fileDropHalf(parent, half ui.Element, tabGUID string, at int, vertical, after bool, p palette) bool {
+	// TODO(mygo 1.0): DroppedFiles() is gone: use .OnFileDrop(func(files []string) { … })
 	if files := half.DroppedFiles(); len(files) > 0 {
 		v.later(func() { v.app.addPathsAt(files, tabGUID, at) })
 	}
+	// TODO(mygo 1.0): FileDragOver() is gone: use .OnFileDragOver(func(over bool) { … })
 	over := half.FileDragOver()
 	if over {
 		insertLine(parent, vertical, after, p)
@@ -545,14 +571,14 @@ func dropTo(from, at int, copyItem bool) int {
 // page builds, though hidden, so that showing another page does not end the
 // drag: the item's cell stays mounted, and the drop can land anywhere in the
 // page the pointer shows.
-func (v *view) body(c *ui.Context) {
+func (v *view) body() {
 	active := v.tab()
 	if active == nil {
-		v.emptyState(c, nil)
+		v.emptyState(nil)
 		return
 	}
 	tabs := v.app.store.Categories
-	ui.Box(c).Grow(1).Children(func() {
+	ui.Box().Style(s.Grow(1)).Children(func() {
 		// The pages kept mounted while an item is dragged go under the active
 		// one, which paints last over them. They themselves paint nothing: a
 		// page that only keeps a drag alive must never be seen, and with a
@@ -560,6 +586,7 @@ func (v *view) body(c *ui.Context) {
 		// either, so it could not hide them. The copy that follows the pointer
 		// is painted from the dragged cell itself, not through its page.
 		for activePass := 0; activePass < 2; activePass++ {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i := range tabs {
 				tab := &tabs[i]
 				isActive := tab.GUID == active.GUID
@@ -569,21 +596,24 @@ func (v *view) body(c *ui.Context) {
 				if !isActive && !v.itemDragging {
 					continue
 				}
-				page := ui.Box(c).Key(tab.GUID).Absolute().Fill().Background(v.surface(v.pal.bg))
+				// TODO(mygo 1.0): .Background(v.surface(v.pal.bg)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				page := ui.Box().Key(tab.GUID).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.Background(v.surface(v.pal.bg)))
 				if !isActive {
+					// TODO(mygo 1.0): .Invisible is an attribute now: put s.Invisible(true) in the element's Style, given a signal or a function of the state
 					page = page.Invisible()
 				}
 				if v.backgroundShown() {
 					page.Draw(v.drawBackground)
 				}
 				page.Children(func() {
-					v.gridBody(c, tab)
+					v.gridBody(tab)
 				})
 			}
 		}
 	})
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // pageView is what the window keeps for a page of its own.
 type pageView struct {
 	gridScroll ui.ScrollState
@@ -620,18 +650,24 @@ func (v *view) runningCount() int {
 }
 
 // emptyState says how to fill a tab without items.
-func (v *view) emptyState(c *ui.Context, tab *CategoryNode) {
+func (v *view) emptyState(tab *CategoryNode) {
 	p := v.pal
 	m := v.msgs()
-	ui.Column(c).Grow(1).Padding(28).Gap(6).Center().Children(func() {
-		ui.Box(c).Size(44, 44).Radius(12).Background(p.hover).Center().Children(func() {
-			ui.Icon(c, iconBox).Size(20, 20).TextColor(p.faint)
+	ui.Column().Style(s.Grow(1), s.Padding(28), s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		// TODO(mygo 1.0): .Background(p.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(44), s.Height(44), s.Radius(12), s.Background(p.hover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(iconBox).Style(s.Width(20), s.Height(20), s.TextColor(p.faint))
 		})
-		ui.Text(c, m.NoFilesTitle()).FontSize(14).FontWeight(500).TextColor(p.text)
-		ui.Text(c, m.NoFilesHint()).
-			FontSize(12).TextColor(p.muted)
+		// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(m.NoFilesTitle()).Style(s.FontSize(14), s.FontWeight(500), s.TextColor(p.text))
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(m.NoFilesHint()).
+			Style(s.FontSize(12), s.TextColor(p.muted))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if tab != nil {
-			ui.Text(c, tab.Name).FontSize(11).TextColor(p.faint)
+			// TODO(mygo 1.0): .TextColor(p.faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tab.Name).Style(s.FontSize(11), s.TextColor(p.faint))
 		}
 	})
 }

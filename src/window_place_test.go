@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // TestStartupPlace 验证窗口开在哪里：偏好决定上次位置、指针处与屏幕中央，
@@ -195,7 +195,7 @@ func TestWindowTransparency(t *testing.T) {
 // 自己的底色负责，画两遍就叠厚了），没有材质时原样画。
 func TestSurfaceFollowsMaterial(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
-	white := ui.RGBA(255, 255, 255, 1)
+	white := s.RGBA(255, 255, 255, 1)
 	if got := v.surface(white); got != white {
 		t.Fatalf("without a material the pane paints the color, got %+v", got)
 	}

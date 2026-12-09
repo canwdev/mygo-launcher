@@ -79,6 +79,7 @@ func TestFingerScrollBeforeTheFrameSeesIt(t *testing.T) {
 
 	tt.TouchDown(1, 360, 300)
 	v.touchHolds = false // what the frame before the scroll would have had
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	if !v.wheelInput(ui.InputEvent{Kind: ui.InputScroll, DY: 400, Precise: true, X: 360, Y: 300}) {
 		t.Fatal("a precise scroll is taken, its page turn waiting for the frame")
 	}

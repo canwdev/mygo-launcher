@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -116,50 +117,54 @@ func (v *view) loadPickerIcons() {
 // windowPicker shows the add menu above the add button: its two lists open as
 // second-level panels beside the entry that asks for them, and files or
 // hand-made items are added below them.
-func (v *view) windowPicker(c *ui.Context, anchor ui.Element) {
+func (v *view) windowPicker(anchor ui.Element) {
+	c := ui.Current()
 	if !v.pickerOpen {
 		return
 	}
 	p := v.pal
 	m := v.msgs()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, _ := c.Size()
 	panelWidth := min(220, width-40)
 
-	ui.Overlay(c, func() {
-		back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+	ui.Overlay(func() {
+		back := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).Modal()
+		back.OverlayShortcut(0, ui.KeyEscape, func() {
 			v.closeWindowPicker()
-		}
+		})
 		back.OnClick(v.closeWindowPicker)
 		back.Children(func() {
-			panel := ui.Column(c).Width(panelWidth).Padding(6).Radius(12).
-				Background(p.bg).Border(1, p.hairline).
-				Shadow(0, 12, 30, -6, ui.RGBA(0, 0, 0, 0.3)).
-				Role(ui.RolePopup).OnClick(func() {}).
-				AttachTo(anchor, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 8, 0)
+			// TODO(mygo 1.0): .Width(panelWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+			panel := ui.Column().Style(s.Width(panelWidth), s.Padding(6), s.Radius(12), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 30, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)}), s.Margin(0, 0, 8, 0)).Role(ui.RolePopup).OnClick(func() {}).
+				AttachTo(anchor, s.AnchorTopRight, s.AnchorBottomRight)
 			var windowsRow, locationsRow ui.Element
 			panel.Children(func() {
-				windowsRow = v.pickerCategory(c, iconBox, m.RunningWindows(), v.pickerMenu == pickerWindows, func() {
+				windowsRow = v.pickerCategory(iconBox, m.RunningWindows(), v.pickerMenu == pickerWindows, func() {
 					v.openPickerMenu(pickerWindows)
 				})
-				locationsRow = v.pickerCategory(c, iconFolder, m.SystemLocations(), v.pickerMenu == pickerLocations, func() {
+				locationsRow = v.pickerCategory(iconFolder, m.SystemLocations(), v.pickerMenu == pickerLocations, func() {
 					v.openPickerMenu(pickerLocations)
 				})
-				ui.Box(c).Height(1).Margin(4, 6).Background(p.hairline)
-				v.pickerAction(c, iconBox, m.PickFiles(), func() {
+				// TODO(mygo 1.0): .Background(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Height(1), s.Margin(4, 6), s.Background(p.hairline))
+				v.pickerAction(iconBox, m.PickFiles(), func() {
 					v.pickerOpen = false
 					v.later(func() { v.app.addFiles(v.tabGUID()) })
 				})
-				v.pickerAction(c, iconEdit, m.Create(), func() {
+				v.pickerAction(iconEdit, m.Create(), func() {
 					v.pickerOpen = false
 					v.later(v.openCreate)
 				})
 			})
 			switch v.pickerMenu {
 			case pickerWindows:
-				v.pickerSubmenu(c, windowsRow, m.RunningWindows(), v.windowEntries(), m.NoRunningWindows())
+				v.pickerSubmenu(windowsRow, m.RunningWindows(), v.windowEntries(), m.NoRunningWindows())
 			case pickerLocations:
-				v.pickerSubmenu(c, locationsRow, m.SystemLocations(), v.locationEntries(), "")
+				v.pickerSubmenu(locationsRow, m.SystemLocations(), v.locationEntries(), "")
 			}
 		})
 	})
@@ -186,29 +191,37 @@ func (v *view) openPickerMenu(kind pickerMenuKind) {
 
 // pickerCategory is a menu row that opens a second-level list, and returns the
 // element the list is attached to.
-func (v *view) pickerCategory(c *ui.Context, icon *ui.SVG, label string, active bool, action func()) ui.Element {
+func (v *view) pickerCategory(icon *ui.SVG, label string, active bool, action func()) ui.Element {
 	p := v.pal
-	row := ui.Row(c).Height(40).Padding(0, 8).Gap(10).Radius(8).AlignItems(ui.Center)
+	row := ui.Row().Style(s.Height(40), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if active {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.press)
 	} else if row.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.hover)
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		action()
-	}
+	})
 	row.Children(func() {
-		ui.Icon(c, icon).Size(16, 16).TextColor(p.muted)
-		ui.Text(c, label).Grow(1).SingleLine().FontSize(13).TextColor(p.text)
-		ui.Icon(c, iconChevronRight).Size(14, 14).TextColor(p.faint)
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(p.muted))
+		// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.Grow(1), s.SingleLine(true), s.FontSize(13), s.TextColor(p.text))
+		// TODO(mygo 1.0): .TextColor(p.faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(iconChevronRight).Style(s.Width(14), s.Height(14), s.TextColor(p.faint))
 	})
 	return row
 }
 
 // pickerSubmenu shows one second-level list beside the row that opened it.
 // Both lists use pickerRow, so they scroll and add items the same way.
-func (v *view) pickerSubmenu(c *ui.Context, anchor ui.Element, title string, entries []pickerEntry, empty string) {
+func (v *view) pickerSubmenu(anchor ui.Element, title string, entries []pickerEntry, empty string) {
+	c := ui.Current()
 	p := v.pal
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
 	panelWidth := min(320, width-40)
 	listMax := min(float32(288), height-40)
@@ -225,20 +238,24 @@ func (v *view) pickerSubmenu(c *ui.Context, anchor ui.Element, title string, ent
 		listHeight = 44
 	}
 
-	panel := ui.Column(c).Width(panelWidth).Padding(6).Radius(12).
-		Background(p.bg).Border(1, p.hairline).
-		Shadow(0, 12, 30, -6, ui.RGBA(0, 0, 0, 0.3)).
-		Role(ui.RolePopup).OnClick(func() {}).
-		AttachTo(anchor, ui.AnchorTopLeft, ui.AnchorTopRight).Margin(0, 8, 0, 0)
+	// TODO(mygo 1.0): .Width(panelWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+	panel := ui.Column().Style(s.Width(panelWidth), s.Padding(6), s.Radius(12), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 30, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)}), s.Margin(0, 8, 0, 0)).Role(ui.RolePopup).OnClick(func() {}).
+		AttachTo(anchor, s.AnchorTopLeft, s.AnchorTopRight)
 	panel.Children(func() {
-		ui.Text(c, title).FontSize(11).TextColor(p.muted).Padding(2, 8)
-		ui.Scroll(c).TrackScroll(&v.pickerScroll).Height(listHeight).Children(func() {
-			ui.Column(c).Children(func() {
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(title).Style(s.FontSize(11), s.TextColor(p.muted), s.Padding(2, 8))
+		// TODO(mygo 1.0): .Height(listHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().TrackScroll(&v.pickerScroll).Style(s.Height(listHeight)).Children(func() {
+			ui.Column().Children(func() {
 				if len(entries) == 0 && empty != "" {
-					ui.Text(c, empty).FontSize(12).TextColor(p.muted).Padding(10, 8)
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(empty).Style(s.FontSize(12), s.TextColor(p.muted), s.Padding(10, 8))
 				}
 				for _, entry := range entries {
-					v.pickerRow(c, entry)
+					v.pickerRow(entry)
 				}
 			})
 		})
@@ -248,13 +265,16 @@ func (v *view) pickerSubmenu(c *ui.Context, anchor ui.Element, title string, ent
 // pickerRow is one choice of a second-level list: its icon, its name and, for
 // a running program, its window title. Choosing it adds the item and closes
 // the menu.
-func (v *view) pickerRow(c *ui.Context, entry pickerEntry) {
+func (v *view) pickerRow(entry pickerEntry) {
 	p := v.pal
-	row := ui.Row(c).Height(44).Padding(0, 8).Gap(10).Radius(8).AlignItems(ui.Center)
+	row := ui.Row().Style(s.Height(44), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if row.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.hover)
 	}
-	if row.Clicked() {
+	// TODO(mygo 1.0): this handler changes v.pickerOpen, v.pickerMenu, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	row.OnClick(func() {
 		v.pickerOpen = false
 		v.pickerMenu = pickerClosed
 		if entry.Existing != "" {
@@ -262,29 +282,36 @@ func (v *view) pickerRow(c *ui.Context, entry pickerEntry) {
 		} else {
 			v.later(entry.Add)
 		}
-	}
+	})
 	row.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := v.pickerIcons[entry.Path]; src != nil {
-			ui.Image(c, src).Size(20, 20)
+			ui.Image(src).Style(s.Width(20), s.Height(20))
 		} else {
 			icon := entry.Icon
 			if icon == nil {
 				icon = iconBox
 			}
-			ui.Box(c).Size(20, 20).Radius(6).Background(p.hover).Center().Children(func() {
-				ui.Icon(c, icon).Size(12, 12).TextColor(p.faint)
+			// TODO(mygo 1.0): .Background(p.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(s.Width(20), s.Height(20), s.Radius(6), s.Background(p.hover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(p.faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(icon).Style(s.Width(12), s.Height(12), s.TextColor(p.faint))
 			})
 		}
 		if entry.Title != "" {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, entry.Name).SingleLine().FontSize(13).TextColor(p.text)
-				ui.Text(c, entry.Title).SingleLine().FontSize(11).TextColor(p.muted)
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(entry.Name).Style(s.SingleLine(true), s.FontSize(13), s.TextColor(p.text))
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(entry.Title).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(p.muted))
 			})
 		} else {
-			ui.Text(c, entry.Name).SingleLine().FontSize(13).TextColor(p.text).Grow(1)
+			// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(entry.Name).Style(s.SingleLine(true), s.FontSize(13), s.TextColor(p.text), s.Grow(1))
 		}
 		if entry.Existing != "" {
-			ui.Icon(c, iconCheck).Size(14, 14).TextColor(p.accent)
+			// TODO(mygo 1.0): .TextColor(p.accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(iconCheck).Style(s.Width(14), s.Height(14), s.TextColor(p.accent))
 		}
 	})
 }
@@ -343,17 +370,21 @@ func (v *view) tabItemByPath(tabGUID, path string) *AppItem {
 
 // pickerAction is a row of the picker below the windows, as the add menu's
 // items were.
-func (v *view) pickerAction(c *ui.Context, icon *ui.SVG, label string, action func()) {
+func (v *view) pickerAction(icon *ui.SVG, label string, action func()) {
 	p := v.pal
-	row := ui.Row(c).Height(40).Padding(0, 8).Gap(10).Radius(8).AlignItems(ui.Center)
+	row := ui.Row().Style(s.Height(40), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if row.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.hover)
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		action()
-	}
+	})
 	row.Children(func() {
-		ui.Icon(c, icon).Size(16, 16).TextColor(p.muted)
-		ui.Text(c, label).FontSize(13).TextColor(p.text)
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(p.muted))
+		// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.FontSize(13), s.TextColor(p.text))
 	})
 }

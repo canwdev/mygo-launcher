@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,7 +22,7 @@ func (v *view) openSearch() {
 	v.searchOpen = true
 	v.searchQuery = ""
 	v.searchChosen = 0
-	v.searchList.ScrollTo(0, ui.Start)
+	v.searchList.ScrollTo(0, s.Start)
 	v.refresh()
 }
 
@@ -74,7 +75,8 @@ func (v *view) searchHits() []searchHit {
 
 // search is the search overlay: type to filter, Up and Down to choose, Enter to
 // run the item, and the crosshair to jump to it in its tab.
-func (v *view) search(c *ui.Context) {
+func (v *view) search() {
+	c := ui.Current()
 	if !v.searchOpen {
 		return
 	}
@@ -85,16 +87,22 @@ func (v *view) search(c *ui.Context) {
 		v.searchChosen = max(0, len(hits)-1)
 	}
 
-	v.modal(c, &v.searchOpen, func() {
-		ui.Column(c).Width(dialogWidth(c, 560)).Gap(8).Children(func() {
+	v.modal(&v.searchOpen, func() {
+		ui.Column().Style(s.Width(dialogWidth(560)), s.Gap(8)).Children(func() {
 			// The field follows MyGo Music's search field: a rounded fill with
 			// the icon inside it, an accent edge and glow while it is focused,
 			// and the input filling the field so a click anywhere on it types.
-			field := ui.Row(c).Height(38).Radius(10).AlignItems(ui.Stretch)
+			field := ui.Row().Style(s.Height(38), s.Radius(10), s.Align(s.Stretch))
+			// TODO(mygo 1.0): c.Focused(h) is gone: el.Focused() in a binding, or .OnFocus(fn), on the ui.Element itself
 			if c.Focused(v.searchInput) {
+				// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				field.Background(p.bg).Border(1, p.accent.Alpha(0.6)).
 					Shadow(0, 0, 0, 3, p.accent.Alpha(0.25))
 			} else {
+				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				field.Background(p.hover).Border(1, p.hairline)
 			}
 			field.Children(func() {
@@ -102,9 +110,10 @@ func (v *view) search(c *ui.Context) {
 				if v.searchQuery != "" {
 					end = 30
 				}
-				ui.TextInputBase(c, &v.searchQuery).Bind(&v.searchInput).AutoFocus().
-					Placeholder(m.SearchPrograms()).FontSize(14).Grow(1).MinWidth(0).
-					PaddingStart(34).PaddingEnd(end).Label(m.SearchPrograms()).
+				// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep v.searchQuery in a *ui.Signal and pass it
+				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+				ui.TextInputBase(&v.searchQuery).
+					Placeholder(m.SearchPrograms()).
 					OnTextKey(func(k ui.TextKey) bool {
 						switch k.Key {
 						case ui.KeyDown:
@@ -124,27 +133,34 @@ func (v *view) search(c *ui.Context) {
 							return true
 						}
 						return false
-					})
-				ui.Icon(c, iconSearch).Size(14, 14).TextColor(p.muted).
-					Absolute().Left(11).Top(12).IgnoreInput(true)
+					}).Bind(&v.searchInput).AutoFocus().
+					Style(s.FontSize(14), s.Grow(1), s.MinWidth(0), s.PaddingStart(34), s.PaddingEnd(end)).Label(m.SearchPrograms())
+
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(iconSearch).Style(s.Width(14), s.Height(14), s.TextColor(p.muted), s.Position(s.Absolute), s.Left(11), s.Top(12)).IgnoreInput(true)
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if v.searchQuery != "" {
-					x := ui.ButtonBase(c).Size(22, 22).Center().Absolute().Right(5).Top(8).
+					x := ui.ButtonBase().Style(s.Width(22), s.Height(22), s.Align(s.Center), s.Justify(s.Center), s.Position(s.Absolute), s.Right(5), s.Top(8)).
 						KeepFocus().FocusRing(false).Label(m.Clear())
 					fill := p.faint
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if x.Hovered() {
 						fill = p.muted
 					}
 					x.Children(func() {
-						ui.Box(c).Size(14, 14).Radius(7).Center().Background(fill).Children(func() {
-							ui.Icon(c, iconX).Size(8, 8).TextColor(p.bg)
+						// TODO(mygo 1.0): .Background(fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.Background(fill)).Children(func() {
+							// TODO(mygo 1.0): .TextColor(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Icon(iconX).Style(s.Width(8), s.Height(8), s.TextColor(p.bg))
 						})
 					})
-					if x.Clicked() {
+					// TODO(mygo 1.0): this handler changes v.searchQuery, v.searchChosen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					x.OnClick(func() {
 						v.searchQuery = ""
 						v.searchChosen = 0
-						v.searchList.ScrollTo(0, ui.Start)
+						v.searchList.ScrollTo(0, s.Start)
 						v.refresh()
-					}
+					})
 				}
 			})
 
@@ -162,10 +178,12 @@ func (v *view) search(c *ui.Context) {
 			if len(hits) > 0 {
 				height = float32(min(320, len(hits)*40))
 			}
-			ui.List(c, &v.searchList, len(hits), func(i int) {
-				v.searchRow(c, hits[i], i)
-			}).Height(height).Children(func() {
-				ui.Text(c, m.NoResults()).FontSize(12).TextColor(p.muted).Padding(12)
+			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+			ui.List(&v.searchList, len(hits), func(i int) {
+				v.searchRow(hits[i], i)
+			}).Style(s.Height(height)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(m.NoResults()).Style(s.FontSize(12), s.TextColor(p.muted), s.Padding(12))
 			})
 		})
 	})
@@ -173,34 +191,38 @@ func (v *view) search(c *ui.Context) {
 
 // searchRow is one result: the item runs when its row is clicked, and the
 // crosshair on the right brings it into view in its tab.
-func (v *view) searchRow(c *ui.Context, hit searchHit, index int) {
+func (v *view) searchRow(hit searchHit, index int) {
 	p := v.pal
 	chosen := index == v.searchChosen
-	row := ui.Row(c).Height(40).Padding(0, 10).Gap(10).Radius(8).AlignItems(ui.Center)
+	row := ui.Row().Style(s.Height(40), s.Padding(0, 10), s.Gap(10), s.Radius(8), s.Align(s.Center))
 	if chosen {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.accent)
 	}
 	textColor, muted := p.text, p.muted
 	if chosen {
 		textColor, muted = p.onAccent, p.onAccent.Alpha(0.75)
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		v.launchHit(v.searchHits(), index)
-	}
+	})
 	row.Children(func() {
 		if item := v.app.item(hit.guid); item != nil {
-			v.itemIcon(c, item, 18, false, v.app.isMissing(item.GUID))
+			v.itemIcon(item, 18, false, v.app.isMissing(item.GUID))
 		}
-		ui.Text(c, hit.name).SingleLine().FontSize(14).TextColor(textColor).Grow(1)
+		// TODO(mygo 1.0): .TextColor(textColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(hit.name).Style(s.SingleLine(true), s.FontSize(14), s.TextColor(textColor), s.Grow(1))
 		where := hit.path
 		if where == "" {
 			where = hit.tabName
 		}
-		ui.Text(c, where).SingleLine().FontSize(11).TextColor(muted).MaxWidthPercent(35)
+		// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(where).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(muted), s.MaxWidth(s.Percent(35)))
 		m := v.msgs()
-		locate := iconButton(c, iconCross, 13, textColor, m.LocateInTab())
+		locate := iconButton(iconCross, 13, textColor, m.LocateInTab())
 		locate.Tooltip(m.LocateIn(hit.tabName))
 		locate.OnClick(func() { v.locateItem(hit.guid, hit.tabGUID) })
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		locate.Hidden(!chosen && !row.Hovered())
 	})
 }

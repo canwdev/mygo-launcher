@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,7 +19,8 @@ const (
 // drags onto another place in the strip, takes items dragged onto it (moving
 // them, or copying them with Cmd/Ctrl held), and opens its menu on a right
 // click.
-func (v *view) tabChip(c *ui.Context, index int) {
+func (v *view) tabChip(index int) {
+	c := ui.Current()
 	tab := &v.app.store.Categories[index]
 	guid, name := tab.GUID, tab.Name
 	selected := guid == v.prefs.ActiveTab
@@ -27,16 +29,17 @@ func (v *view) tabChip(c *ui.Context, index int) {
 	// An element takes one type of dragged value, so the chip inside takes
 	// the items and this wrapper, its place in the strip, takes the tabs
 	// dragged over it.
-	slot := ui.Row(c).AlignItems(ui.Center)
+	slot := ui.Row().Style(s.Align(s.Center))
+	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
 	_, overTab := ui.DragOver[dragTab](slot)
 
 	slot.Children(func() {
-		b := ui.ButtonBase(c.Key(guid)).Height(32).PaddingX(12).Gap(4).Radius(7).
-			AlignItems(ui.Center).FocusRing(false).Label(name)
+		b := ui.ButtonBase().Key(guid).Style(s.Height(32), s.Padding(0, 12, 0, 12), s.Gap(4), s.Radius(7), s.Align(s.Center)).FocusRing(false).Label(name)
 		v.tabRects[guid] = b.Bounds()
 		// The chip under the pointer, selected or not: a page turned by the
 		// keys from under the pointer must not be turned back by its hover,
 		// as a wheel turning it there would not.
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() {
 			v.hoveredTab = guid
 		} else if v.hoveredTab == guid {
@@ -44,7 +47,10 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		}
 		// The chip being dragged draws no line of its own: the copy following
 		// the pointer would carry it, and its own place is no destination.
+		// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
 		dragging := b.Dragging()
+		// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if dragged, ok := ui.Drop[dragTab](slot); ok && dragged.index != index {
 			at := index
 			if dropAfter(b, true) {
@@ -56,15 +62,20 @@ func (v *view) tabChip(c *ui.Context, index int) {
 
 		// Files from Explorer dropped on a tab are added to it, rather than
 		// to the active tab.
+		// TODO(mygo 1.0): DroppedFiles() is gone: use .OnFileDrop(func(files []string) { … })
 		if files := b.DroppedFiles(); len(files) > 0 {
 			v.app.addPaths(files, guid)
 		}
+		// TODO(mygo 1.0): FileDragOver() is gone: use .OnFileDragOver(func(over bool) { … })
 		filesOver := b.FileDragOver()
 
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		switch {
 		case selected:
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			b.Background(p.press)
 		case b.Hovered() && !v.keyboardNav:
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			b.Background(p.hover)
 		}
 		// The line shows where a dragged page lands: at the left edge of the
@@ -78,7 +89,8 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		}
 		// The page a finger holds, or drags, looks lifted too.
 		if v.touchChipSource(guid) {
-			b.Opacity(0.4)
+			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+			b.Style(ui.LiveOpacity(0.4))
 		}
 
 		// An item dragged over the tab: dropping moves it there, Cmd/Ctrl
@@ -95,7 +107,7 @@ func (v *view) tabChip(c *ui.Context, index int) {
 			// The chip takes an item: outline it without a border, which would
 			// take room and move its name.
 			b.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				pt.Stroke(r, p.accent, 7, 2)
+				pt.Border(r, p.accent, 2, 7)
 			})
 		}
 		if overItem || filesOver {
@@ -103,6 +115,7 @@ func (v *view) tabChip(c *ui.Context, index int) {
 				v.dragHoverTab, v.dragHoverSince = guid, c.Now()
 			}
 			if !selected {
+				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 				c.After(dragTabHoverDelay)
 				if c.Now().Sub(v.dragHoverSince) >= dragTabHoverDelay {
 					v.later(func() { v.setActiveTab(guid) })
@@ -111,6 +124,7 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		} else if v.dragHoverTab == guid {
 			v.dragHoverTab = ""
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if dragged, ok := ui.Drop[dragItem](b); ok && !dragged.blank {
 			copyItem := c.Modifiers()&ui.Cmd != 0
 			// Dropping an item on the page it already belongs to changes
@@ -123,14 +137,17 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		// Tabs themselves reorder by dragging.
 		b.Drag(dragTab{index: index})
 		if dragging {
-			b.Opacity(0.4)
+			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+			b.Style(ui.LiveOpacity(0.4))
 		}
-		if b.Clicked() {
+		// TODO(mygo 1.0): this handler changes v.centerNav, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		b.OnClick(func() {
 			v.centerNav = true
 			v.setActiveTab(guid)
-		}
+		})
 		// Hovering another chip lets its hover work again after a wheel
 		// switched the page; resting on the one the wheel was used on does not.
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() && v.hoverIgnoredTab != "" && v.hoverIgnoredTab != guid {
 			v.hoverIgnoredTab = ""
 		}
@@ -138,10 +155,12 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		// no hover: it shows a page by tapping it, and a finger resting on a
 		// chip is how a hold's menu begins, so it must not turn the page under
 		// it while it rests.
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if b.Hovered() && !selected && !overItem && !filesOver && !v.keyboardNav && !v.touchHolds && guid != v.hoverIgnoredTab {
 			if v.hoverTab != guid {
 				v.hoverTab, v.hoverSince = guid, c.Now()
 			}
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(tabHoverDelay)
 			if c.Now().Sub(v.hoverSince) >= tabHoverDelay {
 				v.later(func() { v.setActiveTab(guid) })
@@ -149,7 +168,7 @@ func (v *view) tabChip(c *ui.Context, index int) {
 		} else if v.hoverTab == guid {
 			v.hoverTab = ""
 		}
-		v.contextMenu(c, b, tabMenuKey(guid), func() []menuEntry {
+		v.contextMenu(b, tabMenuKey(guid), func() []menuEntry {
 			return v.tabMenu(guid, name)
 		})
 
@@ -158,7 +177,8 @@ func (v *view) tabChip(c *ui.Context, index int) {
 			if selected {
 				color, weight = p.text, 600
 			}
-			ui.Text(c, name).FontSize(13).FontWeight(weight).TextColor(color).SingleLine()
+			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Weight(weight)), s.TextColor(color), s.SingleLine(true))
 		})
 	})
 }
@@ -166,6 +186,7 @@ func (v *view) tabChip(c *ui.Context, index int) {
 // pageInput hands the page's input to the wheel and notes a pointer back on
 // the page: the mouse takes over from the keys, and its hover shows again.
 func (v *view) pageInput(ev ui.InputEvent) bool {
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		v.pointerBack()
@@ -199,6 +220,7 @@ func (v *view) wheelInput(ev ui.InputEvent) bool {
 		// the page behind it.
 		return false
 	}
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	if ev.Kind != ui.InputScroll || ev.DY == 0 {
 		return false
 	}

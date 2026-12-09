@@ -7,12 +7,12 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // TestAppIconTintsAccent 验证应用图标用强调色重绘，且半透明箭头仍是淡淡的一层。
 func TestAppIconTintsAccent(t *testing.T) {
-	red := ui.RGB(255, 0, 0)
+	red := s.RGB(255, 0, 0)
 	icon := appIcon(red, false, false)
 	if icon == nil {
 		t.Fatal("the icon assets must compose")
@@ -66,7 +66,7 @@ func TestAboutIconFollowsAccent(t *testing.T) {
 
 // TestSettingsIconCarriesGear 验证设置窗口的图标右下角多出齿轮。
 func TestSettingsIconCarriesGear(t *testing.T) {
-	red := ui.RGB(255, 0, 0)
+	red := s.RGB(255, 0, 0)
 	dark := func(icon image.Image, quarter bool) (int, string) {
 		b := icon.Bounds()
 		n := 0
@@ -101,7 +101,7 @@ func TestSettingsIconCarriesGear(t *testing.T) {
 
 // TestAppIconFollowsDarkAppearance 验证暗色外观下图标改用深色底，齿轮改用浅色。
 func TestAppIconFollowsDarkAppearance(t *testing.T) {
-	red := ui.RGB(255, 0, 0)
+	red := s.RGB(255, 0, 0)
 	light, dark := appIcon(red, false, true), appIcon(red, true, true)
 	if light == nil || dark == nil {
 		t.Fatal("the icon assets must compose")

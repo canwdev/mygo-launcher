@@ -5,6 +5,7 @@ import (
 	"image"
 	"os"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -73,5 +74,5 @@ func (v *view) drawBackground(p *ui.Painter, r ui.Rect) {
 		W: r.W / scale,
 		H: r.H / scale,
 	}
-	p.ImageRegion(bmp, src, r, ui.ImageOptions{Tint: ui.RGB(255, 255, 255).Alpha(alpha)})
+	p.ImageRegion(bmp, src, r, ui.ImageOptions{Tint: s.RGB(255, 255, 255).Alpha(alpha)})
 }

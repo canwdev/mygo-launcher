@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"go-launcher/locales"
 )
@@ -26,6 +27,7 @@ func (v *view) openSettings() {
 	if w := v.app.settingsWin; w != nil {
 		w.Show()
 		w.Focus()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.Invalidate()
 		return
 	}
@@ -71,23 +73,27 @@ const settingsSidebarWidth = 180
 // settingsView is the content of the settings window: a sidebar of pages and
 // the page shown, whose choices the launcher keeps in its store and in
 // ui-state.json, grouped in cards as MyGo Music groups its own.
-func (v *view) settingsView(c *ui.Context) {
+func (v *view) settingsView() {
+	c := ui.Current()
 	v.lang = c.Locale()
 	// The settings window has no material of its own.
-	p := applyPalette(c, v.prefs.Accent)
+	p := applyPalette(v.prefs.Accent)
 	v.pal = p
 	m := v.msgs()
-	c.Root().Background(p.bg)
+	// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	c.Root().Style(style.Background(p.bg))
 	if w := v.app.settingsWin; w != nil {
+		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		c.OnShortcut(ui.Cmd, ui.KeyW, func() { w.Close() })
 	}
 
 	row := settingsRow(func(label, desc string, control func()) {
-		ui.Row(c).Padding(8, 14).Gap(12).AlignItems(ui.Center).MinHeight(42).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, label).FontSize(13).FontWeight(500)
+		ui.Row().Style(style.Padding(8, 14), style.Gap(12), style.Align(style.Center), style.MinHeight(42)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(label).Style(style.FontSize(13), style.FontWeight(500))
 				if desc != "" {
-					ui.Text(c, desc).FontSize(11.5).TextColor(p.muted).LineHeight(1.35)
+					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(desc).Style(style.FontSize(11.5), style.TextColor(p.muted), style.LineHeight(1.35))
 				}
 			})
 			control()
@@ -95,10 +101,13 @@ func (v *view) settingsView(c *ui.Context) {
 	})
 	group := settingsGroup(func(title string, rows func()) {
 		if title != "" {
-			ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(p.muted).Margin(14, 4, 4, 4)
+			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(title).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.muted), style.Margin(14, 4, 4, 4))
 		}
-		ui.Column(c).Radius(10).Background(p.bg).Border(1, p.hairline).
-			Dividers(1, p.hairline).Children(rows)
+		// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Radius(10), style.Background(p.bg), style.BorderWidth(1), style.BorderColor(p.hairline)).
+			Dividers(style.Rule{Width: 1, Color: p.hairline}).Children(rows)
 	})
 
 	sections := []settingsSection{
@@ -114,40 +123,43 @@ func (v *view) settingsView(c *ui.Context) {
 		}
 	}
 
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Width(settingsSidebarWidth).Shrink(0).Padding(12, 12, 14, 12).Gap(2).
-			Background(p.sidebar).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+		// TODO(mygo 1.0): .Background(p.sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(settingsSidebarWidth), style.NoShrink(true), style.Padding(12, 12, 14, 12), style.Gap(2), style.Background(p.sidebar)).Children(func() {
 			for _, sec := range sections {
-				v.settingsNavItem(c, p, sec, sec.id == current.id)
+				v.settingsNavItem(p, sec, sec.id == current.id)
 			}
 		})
-		ui.Box(c).Width(1).Shrink(0).Background(p.hairline)
-		ui.Scroll(c.Key("settings-page-"+current.id)).Fill().Padding(20, 28, 28, 28).Gap(6).Children(func() {
-			ui.Text(c, current.title).FontSize(20).FontWeight(700).LetterSpacing(-0.3).Margin(0, 0, 6, 0)
+		// TODO(mygo 1.0): .Background(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(1), style.NoShrink(true), style.Background(p.hairline))
+		ui.ScrollView().Key("settings-page-"+current.id).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20, 28, 28, 28), style.Gap(6)).Children(func() {
+			ui.Text(current.title).Style(style.FontSize(20), style.FontWeight(700), style.LetterSpacing(-0.3), style.Margin(0, 0, 6, 0))
 			switch current.id {
 			case "appearance":
-				v.settingsAppearance(c, m, group, row)
+				v.settingsAppearance(m, group, row)
 			case "behavior":
-				v.settingsBehavior(c, m, group, row)
+				v.settingsBehavior(m, group, row)
 			case "data":
-				v.settingsData(c, m, group, row)
+				v.settingsData(m, group, row)
 			case "about":
-				v.settingsAbout(c, m, group, row)
+				v.settingsAbout(m, group, row)
 			}
 		})
 	})
-	v.titleDialog(c)
+	v.titleDialog()
 }
 
 // settingsNavItem is a page in the settings sidebar; clicking it shows that
 // page.
-func (v *view) settingsNavItem(c *ui.Context, p palette, sec settingsSection, selected bool) {
-	b := ui.ButtonBase(c.Key("settings-nav-" + sec.id)).Height(32).PaddingX(9).Gap(9).Radius(8).
-		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(sec.title)
+func (v *view) settingsNavItem(p palette, sec settingsSection, selected bool) {
+	b := ui.ButtonBase().Key("settings-nav-"+sec.id).Style(style.Height(32), style.Padding(0, 9, 0, 9), style.Gap(9), style.Radius(8), style.Align(style.Center), style.Justify(style.Start)).FocusRing(false).Label(sec.title)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case selected:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(p.press)
 	case b.Hovered():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b.Background(p.hover)
 	}
 	color := p.muted
@@ -155,19 +167,21 @@ func (v *view) settingsNavItem(c *ui.Context, p palette, sec settingsSection, se
 		color = p.accent
 	}
 	b.Children(func() {
-		ui.Icon(c, sec.icon).Size(15, 15).TextColor(color)
-		ui.Text(c, sec.title).FontSize(13).FontWeight(500).SingleLine().Shrink(1).MinWidth(0)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(sec.icon).Style(style.Width(15), style.Height(15), style.TextColor(color))
+		ui.Text(sec.title).Style(style.FontSize(13), style.FontWeight(500), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 	})
-	if b.Clicked() {
+	// TODO(mygo 1.0): this handler changes v.settingsPage, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	b.OnClick(func() {
 		v.settingsPage = sec.id
 		v.app.refresh()
-	}
+	})
 }
 
 // settingsAppearance is the page of the language, the theme and the accent, the
 // window's material, opacity and background, and then the launcher's own marks:
 // the grid's icon size, its icon and its window title.
-func (v *view) settingsAppearance(c *ui.Context, m locales.Messages, group settingsGroup, row settingsRow) {
+func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row settingsRow) {
 	p := v.pal
 	// The page's own title already says appearance; only the card below it
 	// carries one.
@@ -180,7 +194,10 @@ func (v *view) settingsAppearance(c *ui.Context, m locales.Messages, group setti
 			if v.prefs.Language == "zh-Hans" || v.prefs.Language == "auto" && v.lang == "zh-Hans" {
 				choice = chinese
 			}
-			if ui.Select(c, &choice, []string{chinese, english}).Label(m.Language()).Changed() {
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep choice in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Select(&choice, []string{chinese, english}).Label(m.Language()).Changed() {
 				lang := "en"
 				if choice == chinese {
 					lang = "zh-Hans"
@@ -196,48 +213,64 @@ func (v *view) settingsAppearance(c *ui.Context, m locales.Messages, group setti
 					i = k
 				}
 			}
-			if segmented(c.Key("theme"), &i, m.System(), m.Light(), m.Dark()) {
+			// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
+			if segmented(&i, m.System(), m.Light(), m.Dark()) {
 				v.changeTheme(modes[i])
 			}
 		})
 		row(m.AccentColor(), "MyGo!!!!!", func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, a := range accentPresets {
 					color := a.light
 					if p.dark {
 						color = a.dark
 					}
-					sw := ui.ButtonBase(c).Size(20, 20).Radius(10).Background(color).
+					// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					sw := ui.ButtonBase().Style(style.Width(20), style.Height(20), style.Radius(10), style.Background(color)).
 						Label(a.label).Tooltip(a.label).FocusRing(false)
 					chosen := v.prefs.Accent == a.id || v.prefs.Accent == "" && a.id == defaultAccent
 					if chosen {
+						// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 						sw.Border(2, p.text)
 					}
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if sw.Hovered() && !chosen {
+						// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 						sw.Border(2, p.faint)
 					}
-					if sw.Clicked() {
+					// TODO(mygo 1.0): this handler changes v.prefs.Accent, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					sw.OnClick(func() {
 						v.prefs.Accent = a.id
 						v.changedSettings()
 						v.scheduleAppIconUpdate()
-					}
+					})
 				}
 				// The custom accent is the accent in use with an edit icon on
 				// it: it opens the color picker, which starts from that color.
 				custom := accentColor(v.prefs.Accent, p.dark)
-				well := ui.ButtonBase(c).Size(20, 20).Radius(10).Background(custom).
+				// TODO(mygo 1.0): .Background(custom) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				well := ui.ButtonBase().Style(style.Width(20), style.Height(20), style.Radius(10), style.Background(custom)).
 					Label(m.CustomAccent()).Tooltip(m.CustomAccent()).FocusRing(false)
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if well.Hovered() {
-					well.Background(custom.Mix(ui.RGB(255, 255, 255), 0.18))
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+					well.Background(custom.Mix(style.RGB(255, 255, 255), 0.18))
 				}
-				if well.Clicked() {
+				// TODO(mygo 1.0): this handler changes v.customAccentOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				well.OnClick(func() {
 					v.customAccentOpen = !v.customAccentOpen
-				}
-				well.Children(func() {
-					ui.Icon(c, iconEdit).Size(11, 11).TextColor(accentText(custom))
 				})
-				ui.Popover(c, well, &v.customAccentOpen, func() {
-					if ui.ColorPicker(c, &custom).Changed() {
+				well.Children(func() {
+					// TODO(mygo 1.0): .TextColor(accentText(custom)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(iconEdit).Style(style.Width(11), style.Height(11), style.TextColor(accentText(custom)))
+				})
+				// TODO(mygo 1.0): ui.Popover takes a signal in 1.0, not a pointer: keep v.customAccentOpen in a *ui.Signal and pass it
+				ui.Popover(well, &v.customAccentOpen, func() {
+					// TODO(mygo 1.0): ui.ColorPicker takes a signal in 1.0, not a pointer: keep custom in a *ui.Signal and pass it
+					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+					if ui.ColorPicker(&custom).Changed() {
 						v.prefs.Accent = hexColor(custom)
 						v.changedSettings()
 						v.scheduleAppIconUpdate()
@@ -253,7 +286,8 @@ func (v *view) settingsAppearance(c *ui.Context, m locales.Messages, group setti
 					i = k
 				}
 			}
-			if segmented(c.Key("window-material"), &i, m.MaterialNone(), m.MaterialMica(), m.MaterialAcrylic()) {
+			// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
+			if segmented(&i, m.MaterialNone(), m.MaterialMica(), m.MaterialAcrylic()) {
 				v.prefs.WindowMaterial = materials[i]
 				v.savePrefs()
 				// The window is created with its material, so the new one
@@ -265,30 +299,36 @@ func (v *view) settingsAppearance(c *ui.Context, m locales.Messages, group setti
 		// picture below included, and needs no picture to say something.
 		row(m.WindowOpacity(), "", func() {
 			value := windowTransparency(v.prefs.WindowOpacity)
-			slider := ui.Slider(c.Key("window-opacity"), &value, 0, 1-minWindowOpacity).
-				Width(150).Label(m.WindowOpacity())
+			// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
+			slider := ui.Slider(&value, 0, 1-minWindowOpacity).Key("window-opacity").
+				Style(style.Width(150)).Label(m.WindowOpacity())
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			if slider.Changed() {
 				v.setWindowOpacity(windowOpacityFrom(value))
 			}
 		})
 		row(m.Background(), "", func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if ui.Button(c, m.ChooseBackground()).Clicked() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Button(m.ChooseBackground()).OnClick(func() {
 					v.chooseBackground()
-				}
+				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if v.prefs.Background != "" {
-					if ui.Button(c, m.Clear()).Clicked() {
+					ui.Button(m.Clear()).OnClick(func() {
 						v.clearBackground()
-					}
+					})
 				}
 			})
 		})
 		// The picture's opacity only says something once there is a picture.
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.prefs.Background != "" {
 			row(m.BackgroundOpacity(), "", func() {
 				value := v.prefs.BackgroundOpacity
-				slider := ui.Slider(c.Key("background-opacity"), &value, 0.05, 0.9).
-					Width(150).Label(m.BackgroundOpacity())
+				// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
+				slider := ui.Slider(&value, 0.05, 0.9).Key("background-opacity").
+					Style(style.Width(150)).Label(m.BackgroundOpacity())
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 				if slider.Changed() {
 					v.setBackgroundOpacity(value)
 				}
@@ -306,56 +346,67 @@ func (v *view) settingsAppearance(c *ui.Context, m locales.Messages, group setti
 					i = k
 				}
 			}
-			if segmented(c.Key("icon-size"), &i, m.Small(), m.Medium(), m.Large()) {
+			// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
+			if segmented(&i, m.Small(), m.Medium(), m.Large()) {
 				v.prefs.IconSize = sizes[i]
 				v.changedSettings()
 			}
 		})
 		row(m.ItemNameFit(), "", func() {
-			if ui.Switch(c, &v.prefs.ItemNameFit).Label(m.ToggleItemNameFit()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep v.prefs.ItemNameFit in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&v.prefs.ItemNameFit).Label(m.ToggleItemNameFit()).Changed() {
 				v.changedSettings()
 			}
 		})
 		row(m.ProgramIcon(), "", func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if icon := v.aboutIconImage(); icon != nil {
-					ui.Image(c, icon).Size(22, 22).Fit(ui.Contain)
+					ui.Image(icon).Fit(ui.Contain).Style(style.Width(22), style.Height(22))
 				}
-				if iconButton(c, iconGrid, 16, p.muted, m.SystemIcon()).
-					Tooltip(m.SystemIcon()).Clicked() {
+				iconButton(iconGrid, 16, p.muted, m.SystemIcon()).
+					Tooltip(m.SystemIcon()).OnClick(func() {
 					v.chooseAppIconFromShell()
-				}
-				if ui.Button(c, m.ChooseIcon()).Clicked() {
+				})
+				ui.Button(m.ChooseIcon()).OnClick(func() {
 					v.chooseAppIcon()
-				}
+				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if v.prefs.AppIcon != "" {
-					if ui.Button(c, m.Clear()).Clicked() {
+					ui.Button(m.Clear()).OnClick(func() {
 						v.clearAppIcon()
-					}
+					})
 				}
 			})
 		})
 		row(m.WindowTitle(), v.appTitle(), func() {
-			if ui.Button(c, m.Edit()).Clicked() {
+			ui.Button(m.Edit()).OnClick(func() {
 				v.openTitleDialog()
-			}
+			})
 		})
 	})
 }
 
 // settingsBehavior is the page of starting and summoning the launcher, the
 // window it shows, using its items, and how it keeps running.
-func (v *view) settingsBehavior(c *ui.Context, m locales.Messages, group settingsGroup, row settingsRow) {
+func (v *view) settingsBehavior(m locales.Messages, group settingsGroup, row settingsRow) {
 	s := &v.app.store.Settings
 	group(m.StartupAndWindow(), func() {
 		row(m.OpenAtLogin(), m.OpenAtLoginHint(), func() {
 			on := v.openAtLogin
-			if ui.Switch(c, &on).Label(m.ToggleOpenAtLogin()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&on).Label(m.ToggleOpenAtLogin()).Changed() {
 				v.changeOpenAtLogin(on)
 			}
 		})
 		row(m.GlobalShortcut(), "", func() {
-			v.shortcutControl(c)
+			v.shortcutControl()
 		})
 		row(m.WindowPosition(), m.WindowPositionHint(), func() {
 			places := []string{"last", "cursor", "center"}
@@ -365,30 +416,47 @@ func (v *view) settingsBehavior(c *ui.Context, m locales.Messages, group setting
 					i = k
 				}
 			}
-			if segmented(c.Key("window-position"), &i, m.LastPosition(), m.AtCursor(), m.ScreenCenter()) {
+			// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
+			if segmented(&i, m.LastPosition(), m.AtCursor(), m.ScreenCenter()) {
 				v.prefs.WindowPosition = places[i]
 				v.changedSettings()
 			}
 		})
 		row(m.AlwaysOnTop(), "", func() {
-			if ui.Switch(c, &s.AlwaysOnTop).Label(m.ToggleAlwaysOnTop()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep s.AlwaysOnTop in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&s.AlwaysOnTop).Label(m.ToggleAlwaysOnTop()).Changed() {
 				v.app.setAlwaysOnTop(s.AlwaysOnTop)
 			}
 		})
 	})
 	group(m.Actions(), func() {
 		row(m.AutoHide(), "", func() {
-			if ui.Switch(c, &s.AutoHide).Label(m.ToggleAutoHide()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep s.AutoHide in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&s.AutoHide).Label(m.ToggleAutoHide()).Changed() {
 				v.app.save()
 			}
 		})
 		row(m.WheelPages(), m.WheelPagesHint(), func() {
-			if ui.Switch(c, &v.prefs.WheelPages).Label(m.ToggleWheelPages()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep v.prefs.WheelPages in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&v.prefs.WheelPages).Label(m.ToggleWheelPages()).Changed() {
 				v.setWheelPages(v.prefs.WheelPages)
 			}
 		})
 		row(m.AutoTiming(), m.AutoTimingHint(), func() {
-			if ui.Switch(c, &s.AutoTime).Label(m.ToggleAutoTiming()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep s.AutoTime in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&s.AutoTime).Label(m.ToggleAutoTiming()).Changed() {
 				if !s.AutoTime {
 					// Everything the timer did stops at once: its dialog,
 					// the tracked processes and the redraws that counted.
@@ -401,7 +469,11 @@ func (v *view) settingsBehavior(c *ui.Context, m locales.Messages, group setting
 	})
 	group(m.BackgroundAndPerformance(), func() {
 		row(m.GpuDrawing(), m.GpuDrawingHint(), func() {
-			if ui.Switch(c, &v.prefs.GPU).Label(m.ToggleGpuDrawing()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep v.prefs.GPU in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&v.prefs.GPU).Label(m.ToggleGpuDrawing()).Changed() {
 				v.changedSettings()
 				// The backend is picked before the window opens, so the new
 				// one needs a fresh process: the app restarts itself.
@@ -409,13 +481,20 @@ func (v *view) settingsBehavior(c *ui.Context, m locales.Messages, group setting
 			}
 		})
 		row(m.BackgroundOnClose(), "", func() {
-			if ui.Switch(c, &s.BackgroundOnClose).Label(m.ToggleBackgroundOnClose()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep s.BackgroundOnClose in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&s.BackgroundOnClose).Label(m.ToggleBackgroundOnClose()).Changed() {
 				v.setBackgroundOnClose(s.BackgroundOnClose)
 			}
 		})
 		row(m.TrayOnly(), "", func() {
 			on := v.prefs.TrayOnly
-			sw := ui.Switch(c, &on).Label(m.ToggleTrayOnly()).Disabled(!s.BackgroundOnClose)
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			sw := ui.Switch(&on).Label(m.ToggleTrayOnly()).Disabled(!s.BackgroundOnClose)
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			if sw.Changed() {
 				v.setTrayOnly(on)
 			}
@@ -426,98 +505,111 @@ func (v *view) settingsBehavior(c *ui.Context, m locales.Messages, group setting
 // settingsData is the page of how item paths are stored, and of the
 // launcher's data: reloading it, its folder, the icons, the availability check
 // and the CLaunch migration.
-func (v *view) settingsData(c *ui.Context, m locales.Messages, group settingsGroup, row settingsRow) {
+func (v *view) settingsData(m locales.Messages, group settingsGroup, row settingsRow) {
 	s := &v.app.store.Settings
 	group(m.Paths(), func() {
 		row(m.AbsolutePaths(), m.AbsolutePathsHint(), func() {
-			if ui.Switch(c, &s.AbsolutePaths).Label(m.ToggleAbsolutePaths()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep s.AbsolutePaths in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&s.AbsolutePaths).Label(m.ToggleAbsolutePaths()).Changed() {
 				v.app.save()
 			}
 		})
 		row(m.ConvertAllPaths(), "", func() {
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, m.ToAbsolute()).Clicked() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Button(m.ToAbsolute()).OnClick(func() {
 					v.convertPaths(true)
-				}
-				if ui.Button(c, m.ToRelative()).Clicked() {
+				})
+				ui.Button(m.ToRelative()).OnClick(func() {
 					v.convertPaths(false)
-				}
+				})
 			})
 		})
 	})
 	group(m.Data(), func() {
 		row(m.Refresh(), m.RefreshHint(), func() {
-			if ui.Button(c, m.Refresh()).Clicked() {
+			ui.Button(m.Refresh()).OnClick(func() {
 				v.refreshData()
-			}
+			})
 		})
 		row(m.DataDirectory(), filepath.Join(dataBase(), dataDir), func() {
-			if ui.Button(c, m.RevealInFolder()).Clicked() {
+			ui.Button(m.RevealInFolder()).OnClick(func() {
 				v.app.openDataDir()
-			}
+			})
 		})
 		row(m.Icons(), m.IconsHint(), func() {
-			if ui.Button(c, m.UpdateIcons()).Clicked() {
+			ui.Button(m.UpdateIcons()).OnClick(func() {
 				v.batchUpdateIcons()
-			}
+			})
 		})
 		row(m.CheckAvailability(), m.CheckAvailabilityHint(), func() {
-			if ui.Button(c, m.CheckAvailability()).Clicked() {
+			ui.Button(m.CheckAvailability()).OnClick(func() {
 				v.checkAvailability()
-			}
+			})
 		})
 		row(m.MigrateCLaunch(), v.migrateHint(m), func() {
-			if ui.Button(c, m.ChooseCLaunchIni()).Clicked() {
+			ui.Button(m.ChooseCLaunchIni()).OnClick(func() {
 				v.migrateCLaunch()
-			}
+			})
 		})
 	})
 }
 
 // settingsAbout is the page of the app's name and version, its updates, and
 // restarting or quitting it.
-func (v *view) settingsAbout(c *ui.Context, m locales.Messages, group settingsGroup, row settingsRow) {
+func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settingsRow) {
 	p := v.pal
 	group("", func() {
-		ui.Row(c).Padding(8, 14).Gap(12).AlignItems(ui.Center).MinHeight(42).Children(func() {
+		ui.Row().Style(style.Padding(8, 14), style.Gap(12), style.Align(style.Center), style.MinHeight(42)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if icon := v.aboutIconImage(); icon != nil {
-				ui.Image(c, icon).Size(28, 28).Fit(ui.Contain)
+				ui.Image(icon).Fit(ui.Contain).Style(style.Width(28), style.Height(28))
 			}
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, appName).FontSize(13).FontWeight(500)
-				ui.Text(c, m.Version(appVersion)).FontSize(11.5).TextColor(p.muted).LineHeight(1.35)
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(appName).Style(style.FontSize(13), style.FontWeight(500))
+				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(m.Version(appVersion)).Style(style.FontSize(11.5), style.TextColor(p.muted), style.LineHeight(1.35))
 			})
-			if ui.Button(c, m.Github()).Clicked() {
+			ui.Button(m.Github()).OnClick(func() {
 				mygo.Shell.OpenExternal("https://github.com/canwdev/mygo-launcher")
-			}
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.app.updates {
 			row(m.AutoCheckUpdates(), m.AutoCheckUpdatesHint(), func() {
 				on := updateChecks()
-				if ui.Switch(c, &on).Label(m.ToggleAutoCheckUpdates()).Changed() {
+				// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+				// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				if ui.Switch(&on).Label(m.ToggleAutoCheckUpdates()).Changed() {
 					setUpdateChecks(on)
 				}
 			})
 			row(m.AutoDownloadUpdates(), m.AutoDownloadUpdatesHint(), func() {
 				on := updateDownloads()
-				sw := ui.Switch(c, &on).Label(m.ToggleAutoDownloadUpdates()).Disabled(!updateChecks())
+				// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+				// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+				sw := ui.Switch(&on).Label(m.ToggleAutoDownloadUpdates()).Disabled(!updateChecks())
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 				if sw.Changed() {
 					setUpdateDownloads(on)
 				}
 			})
 			row(m.Updates(), updateStatus(m), func() {
-				if ui.Button(c, m.CheckForUpdates()).Clicked() {
+				ui.Button(m.CheckForUpdates()).OnClick(func() {
 					checkForUpdates()
-				}
+				})
 			})
 		}
-		ui.Row(c).Padding(8, 14).Gap(8).Justify(ui.End).MinHeight(42).Children(func() {
-			if ui.Button(c, m.Restart()).Clicked() {
+		ui.Row().Style(style.Padding(8, 14), style.Gap(8), style.Justify(style.End), style.MinHeight(42)).Children(func() {
+			ui.Button(m.Restart()).OnClick(func() {
 				mygo.App.Relaunch()
-			}
-			if ui.Button(c, m.Exit()).Clicked() {
+			})
+			ui.Button(m.Exit()).OnClick(func() {
 				mygo.App.Quit()
-			}
+			})
 		})
 	})
 }
@@ -532,20 +624,24 @@ func (v *view) openTitleDialog() {
 
 // titleDialog edits the title the windows and the tray icon show. An empty
 // title puts the app's name back.
-func (v *view) titleDialog(c *ui.Context) {
+func (v *view) titleDialog() {
 	if !v.titleOpen {
 		return
 	}
 	m := v.msgs()
-	ui.Modal(c, &v.titleOpen, func() {
-		ui.Column(c).Width(dialogWidth(c, 380)).Gap(12).Children(func() {
-			ui.Text(c, m.WindowTitle()).FontSize(17).FontWeight(700)
-			if ui.TextInput(c, &v.titleDraft).AutoFocus().Placeholder(appName).Submitted() {
+	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep v.titleOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	ui.Modal(&v.titleOpen, func() {
+		ui.Column().Style(style.Width(dialogWidth(380)), style.Gap(12)).Children(func() {
+			ui.Text(m.WindowTitle()).Style(style.FontSize(17), style.FontWeight(700))
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.titleDraft in a *ui.Signal and pass it
+			ui.TextInput(&v.titleDraft).Placeholder(appName).OnSubmit(func() {
 				v.applyTitle()
-			}
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, m.Cancel()).OnClick(func() { v.titleOpen = false; v.app.refresh() })
-				ui.PrimaryButton(c, m.Ok()).OnClick(v.applyTitle)
+			}).AutoFocus()
+
+			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+				ui.Button(m.Cancel()).OnClick(func() { v.titleOpen = false; v.app.refresh() })
+				ui.PrimaryButton(m.Ok()).OnClick(v.applyTitle)
 			})
 		})
 	})

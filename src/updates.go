@@ -3,7 +3,6 @@ package main
 import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 
 	"go-launcher/locales"
 )
@@ -24,7 +23,7 @@ var (
 // then once a day, and adds the native update window. It must run before
 // App.Run.
 func (a *App) useUpdater() {
-	mygo.Use(native.New(updater.Options{}))
+	mygo.Use(updater.New(updater.Options{}))
 	a.updates = true
 	// A check, or an answer in the update window, changes what Settings shows.
 	updater.OnChange(func() { a.refresh() })

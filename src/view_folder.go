@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -113,7 +114,7 @@ func (v *view) openFolderMenu(guid, dir string, atX, atY float32) {
 	v.folderIcons = map[string]ui.ImageSource{}
 	v.folderIconWanted = map[string]bool{}
 	v.folderIconQueue, v.folderIconBusy = nil, false
-	v.folderList.ScrollTo(0, ui.Start)
+	v.folderList.ScrollTo(0, s.Start)
 	v.loadFolder(dir)
 	v.refresh()
 }
@@ -138,7 +139,7 @@ func (v *view) loadFolder(dir string) {
 	gen := v.folderGen
 	v.folderDir, v.folderItems, v.folderErr = dir, nil, nil
 	v.folderLoading = true
-	v.folderList.ScrollTo(0, ui.Start)
+	v.folderList.ScrollTo(0, s.Start)
 	if v.app.win == nil {
 		v.folderItems, v.folderErr = readFolder(dir)
 		v.folderLoading = false
@@ -160,7 +161,8 @@ func (v *view) loadFolder(dir string) {
 // folderMenu shows the folder panel below the cell of the item it lists. It
 // leaves the window's edge room, and its list scrolls when the folder holds
 // more entries than it shows.
-func (v *view) folderMenu(c *ui.Context) {
+func (v *view) folderMenu() {
+	c := ui.Current()
 	if v.folderGUID == "" {
 		return
 	}
@@ -172,6 +174,7 @@ func (v *view) folderMenu(c *ui.Context) {
 	}
 	p := v.pal
 	m := v.msgs()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
 	// The panel is centered on the pointer that opened it, and kept inside the
 	// window: the room it finds decides how many entries it shows.
@@ -183,32 +186,38 @@ func (v *view) folderMenu(c *ui.Context) {
 	left := max(folderPanelMargin, min(v.folderAtX-panelWidth/2, width-panelWidth-folderPanelMargin))
 	top := max(folderPanelMargin, min(v.folderAtY-panelHeight/2, height-panelHeight-folderPanelMargin))
 
-	ui.Overlay(c, func() {
-		back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+	ui.Overlay(func() {
+		back := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).Modal()
+		back.OverlayShortcut(0, ui.KeyEscape, func() {
 			v.closeFolderMenu()
-		}
+		})
 		back.OnClick(v.closeFolderMenu)
 		back.Children(func() {
-			panel := ui.Column(c).Width(panelWidth).Padding(6).Radius(12).
-				Background(p.bg).Border(1, p.hairline).
-				Shadow(0, 12, 30, -6, ui.RGBA(0, 0, 0, 0.3)).
-				Role(ui.RolePopup).Label(m.FolderContents()).OnClick(func() {}).
-				Absolute().Left(left).Top(top)
+			// TODO(mygo 1.0): .Width(panelWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Top(top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			panel := ui.Column().Style(s.Width(panelWidth), s.Padding(6), s.Radius(12), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 30, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)}), s.Position(s.Absolute), s.Left(left), s.Top(top)).Role(ui.RolePopup).Label(m.FolderContents()).OnClick(func() {})
+
 			panel.Children(func() {
-				v.folderHeader(c)
-				ui.Box(c).Height(1).Margin(4, 2).Background(p.hairline)
+				v.folderHeader()
+				// TODO(mygo 1.0): .Background(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Height(1), s.Margin(4, 2), s.Background(p.hairline))
+				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				switch {
 				case v.folderLoading:
-					v.folderNote(c, m.FolderLoading(), true)
+					v.folderNote(m.FolderLoading(), true)
 				case v.folderErr != nil:
-					v.folderNote(c, m.FolderUnreadable(), false)
+					v.folderNote(m.FolderUnreadable(), false)
 				case len(v.folderItems) == 0:
-					v.folderNote(c, m.EmptyFolder(), false)
+					v.folderNote(m.EmptyFolder(), false)
 				default:
-					ui.List(c, &v.folderList, len(v.folderItems), func(i int) {
-						v.folderRow(c, i)
-					}).Height(listHeight).KeepScrollbars(len(v.folderItems) > rows)
+					// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+					// TODO(mygo 1.0): .Height(listHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.List(&v.folderList, len(v.folderItems), func(i int) {
+						v.folderRow(i)
+					}).Style(s.Height(listHeight)).KeepScrollbars(len(v.folderItems) > rows)
 				}
 			})
 		})
@@ -218,10 +227,10 @@ func (v *view) folderMenu(c *ui.Context) {
 // folderHeader is the panel's top row: the way up to the item's own folder,
 // the folder it lists, with the item's folder icon at the root, and the way to
 // open it in the file manager.
-func (v *view) folderHeader(c *ui.Context) {
+func (v *view) folderHeader() {
 	p := v.pal
 	m := v.msgs()
-	row := ui.Row(c).Height(32).Gap(2).AlignItems(ui.Center)
+	row := ui.Row().Style(s.Height(32), s.Gap(2), s.Align(s.Center))
 	root := v.folderDir == v.folderRoot
 	item := v.app.item(v.folderGUID)
 	name := filepath.Base(v.folderDir)
@@ -236,23 +245,23 @@ func (v *view) folderHeader(c *ui.Context) {
 	}
 	row.Children(func() {
 		if !root {
-			up := iconButton(c, iconArrowLeft, 15, p.muted, m.ParentFolder())
+			up := iconButton(iconArrowLeft, 15, p.muted, m.ParentFolder())
 			up.Tooltip(m.ParentFolder())
-			if up.Clicked() {
+			up.OnClick(func() {
 				dir := filepath.Dir(v.folderDir)
 				v.later(func() { v.loadFolder(dir) })
-			}
+			})
 		}
 		if root {
-			v.folderTitleIcon(c, item)
+			v.folderTitleIcon(item)
 		}
-		ui.Text(c, name).FontSize(13).FontWeight(600).SingleLine().
-			TextColor(p.text).Grow(1).Shrink(1).MinWidth(0).Padding(2, 0)
-		open := iconButton(c, iconArrowUpRight, 15, p.muted, m.OpenFolderInExplorer())
+		// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(name).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.TextColor(p.text), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Padding(2, 0))
+		open := iconButton(iconArrowUpRight, 15, p.muted, m.OpenFolderInExplorer())
 		open.Tooltip(m.OpenFolderInExplorer())
-		if open.Clicked() {
+		open.OnClick(func() {
 			v.later(v.openFolderInExplorer)
-		}
+		})
 	})
 }
 
@@ -260,41 +269,47 @@ func (v *view) folderHeader(c *ui.Context) {
 // icon, as its cell shows it, or the folder the window draws when it has none.
 // Its margins keep it off the panel's edge and apart from the title, where the
 // back button of a folder below the root leaves the title.
-func (v *view) folderTitleIcon(c *ui.Context, item *AppItem) {
+func (v *view) folderTitleIcon(item *AppItem) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if src := v.app.iconImage(item); src != nil {
-		ui.Image(c, src).Size(18, 18).Fit(ui.Contain).MarginStart(6).MarginEnd(4)
+		ui.Image(src).Fit(ui.Contain).Style(s.Width(18), s.Height(18), s.MarginStart(6), s.MarginEnd(4))
 		return
 	}
-	ui.Icon(c, iconFolder).Size(16, 16).TextColor(v.pal.muted).MarginStart(6).MarginEnd(4)
+	// TODO(mygo 1.0): .TextColor(v.pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Icon(iconFolder).Style(s.Width(16), s.Height(16), s.TextColor(v.pal.muted), s.MarginStart(6), s.MarginEnd(4))
 }
 
 // folderNote is a line of the panel in place of its list: the folder is being
 // read, holds nothing, or cannot be read.
-func (v *view) folderNote(c *ui.Context, text string, spinner bool) {
+func (v *view) folderNote(text string, spinner bool) {
 	p := v.pal
-	row := ui.Row(c).Height(folderRowHeight).Padding(0, 8).Gap(8).AlignItems(ui.Center)
+	row := ui.Row().Style(s.Height(folderRowHeight), s.Padding(0, 8), s.Gap(8), s.Align(s.Center))
 	row.Children(func() {
 		if spinner {
-			ui.Spinner(c).Size(12, 12)
+			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}
-		ui.Text(c, text).FontSize(12.5).TextColor(p.muted).SingleLine()
+		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(s.FontSize(12.5), s.TextColor(p.muted), s.SingleLine(true))
 	})
 }
 
 // folderRow is one entry: its icon and name, a chevron for a folder it enters,
 // and the whole row is the target.
-func (v *view) folderRow(c *ui.Context, i int) {
+func (v *view) folderRow(i int) {
 	p := v.pal
 	entry := v.folderItems[i]
-	row := ui.Row(c).Height(folderRowHeight).Padding(0, 8).Gap(10).Radius(8).AlignItems(ui.Center)
+	row := ui.Row().Style(s.Height(folderRowHeight), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if row.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.hover)
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		// Reading the folder or opening the file happens between frames, so
 		// the panel is not changed while its rows build.
 		v.later(func() { v.chooseFolderEntry(entry) })
-	}
+	})
+	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
 	if row.RightClicked() && canUseShellActions(entry.path) {
 		// The shell's own menu, as in Explorer. It blocks until closed; the
 		// panel then reads the folder again, for a rename or a delete.
@@ -309,11 +324,13 @@ func (v *view) folderRow(c *ui.Context, i int) {
 		})
 	}
 	row.Children(func() {
-		v.folderEntryIcon(c, entry)
-		ui.Text(c, entry.name).FontSize(13).TextColor(p.text).SingleLine().
-			Grow(1).Shrink(1).MinWidth(0)
+		v.folderEntryIcon(entry)
+		// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(entry.name).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if entry.dir {
-			ui.Icon(c, iconChevronRight).Size(13, 13).TextColor(p.faint)
+			// TODO(mygo 1.0): .TextColor(p.faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(iconChevronRight).Style(s.Width(13), s.Height(13), s.TextColor(p.faint))
 		}
 	})
 }
@@ -346,10 +363,11 @@ func (v *view) openFolderInExplorer() {
 
 // folderEntryIcon shows an entry's icon: its shell icon, read a screenful at a
 // time, or the folder and file icons the window draws while it is on its way.
-func (v *view) folderEntryIcon(c *ui.Context, entry folderEntry) {
+func (v *view) folderEntryIcon(entry folderEntry) {
 	p := v.pal
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if src := v.folderIcons[entry.path]; src != nil {
-		ui.Image(c, src).Size(20, 20).Fit(ui.Contain)
+		ui.Image(src).Fit(ui.Contain).Style(s.Width(20), s.Height(20))
 		return
 	}
 	v.ensureFolderIcon(entry.path)
@@ -357,7 +375,8 @@ func (v *view) folderEntryIcon(c *ui.Context, entry folderEntry) {
 	if entry.dir {
 		icon = iconFolder
 	}
-	ui.Icon(c, icon).Size(18, 18).TextColor(p.muted)
+	// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(p.muted))
 }
 
 // ensureFolderIcon asks for the shell icon of an entry the list shows, on a

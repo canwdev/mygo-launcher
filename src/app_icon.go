@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
@@ -44,8 +45,8 @@ var (
 // gearInk is the gear badge's stroke: dark on the light background, light on
 // the dark one.
 var (
-	gearInkLight = ui.Hex("#1d1d1f")
-	gearInkDark  = ui.Hex("#f5f5f7")
+	gearInkLight = s.Hex("#1d1d1f")
+	gearInkDark  = s.Hex("#f5f5f7")
 )
 
 func loadIconAssets() iconAssets {
@@ -71,7 +72,7 @@ func decodeIconPNG(data []byte) *image.NRGBA {
 }
 
 // tintMask colors a white mask in c, keeping the mask's alpha.
-func tintMask(mask *image.NRGBA, c ui.Color) *image.NRGBA {
+func tintMask(mask *image.NRGBA, c s.Color) *image.NRGBA {
 	out := image.NewNRGBA(mask.Bounds())
 	for i := 0; i < len(mask.Pix); i += 4 {
 		alpha := mask.Pix[i+3]
@@ -90,7 +91,7 @@ func tintMask(mask *image.NRGBA, c ui.Color) *image.NRGBA {
 // the dark background, with the settings gear in the corner when gear is
 // true. The accent mask keeps the arrow's own translucency, so it stays a tint
 // of the background rather than a solid shape.
-func appIcon(accent ui.Color, dark, gear bool) *image.NRGBA {
+func appIcon(accent s.Color, dark, gear bool) *image.NRGBA {
 	parts := loadIconAssets()
 	base := parts.base
 	if dark {
@@ -150,7 +151,7 @@ func (v *view) iconDark() bool {
 
 // iconAccent is the accent the app icons are drawn in for the current
 // appearance.
-func (v *view) iconAccent() ui.Color {
+func (v *view) iconAccent() s.Color {
 	return accentColor(v.prefs.Accent, v.iconDark())
 }
 

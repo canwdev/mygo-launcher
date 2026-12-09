@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // windowMaterial is the translucent material the window is created with, from
@@ -30,7 +30,7 @@ const materialTintAlpha = 0.4
 // background, part see-through so the material shows through, at
 // materialTintAlpha. The top bar above it paints nothing instead, and shows
 // the material as the system draws it.
-func (v *view) windowFill(color ui.Color) ui.Color {
+func (v *view) windowFill(color s.Color) s.Color {
 	if !v.material {
 		return color
 	}
@@ -41,9 +41,9 @@ func (v *view) windowFill(color ui.Color) ui.Color {
 // panes paint nothing and the material shows as it is, except the content,
 // which tints it (see windowFill); without a material they paint the color
 // itself.
-func (v *view) surface(color ui.Color) ui.Color {
+func (v *view) surface(color s.Color) s.Color {
 	if !v.material {
 		return color
 	}
-	return ui.Transparent
+	return s.Transparent
 }

@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,17 +12,17 @@ import (
 // appearance. It follows MyGo Music's palette, so the two apps look alike.
 type palette struct {
 	dark     bool
-	bg       ui.Color // the content's background
-	sidebar  ui.Color
-	text     ui.Color
-	muted    ui.Color
-	faint    ui.Color
-	hairline ui.Color
-	hover    ui.Color
-	press    ui.Color
-	accent   ui.Color
-	onAccent ui.Color
-	shade    ui.Color // under cards and lifted artwork
+	bg       style.Color // the content's background
+	sidebar  style.Color
+	text     style.Color
+	muted    style.Color
+	faint    style.Color
+	hairline style.Color
+	hover    style.Color
+	press    style.Color
+	accent   style.Color
+	onAccent style.Color
+	shade    style.Color // under cards and lifted artwork
 }
 
 // The colors of MyGO!!!!!'s members: Tomori, Anon, Rāna, Soyo and Taki.
@@ -31,13 +32,13 @@ type palette struct {
 // ui-state.json keeps; the custom option keeps a #rrggbb instead.
 var accentPresets = []struct {
 	id, label   string
-	light, dark ui.Color
+	light, dark style.Color
 }{
-	{"bang-1", "Tomori", ui.Oklch(0.66, 0.084, 231), ui.Oklch(0.76, 0.084, 231)},
-	{"bang-2", "Anon", ui.Oklch(0.69, 0.145, 12), ui.Oklch(0.76, 0.145, 12)},
-	{"bang-3", "Rāna", ui.Oklch(0.65, 0.169, 144), ui.Oklch(0.81, 0.169, 144)},
-	{"bang-4", "Soyo", ui.Oklch(0.67, 0.111, 88), ui.Oklch(0.91, 0.111, 88)},
-	{"bang-5", "Taki", ui.Oklch(0.59, 0.078, 284), ui.Oklch(0.59, 0.078, 284)},
+	{"bang-1", "Tomori", style.Oklch(0.66, 0.084, 231), style.Oklch(0.76, 0.084, 231)},
+	{"bang-2", "Anon", style.Oklch(0.69, 0.145, 12), style.Oklch(0.76, 0.145, 12)},
+	{"bang-3", "Rāna", style.Oklch(0.65, 0.169, 144), style.Oklch(0.81, 0.169, 144)},
+	{"bang-4", "Soyo", style.Oklch(0.67, 0.111, 88), style.Oklch(0.91, 0.111, 88)},
+	{"bang-5", "Taki", style.Oklch(0.59, 0.078, 284), style.Oklch(0.59, 0.078, 284)},
 }
 
 // defaultAccent is the preset used when none is chosen: --bang-1.
@@ -46,25 +47,25 @@ const defaultAccent = "bang-1"
 func paletteFor(t *ui.Theme, accent string) palette {
 	p := palette{dark: t.Dark}
 	if t.Dark {
-		p.bg = ui.Hex("#141416")
-		p.sidebar = ui.Hex("#1c1c1f")
-		p.text = ui.Hex("#f5f5f7")
-		p.muted = ui.RGBA(235, 235, 245, 0.56)
-		p.faint = ui.RGBA(235, 235, 245, 0.3)
-		p.hairline = ui.RGBA(255, 255, 255, 0.07)
-		p.hover = ui.RGBA(255, 255, 255, 0.06)
-		p.press = ui.RGBA(255, 255, 255, 0.1)
-		p.shade = ui.RGBA(0, 0, 0, 0.45)
+		p.bg = style.Hex("#141416")
+		p.sidebar = style.Hex("#1c1c1f")
+		p.text = style.Hex("#f5f5f7")
+		p.muted = style.RGBA(235, 235, 245, 0.56)
+		p.faint = style.RGBA(235, 235, 245, 0.3)
+		p.hairline = style.RGBA(255, 255, 255, 0.07)
+		p.hover = style.RGBA(255, 255, 255, 0.06)
+		p.press = style.RGBA(255, 255, 255, 0.1)
+		p.shade = style.RGBA(0, 0, 0, 0.45)
 	} else {
-		p.bg = ui.Hex("#ffffff")
-		p.sidebar = ui.Hex("#f4f4f6")
-		p.text = ui.Hex("#1d1d1f")
-		p.muted = ui.RGBA(60, 60, 67, 0.62)
-		p.faint = ui.RGBA(60, 60, 67, 0.32)
-		p.hairline = ui.RGBA(0, 0, 0, 0.07)
-		p.hover = ui.RGBA(0, 0, 0, 0.04)
-		p.press = ui.RGBA(0, 0, 0, 0.08)
-		p.shade = ui.RGBA(0, 0, 0, 0.16)
+		p.bg = style.Hex("#ffffff")
+		p.sidebar = style.Hex("#f4f4f6")
+		p.text = style.Hex("#1d1d1f")
+		p.muted = style.RGBA(60, 60, 67, 0.62)
+		p.faint = style.RGBA(60, 60, 67, 0.32)
+		p.hairline = style.RGBA(0, 0, 0, 0.07)
+		p.hover = style.RGBA(0, 0, 0, 0.04)
+		p.press = style.RGBA(0, 0, 0, 0.08)
+		p.shade = style.RGBA(0, 0, 0, 0.16)
 	}
 	p.accent = accentColor(accent, t.Dark)
 	p.onAccent = accentText(p.accent)
@@ -73,7 +74,7 @@ func paletteFor(t *ui.Theme, accent string) palette {
 
 // accentColor is the accent the preference asks for: a preset's color for that
 // appearance, a custom #rrggbb, or the default --bang-1.
-func accentColor(pref string, dark bool) ui.Color {
+func accentColor(pref string, dark bool) style.Color {
 	if pref == "" {
 		pref = defaultAccent
 	}
@@ -88,7 +89,7 @@ func accentColor(pref string, dark bool) ui.Color {
 }
 
 // presetColor returns a preset's color for the light or dark appearance.
-func presetColor(id string, dark bool) (ui.Color, bool) {
+func presetColor(id string, dark bool) (style.Color, bool) {
 	for _, a := range accentPresets {
 		if a.id == id {
 			if dark {
@@ -97,7 +98,7 @@ func presetColor(id string, dark bool) (ui.Color, bool) {
 			return a.light, true
 		}
 	}
-	return ui.Color{}, false
+	return style.Color{}, false
 }
 
 // validAccent reports whether pref names a preset or a #rrggbb color, or is
@@ -115,21 +116,21 @@ func validAccent(pref string) bool {
 	return ok
 }
 
-func parseAccentHex(s string) (ui.Color, bool) {
+func parseAccentHex(s string) (style.Color, bool) {
 	s = strings.TrimSpace(s)
 	if len(s) != 7 || s[0] != '#' {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	for _, r := range s[1:] {
 		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
-			return ui.Color{}, false
+			return style.Color{}, false
 		}
 	}
-	return ui.Hex(s), true
+	return style.Hex(s), true
 }
 
 // hexColor spells a color as #rrggbb, which the preference keeps.
-func hexColor(c ui.Color) string {
+func hexColor(c style.Color) string {
 	const digits = "0123456789abcdef"
 	out := []byte{'#', 0, 0, 0, 0, 0, 0}
 	for i, v := range []uint8{c.R, c.G, c.B} {
@@ -141,7 +142,7 @@ func hexColor(c ui.Color) string {
 
 // accentText is the text color on an accent fill: dark on colors light enough
 // that white would be hard to read, white on the rest.
-func accentText(c ui.Color) ui.Color {
+func accentText(c style.Color) style.Color {
 	lin := func(v uint8) float64 {
 		s := float64(v) / 255
 		if s <= 0.04045 {
@@ -151,16 +152,17 @@ func accentText(c ui.Color) ui.Color {
 	}
 	lum := 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 	if lum > 0.35 {
-		return ui.Hex("#1d1d1f")
+		return style.Hex("#1d1d1f")
 	}
-	return ui.Hex("#ffffff")
+	return style.Hex("#ffffff")
 }
 
 // applyPalette colours the frame with the accent and returns the palette. The
 // appearance itself (system, light or dark) is the window's, set by applyTheme.
 // With a material behind the window the panes leave their background to the
 // window, which paints it part see-through (see view.windowFill).
-func applyPalette(c *ui.Context, accent string) palette {
+func applyPalette(accent string) palette {
+	c := ui.Current()
 	t := *c.Theme()
 	p := paletteFor(&t, accent)
 	// Every accent the theme knows follows the palette: MyGo's own defaults
@@ -168,9 +170,9 @@ func applyPalette(c *ui.Context, accent string) palette {
 	// that is not drawn as active.
 	t.Accent, t.AccentText = p.accent, p.onAccent
 	t.InactiveAccent = p.accent
-	toward := ui.RGBA(0, 0, 0, 1)
+	toward := style.RGBA(0, 0, 0, 1)
 	if p.dark {
-		toward = ui.RGBA(255, 255, 255, 1)
+		toward = style.RGBA(255, 255, 255, 1)
 	}
 	t.AccentHover = p.accent.Mix(toward, 0.16)
 	t.AccentPressed = p.accent.Mix(toward, 0.32)

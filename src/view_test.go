@@ -789,6 +789,7 @@ func TestWheelShiftSwapsPagesAndScroll(t *testing.T) {
 		tt.Frame()
 		first := v.prefs.ActiveTab
 
+		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		if !v.wheelInput(ui.InputEvent{Kind: ui.InputScroll, DY: 40, Mods: ui.Shift, X: 360, Y: 300}) {
 			t.Fatal("Shift+wheel must be taken")
 		}
