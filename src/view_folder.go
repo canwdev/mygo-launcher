@@ -106,6 +106,9 @@ func readFolder(dir string) ([]folderEntry, error) {
 // openFolderMenu lists the contents of the folder an item names, in a panel
 // centered on the pointer that opened it.
 func (v *view) openFolderMenu(guid, dir string, atX, atY float32) {
+	if v.folderList == nil {
+		v.folderList = ui.NewScrollState()
+	}
 	v.folderGUID = guid
 	v.folderRoot = dir
 	v.folderAtX, v.folderAtY = atX, atY
@@ -114,7 +117,7 @@ func (v *view) openFolderMenu(guid, dir string, atX, atY float32) {
 	v.folderIcons = map[string]ui.ImageSource{}
 	v.folderIconWanted = map[string]bool{}
 	v.folderIconQueue, v.folderIconBusy = nil, false
-	v.folderList.ScrollTo(0, s.Start)
+	v.folderList.ScrollTo(0, 0)
 	v.loadFolder(dir)
 	v.refresh()
 }
@@ -139,7 +142,7 @@ func (v *view) loadFolder(dir string) {
 	gen := v.folderGen
 	v.folderDir, v.folderItems, v.folderErr = dir, nil, nil
 	v.folderLoading = true
-	v.folderList.ScrollTo(0, s.Start)
+	v.folderList.ScrollTo(0, 0)
 	if v.app.win == nil {
 		v.folderItems, v.folderErr = readFolder(dir)
 		v.folderLoading = false
@@ -174,8 +177,8 @@ func (v *view) folderMenu() {
 	}
 	p := v.pal
 	m := v.msgs()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	width, height := c.Size()
+	size := c.Size().Get()
+	width, height := size.Width, size.Height
 	// The panel is centered on the pointer that opened it, and kept inside the
 	// window: the room it finds decides how many entries it shows.
 	panelWidth := min(folderPanelWidth, width-2*folderPanelMargin)
@@ -213,11 +216,9 @@ func (v *view) folderMenu() {
 				case len(v.folderItems) == 0:
 					v.folderNote(m.EmptyFolder(), false)
 				default:
-					// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-					// TODO(mygo 1.0): .Height(listHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.List(&v.folderList, len(v.folderItems), func(i int) {
-						v.folderRow(i)
-					}).Style(s.Height(listHeight)).KeepScrollbars(len(v.folderItems) > rows)
+					ui.List(v.folderItems, func(e folderEntry) string { return e.path }, func(e folderEntry, _ ui.ListRow) {
+						v.folderRow(e)
+					}).TrackScroll(v.folderList).Style(s.Height(listHeight)).KeepScrollbars(len(v.folderItems) > rows)
 				}
 			})
 		})
@@ -272,7 +273,7 @@ func (v *view) folderHeader() {
 func (v *view) folderTitleIcon(item *AppItem) {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if src := v.app.iconImage(item); src != nil {
-		ui.Image(src).Fit(ui.Contain).Style(s.Width(18), s.Height(18), s.MarginStart(6), s.MarginEnd(4))
+		ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(s.Width(18), s.Height(18), s.MarginStart(6), s.MarginEnd(4))
 		return
 	}
 	// TODO(mygo 1.0): .TextColor(v.pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -295,22 +296,21 @@ func (v *view) folderNote(text string, spinner bool) {
 
 // folderRow is one entry: its icon and name, a chevron for a folder it enters,
 // and the whole row is the target.
-func (v *view) folderRow(i int) {
+func (v *view) folderRow(entry folderEntry) {
 	p := v.pal
-	entry := v.folderItems[i]
-	row := ui.Row().Style(s.Height(folderRowHeight), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if row.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(p.hover)
-	}
+	row := ui.Row().Style(
+		s.Height(folderRowHeight), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center),
+		s.Hover(s.Background(p.hover)),
+	)
 	row.OnClick(func() {
 		// Reading the folder or opening the file happens between frames, so
 		// the panel is not changed while its rows build.
 		v.later(func() { v.chooseFolderEntry(entry) })
 	})
-	// TODO(mygo 1.0): RightClicked() is gone: use .ContextMenu or .OnPointer
-	if row.RightClicked() && canUseShellActions(entry.path) {
+	row.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind != ui.PointerPress || ev.Button != 1 || !canUseShellActions(entry.path) {
+			return
+		}
 		// The shell's own menu, as in Explorer. It blocks until closed; the
 		// panel then reads the folder again, for a rename or a delete.
 		path, dir := entry.path, v.folderDir
@@ -322,7 +322,7 @@ func (v *view) folderRow(i int) {
 				}
 			})
 		})
-	}
+	})
 	row.Children(func() {
 		v.folderEntryIcon(entry)
 		// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -367,9 +367,10 @@ func (v *view) folderEntryIcon(entry folderEntry) {
 	p := v.pal
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if src := v.folderIcons[entry.path]; src != nil {
-		ui.Image(src).Fit(ui.Contain).Style(s.Width(20), s.Height(20))
+		ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(s.Width(20), s.Height(20))
 		return
 	}
+
 	v.ensureFolderIcon(entry.path)
 	icon := iconFile
 	if entry.dir {

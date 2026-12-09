@@ -26,17 +26,17 @@ func TestFingerScrollPansTheGrid(t *testing.T) {
 	tt.Frame()
 	first := v.prefs.ActiveTab
 
-	tt.TouchDown(1, 360, 300)
-	tt.Scroll(360, 300, 0, 140)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: 360, Y: 300})
+	tt.Scroll(ui.Point{X: 360, Y: 300}, 0, 140)
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
 		t.Fatalf("a finger's scroll must not turn the page, got %q", v.prefs.ActiveTab)
 	}
-	if pv := v.pageState(v.tab()); pv.gridScroll.Y == 0 {
-		t.Fatalf("a finger's scroll must pan the grid, Y=%v MaxY=%v", pv.gridScroll.Y, pv.gridScroll.MaxY)
+	if pv := v.pageState(v.tab()); pv.gridScroll.Y() == 0 {
+		t.Fatalf("a finger's scroll must pan the grid, Y=%v MaxY=%v", pv.gridScroll.Y(), pv.gridScroll.MaxY())
 	}
 
-	tt.TouchUp(1, 360, 160)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: 360, Y: 160})
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
 		t.Fatalf("lifting the finger must not turn the page either, got %q", v.prefs.ActiveTab)
@@ -55,16 +55,16 @@ func TestFingerScrollDoesNotTurnPagesWhenTheWheelDoesNot(t *testing.T) {
 	tt.Frame()
 	first := v.prefs.ActiveTab
 
-	tt.TouchDown(1, 360, 300)
-	tt.Scroll(360, 300, 0, 100)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: 360, Y: 300})
+	tt.Scroll(ui.Point{X: 360, Y: 300}, 0, 100)
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
 		t.Fatalf("a finger's scroll must not turn the page, got %q", v.prefs.ActiveTab)
 	}
-	if pv := v.pageState(v.tab()); pv.gridScroll.Y < 100 {
-		t.Fatalf("a finger's scroll must pan the grid by what it moved, Y=%v", pv.gridScroll.Y)
+	if pv := v.pageState(v.tab()); pv.gridScroll.Y() < 100 {
+		t.Fatalf("a finger's scroll must pan the grid by what it moved, Y=%v", pv.gridScroll.Y())
 	}
-	tt.TouchUp(1, 360, 200)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: 360, Y: 200})
 	tt.Frame()
 }
 
@@ -77,17 +77,16 @@ func TestFingerScrollBeforeTheFrameSeesIt(t *testing.T) {
 	tt.Frame()
 	first := v.prefs.ActiveTab
 
-	tt.TouchDown(1, 360, 300)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: 360, Y: 300})
 	v.touchHolds = false // what the frame before the scroll would have had
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-	if !v.wheelInput(ui.InputEvent{Kind: ui.InputScroll, DY: 400, Precise: true, X: 360, Y: 300}) {
+	if !v.wheelScroll(ui.ScrollEvent{DY: 400, Precise: true, X: 360, Y: 300}) {
 		t.Fatal("a precise scroll is taken, its page turn waiting for the frame")
 	}
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
 		t.Fatalf("a finger's scroll must not turn the page before the frame sees it either, got %q", v.prefs.ActiveTab)
 	}
-	tt.TouchUp(1, 360, 300)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: 360, Y: 300})
 	tt.Frame()
 }
 
@@ -98,11 +97,11 @@ func TestTouchpadTurnsPagesAfterAFingerLeaves(t *testing.T) {
 	v.prefs.WheelPages = true
 	tt.Frame()
 
-	tt.TouchDown(1, 360, 300)
-	tt.TouchUp(1, 360, 300)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: 360, Y: 300})
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: 360, Y: 300})
 	tt.Frame()
 
-	tt.Scroll(360, 300, 0, 140)
+	tt.Scroll(ui.Point{X: 360, Y: 300}, 0, 140)
 	tt.Frame()
 	if v.prefs.ActiveTab != "second" {
 		t.Fatalf("a touchpad must turn pages once no finger is on the page, got %q", v.prefs.ActiveTab)
@@ -122,9 +121,9 @@ func TestFingerOnChipKeepsThePage(t *testing.T) {
 	chip := v.tabRects["second"]
 	x, y := chip.X+chip.W/2, chip.Y+chip.H/2
 
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.TouchDown(1, x, y)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: x, Y: y})
 	tt.Advance(2 * tabHoverDelay)
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
@@ -132,7 +131,7 @@ func TestFingerOnChipKeepsThePage(t *testing.T) {
 	}
 
 	// The pointer's hover works again once the finger is gone.
-	tt.TouchUp(1, x, y)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
 	tt.Advance(tabHoverDelay)
 	tt.Frame()
 	if v.prefs.ActiveTab != "second" {
@@ -151,15 +150,15 @@ func TestFingerHoldDragsAnItem(t *testing.T) {
 	cells := touchCells(t, tt, "Alpha", "Beta")
 	alpha, beta := cells[0], cells[1]
 
-	tt.TouchDown(1, alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	holdFinger(tt)
 	if v.touchState != touchArmed {
 		t.Fatalf("a hold on an item must arm the drag, state %v", v.touchState)
 	}
 
 	x, y := beta.X+beta.W*0.9, beta.Y+beta.H/2
-	tt.TouchMove(1, x, y)
-	tt.Scroll(x, y, 0, 30) // the platform's precise scroll of the finger's move
+	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, 30) // the platform's precise scroll of the finger's move
 	tt.Frame()
 	if v.touchDrag == nil {
 		t.Fatal("moving an armed finger must drag the item")
@@ -167,11 +166,11 @@ func TestFingerHoldDragsAnItem(t *testing.T) {
 	if got := v.touchDrag.over; got.tab != app.store.Categories[0].GUID || got.slot != 1 || !got.after {
 		t.Fatalf("the drag aims at %+v, want after Beta", got)
 	}
-	if pv := v.pageState(&app.store.Categories[0]); pv.gridScroll.Y != 0 {
-		t.Fatalf("the grid must not scroll under a dragged item, Y=%v", pv.gridScroll.Y)
+	if pv := v.pageState(&app.store.Categories[0]); pv.gridScroll.Y() != 0 {
+		t.Fatalf("the grid must not scroll under a dragged item, Y=%v", pv.gridScroll.Y())
 	}
 
-	tt.TouchUp(1, x, y)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := tabSlots(app, 0); len(got) != 62 || got[0] != "b" || got[1] != "a" {
 		t.Fatalf("slots = %v, want Alpha moved after Beta", got)
@@ -188,12 +187,12 @@ func TestFingerHoldLiftKeepsTheItem(t *testing.T) {
 	tt.Frame()
 	alpha := touchCells(t, tt, "Alpha", "Beta")[0]
 
-	tt.TouchDown(1, alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	holdFinger(tt)
 	if v.touchState != touchArmed {
 		t.Fatalf("a hold on an item must arm the drag, state %v", v.touchState)
 	}
-	tt.TouchUp(1, alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	tt.Frame()
 	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("slots = %v, want them as they were", got)
@@ -214,14 +213,14 @@ func TestFingerQuickMoveScrollsInsteadOfDragging(t *testing.T) {
 	alpha := touchCells(t, tt, "Alpha", "Beta")[0]
 	cx, cy := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
 
-	tt.TouchDown(1, cx, cy)
-	tt.TouchMove(1, cx, cy-60)
-	tt.Scroll(cx, cy, 0, 60)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: cx, Y: cy})
+	tt.Touch(1, ui.TouchMoved, ui.Point{X: cx, Y: cy - 60})
+	tt.Scroll(ui.Point{X: cx, Y: cy}, 0, 60)
 	tt.Frame()
 	if v.touchState != touchScrolling || v.touchGrab != nil || v.touchDrag != nil {
 		t.Fatalf("a finger that moves at once scrolls, state %v", v.touchState)
 	}
-	if pv := v.pageState(v.tab()); pv.gridScroll.Y == 0 {
+	if pv := v.pageState(v.tab()); pv.gridScroll.Y() == 0 {
 		t.Fatal("the finger's scroll must pan the grid")
 	}
 	if got := tabSlots(app, 0); len(got) != 62 || got[0] != "a" {
@@ -242,16 +241,16 @@ func TestFingerDragsAnItemToAnotherPage(t *testing.T) {
 		t.Fatal("no Second tab")
 	}
 
-	tt.TouchDown(1, alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	holdFinger(tt)
 	x, y := second.X+second.W/2, second.Y+second.H/2
-	tt.TouchMove(1, x, y)
+	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if v.touchDrag == nil || v.touchDrag.over.tab != "second" || v.touchDrag.over.slot != -1 {
 		t.Fatalf("the drag aims at %+v, want the Second tab", v.touchDrag)
 	}
 
-	tt.TouchUp(1, x, y)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := tabSlots(app, 1); len(got) != 1 || got[0] != "a" {
 		t.Fatalf("second tab = %v, want Alpha moved there", got)
@@ -268,15 +267,15 @@ func TestFingerDragCancelDropsNothing(t *testing.T) {
 	cells := touchCells(t, tt, "Alpha", "Beta")
 	alpha, beta := cells[0], cells[1]
 
-	tt.TouchDown(1, alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	holdFinger(tt)
 	x, y := beta.X+beta.W*0.9, beta.Y+beta.H/2
-	tt.TouchMove(1, x, y)
+	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if v.touchDrag == nil {
 		t.Fatal("moving an armed finger must drag the item")
 	}
-	tt.TouchCancel(1)
+	tt.FingerCancel()
 	tt.Frame()
 	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("slots = %v, want them as they were", got)
@@ -290,10 +289,10 @@ func TestFingerDragCancelDropsNothing(t *testing.T) {
 // finger sends no event, and the frames that could see the hold elapse come from
 // After, which the Tester's clock only reaches as Advance runs.
 func holdFinger(tt *ui.Tester) {
-	for held := time.Duration(0); held <= touchHold; held += touchHoldPoll {
-		tt.Advance(touchHoldPoll)
-		tt.Frame()
-	}
+	// The hold is timed from where the finger landed, so the clock moves past
+	// it and the callback that arms the drag runs.
+	tt.Advance(touchHold + 100*time.Millisecond)
+	tt.Frame()
 }
 
 // touchCells returns where the cells of two items are, as the grid saw them in
@@ -334,19 +333,19 @@ func TestFingerHoldDragsAPage(t *testing.T) {
 		t.Fatal("no Default chip")
 	}
 
-	tt.TouchDown(1, third.X+third.W/2, third.Y+third.H/2)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: third.X + third.W/2, Y: third.Y + third.H/2})
 	holdFinger(tt)
 	if v.touchGrab == nil || v.touchGrab.kind != touchGrabChip || v.touchGrab.tab != "third" {
 		t.Fatalf("a hold on a chip must pick the page up, grab %+v", v.touchGrab)
 	}
 
 	x, y := defaultChip.X+2, defaultChip.Y+defaultChip.H/2
-	tt.TouchMove(1, x, y)
+	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if v.touchDrag == nil || v.touchDrag.over.tab != first || v.touchDrag.over.after {
 		t.Fatalf("the drag aims at %+v, want before the first page", v.touchDrag)
 	}
-	tt.TouchUp(1, x, y)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := categoryGUIDs(app); len(got) != 3 || got[0] != "third" || got[1] != first || got[2] != "second" {
 		t.Fatalf("pages = %v, want Third moved before the first", got)
@@ -377,16 +376,16 @@ func TestFingerDragsAPageToTheStripEnd(t *testing.T) {
 		t.Fatal("no Default chip")
 	}
 
-	tt.TouchDown(1, chip.X+chip.W/2, chip.Y+chip.H/2)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
 	holdFinger(tt)
 	strip := v.navRect
 	x, y := strip.X+strip.W-6, strip.Y+strip.H/2
-	tt.TouchMove(1, x, y)
+	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if v.touchDrag == nil || v.touchDrag.over.tab != "third" || !v.touchDrag.over.after {
 		t.Fatalf("the drag aims at %+v, want the end of the strip", v.touchDrag)
 	}
-	tt.TouchUp(1, x, y)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := categoryGUIDs(app); len(got) != 3 || got[0] != "second" || got[1] != "third" || got[2] != first {
 		t.Fatalf("pages = %v, want the first moved to the end", got)
@@ -405,12 +404,12 @@ func TestFingerHoldLiftOnAChipKeepsThePages(t *testing.T) {
 		t.Fatal("no Second chip")
 	}
 
-	tt.TouchDown(1, chip.X+chip.W/2, chip.Y+chip.H/2)
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
 	holdFinger(tt)
 	if v.touchState != touchArmed {
 		t.Fatalf("a hold on a chip must arm its drag, state %v", v.touchState)
 	}
-	tt.TouchUp(1, chip.X+chip.W/2, chip.Y+chip.H/2)
+	tt.Touch(1, ui.TouchEnded, ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
 	tt.Frame()
 	if got := categoryGUIDs(app); len(got) != 2 || got[0] == "second" {
 		t.Fatalf("pages = %v, want them as they were", got)

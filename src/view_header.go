@@ -39,7 +39,10 @@ func (v *view) header() {
 	bar.DragWindow().Children(func() {
 		// The strip scrolls sideways with its native scroll bar when the
 		// pages do not fit.
-		nav := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(36), s.Grow(1), s.Shrink(1), s.MinWidth(0)).TrackScroll(&v.navScroll)
+		if v.navScroll == nil {
+			v.navScroll = ui.NewScrollState()
+		}
+		nav := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(36), s.Grow(1), s.Shrink(1), s.MinWidth(0)).TrackScroll(v.navScroll)
 
 		nav.Children(func() {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {

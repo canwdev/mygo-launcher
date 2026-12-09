@@ -62,7 +62,7 @@ func (v *view) itemMenu(item *AppItem, tabGUID string, slot int) []menuEntry {
 	}
 	// A special object's own entries, as emptying the Recycle Bin. They read
 	// the shell, so they are built only while the menu shows.
-	if isOpen := v.menus[itemMenuKey(tabGUID, guid, slot)]; isOpen != nil && *isOpen {
+	if isOpen := v.menus[itemMenuKey(tabGUID, guid, slot)]; isOpen != nil && isOpen.Peek() {
 		if sp := specialItemFor(item.Path); sp != nil && sp.Menu != nil {
 			entries = append(entries, sp.Menu(v, item)...)
 		}
@@ -161,7 +161,7 @@ func (v *view) openRuntime(guid string) {
 	}
 	v.runtimeGUID = guid
 	v.runtimeMinutes = strconv.FormatInt(v.baseline(guid)/60000, 10)
-	v.runtimeOpen = true
+	v.runtimeOpen.Set(true)
 }
 
 func (v *view) openEdit(guid string) {
@@ -169,7 +169,8 @@ func (v *view) openEdit(guid string) {
 	if item == nil {
 		return
 	}
-	v.editOpen, v.editNew, v.editGUID = true, false, guid
+	v.editOpen.Set(true)
+	v.editNew, v.editGUID = false, guid
 	v.editName = item.Name
 	v.editPath = item.Path
 	v.editArgs = item.Args
@@ -218,7 +219,8 @@ func (v *view) openCreate() {
 	if v.tab() == nil {
 		v.addTab()
 	}
-	v.editOpen, v.editNew, v.editGUID = true, true, ""
+	v.editOpen.Set(true)
+	v.editNew, v.editGUID = true, ""
 	v.editName, v.editPath, v.editArgs = "", "", ""
 	v.editWorkDir, v.editIcon, v.editAdmin = "", "", false
 	v.editIconIndex = "0"
@@ -243,11 +245,11 @@ func (v *view) saveItemDialog() {
 	} else {
 		v.updateItem(v.editGUID, fields)
 	}
-	v.editOpen = false
+	v.editOpen.Set(false)
 }
 
 func (v *view) openItemRename(guid, name string) {
-	v.renameOpen = true
+	v.renameOpen.Set(true)
 	v.renameTitle = v.msgs().Rename()
 	v.renameName = name
 	v.renameGUID = guid
@@ -265,7 +267,7 @@ func (v *view) applyRename() {
 	} else if v.renameTabGUID != "" {
 		v.renameTab(v.renameTabGUID, name)
 	}
-	v.renameOpen = false
+	v.renameOpen.Set(false)
 }
 
 // iconIndex reads the icon index field: the first icon when it is not a

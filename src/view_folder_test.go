@@ -51,7 +51,7 @@ func TestViewFolderPanelListsContents(t *testing.T) {
 	if !tt.HasText("Folder contents") {
 		t.Fatalf("a click on a folder must open its panel, texts %q", tt.Texts())
 	}
-	panel, ok := tt.Access("Folder contents")
+	panel, ok := tt.AccessNamed("Folder contents")
 	if !ok {
 		t.Fatalf("the panel must be named, texts %q", tt.Texts())
 	}
@@ -231,7 +231,7 @@ func TestViewFolderPanelStaysInWindow(t *testing.T) {
 	if err := tt.Click("Stuff"); err != nil {
 		t.Fatalf("click the folder at the window's end: %v", err)
 	}
-	panel, ok := tt.Access("Folder contents")
+	panel, ok := tt.AccessNamed("Folder contents")
 	if !ok {
 		t.Fatalf("the panel must open, texts %q", tt.Texts())
 	}
@@ -267,7 +267,7 @@ func TestViewFolderPanelCloses(t *testing.T) {
 	}
 
 	hoverItem()
-	tt.ClickAt(700, 420)
+	tt.ClickAt(ui.Point{X: 700, Y: 420})
 	if v.folderGUID != "" || tt.HasText("Folder contents") {
 		t.Fatalf("a press outside must close the panel, texts %q", tt.Texts())
 	}

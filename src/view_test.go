@@ -19,7 +19,7 @@ func newTestView(t *testing.T, width, height int) (*App, *view, *ui.Tester) {
 	app := newTestApp(t)
 	seedItems(t, app)
 	v := newView(app)
-	tt := ui.NewTester(v.view, width, height)
+	tt := ui.NewTester(v.view, float32(width), float32(height))
 	tt.SetFocused(true)
 	return app, v, tt
 }
@@ -122,7 +122,7 @@ func TestViewMarksElevatedItems(t *testing.T) {
 	if !ok {
 		t.Fatal("no Alpha cell")
 	}
-	badge, ok := tt.Access("Run as administrator")
+	badge, ok := tt.AccessNamed("Run as administrator")
 	if !ok {
 		t.Fatalf("an elevated item must show the shield, texts %q", tt.Texts())
 	}
@@ -281,7 +281,7 @@ func TestDialogsFitNarrowWindow(t *testing.T) {
 	fit := func(t *testing.T, tt *ui.Tester, labels ...string) {
 		t.Helper()
 		for _, label := range labels {
-			info, ok := tt.Access(label)
+			info, ok := tt.AccessNamed(label)
 			if !ok {
 				t.Fatalf("%q must show in the dialog, texts %q", label, tt.Texts())
 			}
@@ -344,13 +344,13 @@ func TestViewRuntimeFieldIsClickable(t *testing.T) {
 	if !ok {
 		t.Fatal("no Alpha cell")
 	}
-	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	tt.Frame()
-	runtime, ok := tt.Access("1h")
+	runtime, ok := tt.AccessNamed("1h")
 	if !ok {
 		t.Fatalf("the hovered cell must show its runtime, texts %q", tt.Texts())
 	}
-	tt.ClickAt(runtime.Bounds.X+runtime.Bounds.W/2, runtime.Bounds.Y+runtime.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: runtime.Bounds.X + runtime.Bounds.W/2, Y: runtime.Bounds.Y + runtime.Bounds.H/2})
 	tt.Frame()
 	if !tt.HasText("Edit runtime") {
 		t.Fatalf("a click on the runtime must edit it, texts %q", tt.Texts())
@@ -383,7 +383,7 @@ func TestViewHidesRuntimeForNonPrograms(t *testing.T) {
 		if !ok {
 			t.Fatalf("no cell %q, texts %q", name, tt.Texts())
 		}
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Frame()
 	}
 
@@ -609,7 +609,7 @@ func TestViewSettingsTogglesBackgroundOnClose(t *testing.T) {
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "Behavior")
 	// The groups push the row below the window: scroll the page to it.
-	settings.Scroll(600, 400, 0, 400)
+	settings.Scroll(ui.Point{X: 600, Y: 400}, 0, 400)
 	settings.Frame()
 
 	if err := settings.Click("Toggle keep running in the tray"); err != nil {
@@ -639,7 +639,7 @@ func TestViewSettingsTogglesTrayOnly(t *testing.T) {
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "Behavior")
 	// The groups push the last row below the window: scroll the page to it.
-	settings.Scroll(600, 400, 0, 400)
+	settings.Scroll(ui.Point{X: 600, Y: 400}, 0, 400)
 	settings.Frame()
 	if err := settings.Click("Toggle hide from taskbar"); err != nil {
 		t.Fatalf("tray only: %v", err)
@@ -731,12 +731,12 @@ func TestWheelSwitchesPages(t *testing.T) {
 	v.prefs.WheelPages = true
 	tt.Frame()
 
-	tt.Wheel(360, 300, 0, 40)
+	tt.Wheel(ui.Point{X: 360, Y: 300}, 0, 40, false, 0)
 	tt.Frame()
 	if v.prefs.ActiveTab != "second" {
 		t.Fatalf("a wheel down must show the next page, got %q", v.prefs.ActiveTab)
 	}
-	tt.Wheel(360, 300, 0, -40)
+	tt.Wheel(ui.Point{X: 360, Y: 300}, 0, -40, false, 0)
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
 		t.Fatalf("a wheel up must show the previous page, got %q", v.prefs.ActiveTab)
@@ -757,9 +757,9 @@ func TestWheelOverActiveTabKeepsPage(t *testing.T) {
 
 	chip := v.tabRects[first]
 	x, y := chip.X+chip.W/2, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.Wheel(x, y, 0, 40)
+	tt.Wheel(ui.Point{X: x, Y: y}, 0, 40, false, 0)
 	tt.Frame()
 	if v.prefs.ActiveTab != "second" {
 		t.Fatalf("the wheel must show the next page, got %q", v.prefs.ActiveTab)
@@ -769,7 +769,7 @@ func TestWheelOverActiveTabKeepsPage(t *testing.T) {
 		t.Fatalf("the chip under the pointer must not switch the page back, got %q", v.prefs.ActiveTab)
 	}
 
-	tt.Wheel(x, y, 0, 40) // another turn while still on the same chip
+	tt.Wheel(ui.Point{X: x, Y: y}, 0, 40, false, 0) // another turn while still on the same chip
 	tt.Frame()
 	if v.prefs.ActiveTab != "third" {
 		t.Fatalf("another wheel must show the next page, got %q", v.prefs.ActiveTab)
@@ -789,16 +789,15 @@ func TestWheelShiftSwapsPagesAndScroll(t *testing.T) {
 		tt.Frame()
 		first := v.prefs.ActiveTab
 
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-		if !v.wheelInput(ui.InputEvent{Kind: ui.InputScroll, DY: 40, Mods: ui.Shift, X: 360, Y: 300}) {
+		if !v.wheelScroll(ui.ScrollEvent{DY: 40, Mods: ui.Shift, X: 360, Y: 300}) {
 			t.Fatal("Shift+wheel must be taken")
 		}
 		tt.Frame()
 		if v.prefs.ActiveTab != first {
 			t.Fatalf("Shift+wheel must not change pages, got %q", v.prefs.ActiveTab)
 		}
-		if pv := v.pageState(v.tab()); pv.gridScroll.Y == 0 {
-			t.Fatalf("Shift+wheel must scroll the grid, Y=%v MaxY=%v", pv.gridScroll.Y, pv.gridScroll.MaxY)
+		if pv := v.pageState(v.tab()); pv.gridScroll.Y() == 0 {
+			t.Fatalf("Shift+wheel must scroll the grid, Y=%v MaxY=%v", pv.gridScroll.Y(), pv.gridScroll.MaxY())
 		}
 	})
 
@@ -808,7 +807,7 @@ func TestWheelShiftSwapsPagesAndScroll(t *testing.T) {
 		v.prefs.WheelPages = false
 		tt.Frame()
 
-		if !v.wheelInput(ui.InputEvent{Kind: ui.InputScroll, DY: 40, Mods: ui.Shift, X: 360, Y: 300}) {
+		if !v.wheelScroll(ui.ScrollEvent{DY: 40, Mods: ui.Shift, X: 360, Y: 300}) {
 			t.Fatal("Shift+wheel must be taken")
 		}
 		if v.prefs.ActiveTab != "second" {
@@ -827,13 +826,13 @@ func TestWheelTurnsOnePagePerEvent(t *testing.T) {
 	v.prefs.WheelPages = true
 	tt.Frame()
 
-	tt.Wheel(360, 300, 0, 400) // a wheel's notches, or a whole fling, in one event
+	tt.Wheel(ui.Point{X: 360, Y: 300}, 0, 400, false, 0) // a wheel's notches, or a whole fling, in one event
 	tt.Frame()
 	if v.prefs.ActiveTab != "second" {
 		t.Fatalf("one wheel event must turn one page, got %q", v.prefs.ActiveTab)
 	}
 
-	tt.Scroll(360, 300, 0, 400) // a touchpad's precise scroll, far in one event
+	tt.Scroll(ui.Point{X: 360, Y: 300}, 0, 400) // a touchpad's precise scroll, far in one event
 	tt.Frame()
 	if v.prefs.ActiveTab != "third" {
 		t.Fatalf("one precise scroll must turn one page, got %q", v.prefs.ActiveTab)
@@ -854,9 +853,9 @@ func TestWheelOverTabsKeepsPage(t *testing.T) {
 
 	third := v.tabRects["third"]
 	x, y := third.X+third.W/2, third.Y+third.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.Wheel(x, y, 0, 40) // switches from the first page to the second
+	tt.Wheel(ui.Point{X: x, Y: y}, 0, 40, false, 0) // switches from the first page to the second
 	tt.Frame()
 	if v.prefs.ActiveTab != "second" {
 		t.Fatalf("the wheel must show the next page, got %q", v.prefs.ActiveTab)
@@ -868,7 +867,7 @@ func TestWheelOverTabsKeepsPage(t *testing.T) {
 
 	// Another chip's hover works again, and shows its page.
 	firstChip := v.tabRects[first]
-	tt.Move(firstChip.X+firstChip.W/2, firstChip.Y+firstChip.H/2)
+	tt.MoveTo(ui.Point{X: firstChip.X + firstChip.W/2, Y: firstChip.Y + firstChip.H/2})
 	tt.Advance(2 * tabHoverDelay)
 	if v.prefs.ActiveTab != first {
 		t.Fatalf("hovering another chip must show its page again, got %q", v.prefs.ActiveTab)
@@ -983,7 +982,7 @@ func TestViewRuntimeDialogAdjustsByHour(t *testing.T) {
 func TestViewSettingsTogglesAutoTiming(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
 	app.store.Settings.AutoTime = true
-	v.runtimeOpen = true
+	v.runtimeOpen.Set(true)
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "Behavior")
 
@@ -993,7 +992,7 @@ func TestViewSettingsTogglesAutoTiming(t *testing.T) {
 	if app.store.Settings.AutoTime {
 		t.Fatal("the timer toggle must turn the setting off")
 	}
-	if v.runtimeOpen {
+	if v.runtimeOpen.Peek() {
 		t.Fatal("turning the timer off must close its dialog")
 	}
 	if err := settings.Click("Toggle timer"); err != nil {
@@ -1107,7 +1106,7 @@ func TestViewSettingsCustomAccent(t *testing.T) {
 	if err := settings.Click("Custom accent color"); err != nil {
 		t.Fatalf("open the custom accent picker: %v", err)
 	}
-	if !v.customAccentOpen {
+	if !v.customAccentOpen.Peek() {
 		t.Fatal("the custom accent picker must open")
 	}
 	if err := settings.Click("Red"); err != nil {
@@ -1180,15 +1179,15 @@ func TestViewItemTitleKeepsIconInPlace(t *testing.T) {
 	// The fallback icon draws the name's first letter, which tells where the
 	// icon sits: a name of one line and a name of two keep their letters at
 	// one height.
-	one, ok := tt.Access("A")
+	one, ok := tt.AccessNamed("A")
 	if !ok {
 		t.Fatal("no Alpha icon")
 	}
-	two, ok := tt.Access("P")
+	two, ok := tt.AccessNamed("P")
 	if !ok {
 		t.Fatal("no Programs icon")
 	}
-	label, ok := tt.Access("Programs and tools for the long run")
+	label, ok := tt.AccessNamed("Programs and tools for the long run")
 	if !ok {
 		t.Fatalf("no Programs label, texts %q", tt.Texts())
 	}
@@ -1217,11 +1216,11 @@ func TestViewItemTitleFitsOneLine(t *testing.T) {
 	if title.spacing < -titleTight*title.size || title.spacing > 0 {
 		t.Fatalf("the letters must stay apart, spacing %v at size %v", title.spacing, title.size)
 	}
-	label, ok := tt.Access(name)
+	label, ok := tt.AccessNamed(name)
 	if !ok {
 		t.Fatal("no label")
 	}
-	alpha, ok := tt.Access("Alpha")
+	alpha, ok := tt.AccessNamed("Alpha")
 	if !ok {
 		t.Fatal("no Alpha label")
 	}
@@ -1233,7 +1232,7 @@ func TestViewItemTitleFitsOneLine(t *testing.T) {
 	// Turned off, the name is set as it always was: the grid's font, wrapped.
 	v.prefs.ItemNameFit = false
 	tt.Frame()
-	if label, ok := tt.Access(name); !ok || label.Bounds.H < alpha.Bounds.H*1.5 {
+	if label, ok := tt.AccessNamed(name); !ok || label.Bounds.H < alpha.Bounds.H*1.5 {
 		t.Fatalf("with the setting off the name must wrap again, it takes %v", label.Bounds.H)
 	}
 }
@@ -1255,11 +1254,11 @@ func TestViewItemTitleShrinksWhatOneLineCannotHold(t *testing.T) {
 	if title.spacing < -titleTight*title.size {
 		t.Fatalf("the letters must stay apart, spacing %v at size %v", title.spacing, title.size)
 	}
-	label, ok := tt.Access(name)
+	label, ok := tt.AccessNamed(name)
 	if !ok {
 		t.Fatal("no label")
 	}
-	alpha, ok := tt.Access("Alpha")
+	alpha, ok := tt.AccessNamed("Alpha")
 	if !ok {
 		t.Fatal("no Alpha label")
 	}
@@ -1281,7 +1280,7 @@ func TestViewGridShowsRuntimeOnHover(t *testing.T) {
 	if !ok {
 		t.Fatal("no Alpha cell")
 	}
-	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	tt.Frame()
 	if !tt.HasText("1h") {
 		t.Fatalf("a hovered cell must show its runtime, texts %q", tt.Texts())
@@ -1290,7 +1289,7 @@ func TestViewGridShowsRuntimeOnHover(t *testing.T) {
 	if !ok {
 		t.Fatal("no Beta cell")
 	}
-	tt.Move(beta.X+beta.W/2, beta.Y+beta.H/2)
+	tt.MoveTo(ui.Point{X: beta.X + beta.W/2, Y: beta.Y + beta.H/2})
 	tt.Frame()
 	if tt.HasText("--") {
 		t.Fatalf("a cell without runtime must not show a placeholder, texts %q", tt.Texts())
@@ -1313,7 +1312,7 @@ func TestViewHoverLightsOneItem(t *testing.T) {
 	// the runtime in its corner: only the card's own fill colors it.
 	ax, ay := int(alpha.X+alpha.W/2-32), int(alpha.Y+alpha.H/2)
 	bx := int(beta.X + beta.W/2 - 32)
-	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	tt.Frame()
 	lit, dark := tt.Image().At(ax, ay), tt.Image().At(bx, ay)
 	if lit == dark {
@@ -1322,7 +1321,7 @@ func TestViewHoverLightsOneItem(t *testing.T) {
 
 	// One frame, as a window paints one per move: the pointer crossed onto
 	// Beta, so Alpha must let go of the choice in that same frame.
-	tt.Move(beta.X+beta.W/2, beta.Y+beta.H/2)
+	tt.MoveTo(ui.Point{X: beta.X + beta.W/2, Y: beta.Y + beta.H/2})
 	tt.Advance(16 * time.Millisecond)
 	if got := tt.Image().At(ax, ay); got == lit {
 		t.Fatalf("Alpha must let go of the choice at once, it still fills %v", got)
@@ -1342,7 +1341,7 @@ func TestViewHidesTimerWhenOff(t *testing.T) {
 	if !ok {
 		t.Fatal("no Alpha cell")
 	}
-	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	tt.Frame()
 	if tt.HasText("1h") || tt.HasText("--") {
 		t.Fatalf("the timer off must hide the runtime, texts %q", tt.Texts())
@@ -1535,15 +1534,15 @@ func drag(tt *ui.Tester, from, to ui.Rect) {
 // side of a drop target the item lands on.
 func dragTo(tt *ui.Tester, from ui.Rect, x2, y2 float32) {
 	x1, y1 := from.X+from.W/2, from.Y+from.H/2
-	tt.Press(x1, y1)
+	tt.Press(ui.Point{X: x1, Y: y1}, 0)
 	glide(tt, x1, y1, x2, y2)
-	tt.Release(x2, y2)
+	tt.Release(ui.Point{X: x2, Y: y2})
 }
 
 // glide moves the pointer from one point to another in steps, as a drag does.
 func glide(tt *ui.Tester, x1, y1, x2, y2 float32) {
 	for i := 1; i <= 8; i++ {
-		tt.Move(x1+(x2-x1)*float32(i)/8, y1+(y2-y1)*float32(i)/8)
+		tt.MoveTo(ui.Point{X: x1 + (x2-x1)*float32(i)/8, Y: y1 + (y2-y1)*float32(i)/8})
 	}
 }
 
@@ -1706,10 +1705,10 @@ func TestViewBlankLightsOnlyForDrops(t *testing.T) {
 		return (r>>8)<<16 | (g>>8)<<8 | b>>8
 	}
 
-	tt.Move(360, 460) // the empty part of the page
+	tt.MoveTo(ui.Point{X: 360, Y: 460}) // the empty part of the page
 	tt.Frame()
 	resting := shade()
-	tt.Move(atX, atY)
+	tt.MoveTo(ui.Point{X: atX, Y: atY})
 	tt.Frame()
 	if got := shade(); got != resting {
 		t.Fatalf("a blank must draw nothing under the resting pointer, %06x not %06x", got, resting)
@@ -1718,14 +1717,14 @@ func TestViewBlankLightsOnlyForDrops(t *testing.T) {
 	// Carried over it, the blank lights; carried over the page's empty part,
 	// it does not: the difference is the blank's own background, not the
 	// copy following the pointer.
-	tt.Press(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.Press(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2}, 0)
 	glide(tt, alpha.X+alpha.W/2, alpha.Y+alpha.H/2, atX-30, atY)
 	tt.Frame()
 	over := shade()
 	glide(tt, atX-30, atY, 360, 470)
 	tt.Frame()
 	away := shade()
-	tt.Release(360, 470)
+	tt.Release(ui.Point{X: 360, Y: 470})
 	if over == away {
 		t.Fatalf("a blank must light up while an item is dragged over it, still %06x", over)
 	}
@@ -1810,9 +1809,9 @@ func TestViewDragOverTabShowsIt(t *testing.T) {
 	}
 	x1, y1 := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
 	x2, y2 := chip.X+chip.W/2, chip.Y+chip.H/2
-	tt.Press(x1, y1)
+	tt.Press(ui.Point{X: x1, Y: y1}, 0)
 	for i := 1; i <= 8; i++ {
-		tt.Move(x1+(x2-x1)*float32(i)/8, y1+(y2-y1)*float32(i)/8)
+		tt.MoveTo(ui.Point{X: x1 + (x2-x1)*float32(i)/8, Y: y1 + (y2-y1)*float32(i)/8})
 	}
 	if v.prefs.ActiveTab == second {
 		t.Fatal("the page must not show at once on a passing drag")
@@ -1822,7 +1821,7 @@ func TestViewDragOverTabShowsIt(t *testing.T) {
 	if v.prefs.ActiveTab != second {
 		t.Fatalf("resting on a page must show it, active %q want %q", v.prefs.ActiveTab, second)
 	}
-	tt.Release(x2, y2)
+	tt.Release(ui.Point{X: x2, Y: y2})
 	tt.Frame()
 	if got := tabSlots(app, 1); len(got) != 1 || got[0] != "a" {
 		t.Fatalf("the second page = %v, want the dragged item", got)
@@ -1836,7 +1835,7 @@ func TestViewDragOverTabShowsIt(t *testing.T) {
 	if !ok {
 		t.Fatal("no Beta row")
 	}
-	tt.ClickAt(beta.X+beta.W/2, beta.Y+beta.H/2)
+	tt.ClickAt(ui.Point{X: beta.X + beta.W/2, Y: beta.Y + beta.H/2})
 	tt.Frame()
 	if got := tabSlots(app, 0); len(got) != 1 || got[0] != "b" {
 		t.Fatalf("the first page = %v, want the drop not to repeat", got)
@@ -1875,9 +1874,9 @@ func TestViewDragHidesOtherPages(t *testing.T) {
 	// stays built so the drag goes on, though it is no longer shown.
 	x1, y1 := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
 	x2, y2 := chip.X+chip.W/2, chip.Y+chip.H/2
-	tt.Press(x1, y1)
+	tt.Press(ui.Point{X: x1, Y: y1}, 0)
 	for i := 1; i <= 8; i++ {
-		tt.Move(x1+(x2-x1)*float32(i)/8, y1+(y2-y1)*float32(i)/8)
+		tt.MoveTo(ui.Point{X: x1 + (x2-x1)*float32(i)/8, Y: y1 + (y2-y1)*float32(i)/8})
 	}
 	tt.Advance(2 * time.Second)
 	tt.Frame()
@@ -1898,7 +1897,7 @@ func TestViewDragHidesOtherPages(t *testing.T) {
 			}
 		}
 	}
-	tt.Release(x2, y2)
+	tt.Release(ui.Point{X: x2, Y: y2})
 	tt.Frame()
 	if !flat {
 		t.Fatalf("a page kept for the drag must paint nothing, %v broke the cell's flatness", img.At(int(beta.X+beta.W*0.5), int(beta.Y+beta.H*0.2)))
@@ -1931,9 +1930,9 @@ func TestViewDropsItemInAnotherPage(t *testing.T) {
 	}
 	x1, y1 := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
 	x2, y2 := chip.X+chip.W/2, chip.Y+chip.H/2
-	tt.Press(x1, y1)
+	tt.Press(ui.Point{X: x1, Y: y1}, 0)
 	for i := 1; i <= 8; i++ {
-		tt.Move(x1+(x2-x1)*float32(i)/8, y1+(y2-y1)*float32(i)/8)
+		tt.MoveTo(ui.Point{X: x1 + (x2-x1)*float32(i)/8, Y: y1 + (y2-y1)*float32(i)/8})
 	}
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -1946,9 +1945,9 @@ func TestViewDropsItemInAnotherPage(t *testing.T) {
 		t.Fatalf("no Gamma row after switching, texts %q", tt.Texts())
 	}
 	x3, y3 := gamma.X, gamma.Y+gamma.H/2
-	tt.Move(x3, y3)
+	tt.MoveTo(ui.Point{X: x3, Y: y3})
 	tt.Frame()
-	tt.Release(x3, y3)
+	tt.Release(ui.Point{X: x3, Y: y3})
 	tt.Frame()
 
 	if got := tabSlots(app, 0); len(got) != 1 || got[0] != "b" {
@@ -1967,7 +1966,7 @@ func TestViewDropsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !tt.DropFiles(360, 300, path) {
+	if !tt.DropFiles(ui.Point{X: 360, Y: 300}, path) {
 		t.Fatal("the window must take dropped files")
 	}
 	if got := tabSlots(app, 0); len(got) != 3 {
@@ -1992,7 +1991,7 @@ func TestViewDropsFilesAtPosition(t *testing.T) {
 	if !ok {
 		t.Fatal("no Alpha cell")
 	}
-	if !tt.DropFiles(alpha.X+alpha.W/2+20, alpha.Y+alpha.H/2, path) {
+	if !tt.DropFiles(ui.Point{X: alpha.X + alpha.W/2 + 20, Y: alpha.Y + alpha.H/2}, path) {
 		t.Fatalf("the cell must take dropped files, slots %v", tabSlots(app, 0))
 	}
 	if got := tabSlots(app, 0); len(got) != 3 || got[0] != "a" || got[2] != "b" || got[1] == "a" || got[1] == "b" {
@@ -2004,7 +2003,7 @@ func TestViewDropsFilesAtPosition(t *testing.T) {
 	if !ok {
 		t.Fatal("no Beta cell")
 	}
-	if !tt.DropFiles(beta.X+beta.W/2-15, beta.Y+beta.H/2, path) {
+	if !tt.DropFiles(ui.Point{X: beta.X + beta.W/2 - 15, Y: beta.Y + beta.H/2}, path) {
 		t.Fatal("the cell must take dropped files")
 	}
 	got := tabSlots(app, 0)
@@ -2034,10 +2033,10 @@ func TestViewDropsFilesOnGridHalf(t *testing.T) {
 			}
 			cx, cy := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
 			if hover {
-				tt.Move(cx, cy)
+				tt.MoveTo(ui.Point{X: cx, Y: cy})
 				tt.Frame()
 			}
-			if !tt.DropFiles(cx+20, cy, path) {
+			if !tt.DropFiles(ui.Point{X: cx + 20, Y: cy}, path) {
 				t.Fatal("the cell's right half must take files")
 			}
 			if got := tabSlots(app, 0); len(got) != 3 || got[0] != "a" || got[2] != "b" {
@@ -2064,7 +2063,7 @@ func TestViewDropsFilesOnTab(t *testing.T) {
 	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.DropFiles(chip.X+chip.W/2, chip.Y+chip.H/2, path) {
+	if !tt.DropFiles(ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2}, path) {
 		t.Fatal("the tab must take dropped files")
 	}
 	if got := tabSlots(app, 1); len(got) != 1 {

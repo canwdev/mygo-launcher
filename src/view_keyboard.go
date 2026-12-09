@@ -14,12 +14,12 @@ var itemKeyKeys = []ui.Key{
 // overlayOpen reports whether something floats over the page: a menu, a panel
 // or a dialog takes the keys itself, and the page's keyboard must wait.
 func (v *view) overlayOpen() bool {
-	if v.editOpen || v.runtimeOpen || v.renameOpen || v.confirmOpen ||
-		v.searchOpen || v.pickerOpen || v.folderGUID != "" {
+	if v.editOpen.Peek() || v.runtimeOpen.Peek() || v.renameOpen.Peek() || v.confirmOpen.Peek() ||
+		v.searchOpen.Peek() || v.pickerOpen.Peek() || v.folderGUID != "" {
 		return true
 	}
 	for _, open := range v.menus {
-		if open != nil && *open {
+		if open != nil && open.Peek() {
 			return true
 		}
 	}
@@ -32,31 +32,29 @@ func (v *view) overlayOpen() bool {
 func (v *view) keyboard() {
 	// The window's own commands work over a menu too; a dialog keeps them
 	// out, as OnWindowShortcut does by itself.
-	c := ui.Current()
-	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-	c.OnWindowShortcut(ui.Cmd, ui.KeyF, v.openSearch)
-	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, v.openSettings)
+	ui.Shortcut(ui.Cmd, ui.KeyF, v.openSearch)
+	ui.Shortcut(ui.Cmd, ui.KeyComma, v.openSettings)
 	if v.overlayOpen() {
 		return
 	}
-	c.OnWindowShortcut(0, ui.KeyEscape, v.escapeMain)
-	c.OnWindowShortcut(0, ui.KeyEnter, v.activateSelected)
-	c.OnWindowShortcut(0, ui.KeyLeft, func() { v.moveSelection(0, -1) })
-	c.OnWindowShortcut(0, ui.KeyRight, func() { v.moveSelection(0, 1) })
-	c.OnWindowShortcut(0, ui.KeyUp, func() { v.moveSelection(1, -1) })
-	c.OnWindowShortcut(0, ui.KeyDown, func() { v.moveSelection(1, 1) })
-	c.OnWindowShortcut(0, ui.KeyPageUp, func() { v.switchPageKey(-1) })
-	c.OnWindowShortcut(0, ui.KeyPageDown, func() { v.switchPageKey(1) })
-	c.OnWindowShortcut(0, ui.KeyTab, func() { v.switchPageKey(1) })
-	c.OnWindowShortcut(0, ui.KeyHome, func() { v.gotoPage(0) })
-	c.OnWindowShortcut(0, ui.KeyEnd, func() { v.gotoPage(-1) })
+	ui.Shortcut(0, ui.KeyEscape, v.escapeMain)
+	ui.Shortcut(0, ui.KeyEnter, v.activateSelected)
+	ui.Shortcut(0, ui.KeyLeft, func() { v.moveSelection(0, -1) })
+	ui.Shortcut(0, ui.KeyRight, func() { v.moveSelection(0, 1) })
+	ui.Shortcut(0, ui.KeyUp, func() { v.moveSelection(1, -1) })
+	ui.Shortcut(0, ui.KeyDown, func() { v.moveSelection(1, 1) })
+	ui.Shortcut(0, ui.KeyPageUp, func() { v.switchPageKey(-1) })
+	ui.Shortcut(0, ui.KeyPageDown, func() { v.switchPageKey(1) })
+	ui.Shortcut(0, ui.KeyTab, func() { v.switchPageKey(1) })
+	ui.Shortcut(0, ui.KeyHome, func() { v.gotoPage(0) })
+	ui.Shortcut(0, ui.KeyEnd, func() { v.gotoPage(-1) })
 
 	for i, key := range []ui.Key{
 		ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5,
 		ui.Key6, ui.Key7, ui.Key8, ui.Key9,
 	} {
 		page := i
-		c.OnWindowShortcut(0, key, func() { v.gotoPage(page) })
+		ui.Shortcut(0, key, func() { v.gotoPage(page) })
 	}
 
 	tab := v.tab()
@@ -65,7 +63,7 @@ func (v *view) keyboard() {
 	}
 	for i := 0; i < len(tab.Slots) && i < len(itemKeyKeys); i++ {
 		index := i
-		c.OnWindowShortcut(0, itemKeyKeys[i], func() { v.selectSlot(index) })
+		ui.Shortcut(0, itemKeyKeys[i], func() { v.selectSlot(index) })
 	}
 }
 

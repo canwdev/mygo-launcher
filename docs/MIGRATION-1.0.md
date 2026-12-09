@@ -63,14 +63,20 @@ MyGo 1.0 把 `ui` 从「每帧重建的即时模式」换成了「保留式 + �
 每个阶段的中间态都允许「分支不编译」：Go 按包编译，界面层要全部改完才能跑，验收靠阶段末尾的
 一次 `go build ./src`。
 
-## 当前进度（2026-12-09）
+## 当前进度（2026-12-09 晚）
 
 - 依赖：`v1.0.0-beta.9`；`plugins/updater/native` 已并入 `plugins/updater`，`src/updates.go` 改用
   `updater.New(updater.Options{})`。
-- 编译错误：240 条，集中在 `view_settings.go`(47)、`view_tabs.go`(29)、`view.go`(22)、
-  `view_grid.go`(19)、`view_dialogs.go`(16)、`view_keyboard.go`(15)。
-- `TODO(mygo 1.0)`：357 条，最多的是「`if` 只跑一次」(36)、`ui.Switch` 收信号(24)、
-  `ui.TextInput*` 收信号(11)、`c.Size()` 变成 `Reader`(10)。
+- 界面层已全部接上 1.0：`go build ./src`、`go vet ./src` 通过，`go test ./src` 编译通过。
+- 结构：`view()` 只建一次，体内 `ui.Dynamic(func(){ v.build() })` 读 `view.rev`，`refresh()`
+  改它，于是「状态变了再构建一遍」这条老约定照旧成立；对话框/弹出层的开关改成
+  `*ui.Signal[bool]`（`ui.Dialog`/`ui.Popover`/`ui.AlertDialog` 要），文本框用
+  `bindStr` 这类包装保留普通字段；页签条、网格、文件夹列表各自持有
+  `ui.NewScrollState()`；悬停与按下改成 `s.Hover`/`s.Pressed`（不再重建，否则右键按下时
+  重建会把菜单的按下弄丢）；手指的移动从 `OnScroll` 读（平台只发滚动）。
+- 测试：141 个通过、48 个失败（共 393 个用例）。失败集中在拖放（9）、触屏手势（10）、
+  文件夹面板（6）、悬停选中与时长显示（5）、标题字号（3）、设置里的开关回退/快捷键录制（4）、
+  搜索占位符文本（1）以及若干「测试直接改 store 后只 `Frame()`」的用例。
 
 ## 注意
 

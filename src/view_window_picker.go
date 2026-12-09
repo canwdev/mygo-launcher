@@ -34,7 +34,7 @@ type pickerEntry struct {
 // openWindowPicker shows the add menu above the add button. The running
 // windows are read when their list opens, not here.
 func (v *view) openWindowPicker() {
-	v.pickerOpen = true
+	v.pickerOpen.Set(true)
 	v.pickerMenu = pickerClosed
 	v.pickerWindows = nil
 	v.pickerScroll.ScrollTo(0, 0, ui.Animation{})
@@ -43,7 +43,7 @@ func (v *view) openWindowPicker() {
 }
 
 func (v *view) closeWindowPicker() {
-	v.pickerOpen = false
+	v.pickerOpen.Set(false)
 	v.pickerMenu = pickerClosed
 	v.refresh()
 }
@@ -119,13 +119,14 @@ func (v *view) loadPickerIcons() {
 // hand-made items are added below them.
 func (v *view) windowPicker(anchor ui.Element) {
 	c := ui.Current()
-	if !v.pickerOpen {
+	if !v.pickerOpen.Peek() {
 		return
 	}
 	p := v.pal
 	m := v.msgs()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	width, _ := c.Size()
+	size := c.Size().Get()
+	width := size.Width
 	panelWidth := min(220, width-40)
 
 	ui.Overlay(func() {
@@ -139,8 +140,11 @@ func (v *view) windowPicker(anchor ui.Element) {
 			// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-			panel := ui.Column().Style(s.Width(panelWidth), s.Padding(6), s.Radius(12), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 30, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)}), s.Margin(0, 0, 8, 0)).Role(ui.RolePopup).OnClick(func() {}).
-				AttachTo(anchor, s.AnchorTopRight, s.AnchorBottomRight)
+			var panel ui.Element
+			ui.AttachTo(anchor, ui.Placement{Side: ui.SideTop, Align: s.End}, func(pnl ui.Element) {
+				panel = pnl
+				pnl.Style(s.Width(panelWidth), s.Padding(6), s.Radius(12), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 30, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)}), s.Margin(0, 0, 8, 0)).Role(ui.RolePopup).OnClick(func() {})
+			})
 			var windowsRow, locationsRow ui.Element
 			panel.Children(func() {
 				windowsRow = v.pickerCategory(iconBox, m.RunningWindows(), v.pickerMenu == pickerWindows, func() {
@@ -152,11 +156,11 @@ func (v *view) windowPicker(anchor ui.Element) {
 				// TODO(mygo 1.0): .Background(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(s.Height(1), s.Margin(4, 6), s.Background(p.hairline))
 				v.pickerAction(iconBox, m.PickFiles(), func() {
-					v.pickerOpen = false
+					v.pickerOpen.Set(false)
 					v.later(func() { v.app.addFiles(v.tabGUID()) })
 				})
 				v.pickerAction(iconEdit, m.Create(), func() {
-					v.pickerOpen = false
+					v.pickerOpen.Set(false)
 					v.later(v.openCreate)
 				})
 			})
@@ -193,14 +197,11 @@ func (v *view) openPickerMenu(kind pickerMenuKind) {
 // element the list is attached to.
 func (v *view) pickerCategory(icon *ui.SVG, label string, active bool, action func()) ui.Element {
 	p := v.pal
-	row := ui.Row().Style(s.Height(40), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center))
+	row := ui.Row().Style(s.Height(40), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center),
+		s.Hover(s.Background(p.hover)))
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if active {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(p.press)
-	} else if row.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(p.hover)
+		row.Style(s.Background(p.press))
 	}
 	row.OnClick(func() {
 		action()
@@ -222,7 +223,8 @@ func (v *view) pickerSubmenu(anchor ui.Element, title string, entries []pickerEn
 	c := ui.Current()
 	p := v.pal
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	width, height := c.Size()
+	size := c.Size().Get()
+	width, height := size.Width, size.Height
 	panelWidth := min(320, width-40)
 	listMax := min(float32(288), height-40)
 	if listMax < 44 {
@@ -242,8 +244,11 @@ func (v *view) pickerSubmenu(anchor ui.Element, title string, entries []pickerEn
 	// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-	panel := ui.Column().Style(s.Width(panelWidth), s.Padding(6), s.Radius(12), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 30, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)}), s.Margin(0, 8, 0, 0)).Role(ui.RolePopup).OnClick(func() {}).
-		AttachTo(anchor, s.AnchorTopLeft, s.AnchorTopRight)
+	var panel ui.Element
+	ui.AttachTo(anchor, ui.Placement{Side: ui.SideRight, Align: s.Start}, func(pnl ui.Element) {
+		panel = pnl
+		pnl.Style(s.Width(panelWidth), s.Padding(6), s.Radius(12), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 30, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)}), s.Margin(0, 8, 0, 0)).Role(ui.RolePopup).OnClick(func() {})
+	})
 	panel.Children(func() {
 		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(s.FontSize(11), s.TextColor(p.muted), s.Padding(2, 8))
@@ -268,14 +273,10 @@ func (v *view) pickerSubmenu(anchor ui.Element, title string, entries []pickerEn
 func (v *view) pickerRow(entry pickerEntry) {
 	p := v.pal
 	row := ui.Row().Style(s.Height(44), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if row.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(p.hover)
-	}
+
 	// TODO(mygo 1.0): this handler changes v.pickerOpen, v.pickerMenu, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {
-		v.pickerOpen = false
+		v.pickerOpen.Set(false)
 		v.pickerMenu = pickerClosed
 		if entry.Existing != "" {
 			v.later(func() { v.locateItem(entry.Existing, v.tabGUID()) })
@@ -286,7 +287,7 @@ func (v *view) pickerRow(entry pickerEntry) {
 	row.Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := v.pickerIcons[entry.Path]; src != nil {
-			ui.Image(src).Style(s.Width(20), s.Height(20))
+			ui.Image(func() ui.ImageSource { return src }).Style(s.Width(20), s.Height(20))
 		} else {
 			icon := entry.Icon
 			if icon == nil {
@@ -372,12 +373,8 @@ func (v *view) tabItemByPath(tabGUID, path string) *AppItem {
 // items were.
 func (v *view) pickerAction(icon *ui.SVG, label string, action func()) {
 	p := v.pal
-	row := ui.Row().Style(s.Height(40), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if row.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(p.hover)
-	}
+	row := ui.Row().Style(s.Height(40), s.Padding(0, 8), s.Gap(10), s.Radius(8), s.Align(s.Center),
+		s.Hover(s.Background(p.hover)))
 	row.OnClick(func() {
 		action()
 	})

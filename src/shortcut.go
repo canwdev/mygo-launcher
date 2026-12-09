@@ -94,13 +94,13 @@ func (v *view) toggleMainWindow() {
 
 // startShortcutRecording listens for the next chord in the settings.
 func (v *view) startShortcutRecording() {
-	v.shortcutRecording = true
+	v.shortcutRecording.Set(true)
 	v.shortcutDraft = ""
 	v.refresh()
 }
 
 func (v *view) cancelShortcutRecording() {
-	v.shortcutRecording = false
+	v.shortcutRecording.Set(false)
 	v.shortcutDraft = ""
 	v.refresh()
 }
@@ -114,7 +114,7 @@ func (v *view) captureShortcut(k ui.TextKey) bool {
 		v.cancelShortcutRecording()
 		return true
 	case (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete) && k.Mods == 0:
-		v.shortcutRecording = false
+		v.shortcutRecording.Set(false)
 		v.shortcutDraft = ""
 		v.changeShortcut("")
 		return true
@@ -128,7 +128,7 @@ func (v *view) captureShortcut(k ui.TextKey) bool {
 		}
 		return true
 	}
-	v.shortcutRecording = false
+	v.shortcutRecording.Set(false)
 	v.shortcutDraft = ""
 	v.changeShortcut(acc)
 	return true
@@ -179,12 +179,10 @@ func shortcutFunctionKey(key ui.Key) bool {
 func (v *view) shortcutControl() {
 	m := v.msgs()
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if v.shortcutRecording {
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.shortcutDraft in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		ui.TextInput(&v.shortcutDraft).
+	if v.shortcutRecording.Peek() {
+		ui.TextInput(bindStr(&v.shortcutDraft)).
 			Placeholder(m.ShortcutRecording()).
-			OnTextKey(v.captureShortcut).Bind(&v.shortcutInput).AutoFocus().
+			OnTextKey(v.captureShortcut).Ref(&v.shortcutInput).AutoFocus().
 			ReadOnly(true).Style(s.Width(170))
 
 		return

@@ -157,6 +157,14 @@ func accentText(c style.Color) style.Color {
 	return style.Hex("#ffffff")
 }
 
+// paletteOf is the colours the window draws with, for the theme's appearance
+// and the accent in use: it reads the theme, and sets nothing, so that a build
+// can call it.
+func paletteOf(accent string) palette {
+	t := *ui.Current().Theme()
+	return paletteFor(&t, accent)
+}
+
 // applyPalette colours the frame with the accent and returns the palette. The
 // appearance itself (system, light or dark) is the window's, set by applyTheme.
 // With a material behind the window the panes leave their background to the

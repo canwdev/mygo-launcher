@@ -31,17 +31,13 @@ func (v *view) runtimeField(item *AppItem, st ItemState) ui.Element {
 	if v.baseline(guid) > 0 || v.liveMs(guid) > 0 {
 		text = v.runtimeText(guid)
 	}
-	field := ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(2, 5), s.Radius(5))
-	field.Tooltip(hint)
+	style := s.Of(s.Gap(4), s.Align(s.Center), s.Padding(2, 5), s.Radius(5))
 	if !timed {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		field.Cursor(s.CursorPointer)
+		// A runtime that can be edited opens the dialog; a running one cannot.
+		style = s.Of(style, s.Cursor(s.CursorPointer), s.Hover(s.Background(p.hover)))
 	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if field.Hovered() && !timed && !v.keyboardNav {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		field.Background(p.hover)
-	}
+	field := ui.Row().Style(style)
+	field.Tooltip(hint)
 	field.OnClick(func() {
 		if !timed {
 			v.openRuntime(guid)
@@ -72,10 +68,8 @@ const titleMinSize float32 = 10
 // the font, as the text system measures type smaller than its own with the
 // default line, which is taller than the type's.
 func titleRoom(font float32) float32 {
-	c := ui.Current()
 	probe := 4 * font
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	_, h := c.MeasureText(0, ui.Span{Text: "M", Style: s.Of(s.FontSize(probe), s.FontWeight(500))})
+	h := ui.ShapeText("M", s.Of(s.FontSize(probe), s.FontWeight(500)), 0).Height
 	return 2 * h / probe * font
 }
 
@@ -163,9 +157,7 @@ func (v *view) keepTitle(key titleKey, fitted title) title {
 // titleWidthAt is the width a name takes on one line at size, with spacing after
 // each of its letters.
 func titleWidthAt(name string, size, spacing float32) float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	w, _ := c.MeasureText(0, ui.Span{Text: name, Style: s.Of(s.FontSize(size), s.FontWeight(500), s.LetterSpacing(spacing))})
+	w := ui.ShapeText(name, s.Of(s.FontSize(size), s.FontWeight(500), s.LetterSpacing(spacing)), 0).Width
 	return w
 }
 
@@ -201,10 +193,7 @@ func (v *view) itemIcon(item *AppItem, size float32, badge, gray bool) ui.Elemen
 	box.Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := v.app.iconImage(item); src != nil {
-			img := ui.Image(src).Fit(ui.Contain).Style(s.Width(size), s.Height(size))
-			if gray {
-				img.Grayscale()
-			}
+			ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Grayscale(gray).Style(s.Width(size), s.Height(size))
 		} else {
 			// TODO(mygo 1.0): .Background(p.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			fallback := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/4), s.Background(p.hover), s.Align(s.Center), s.Justify(s.Center))

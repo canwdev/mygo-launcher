@@ -116,7 +116,7 @@ func TestKeyboardEnterOpensFolder(t *testing.T) {
 func TestKeyboardOpensSearch(t *testing.T) {
 	_, v, tt := newTestView(t, 720, 460)
 	tt.Key(ui.Cmd, ui.KeyF)
-	if !v.searchOpen {
+	if !v.searchOpen.Peek() {
 		t.Fatal("Ctrl+F must open the search")
 	}
 }
@@ -131,7 +131,7 @@ func TestTooltipsShowKeys(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %q to hover, texts %q", label, tt.Texts())
 		}
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Advance(700 * time.Millisecond)
 		tt.Frame()
 		if !tt.HasText(want) {
@@ -150,7 +150,7 @@ func TestHoverChoosesAndArrowsContinue(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Alpha cell, texts %q", tt.Texts())
 	}
-	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	tt.Frame()
 	if v.keySel != 0 {
 		t.Fatalf("hovering the first item must choose it, keySel=%d", v.keySel)
@@ -166,7 +166,7 @@ func TestHoverChoosesAndArrowsContinue(t *testing.T) {
 	}
 
 	// Moving the pointer again hands the keys over to the mouse.
-	tt.Move(alpha.X+alpha.W/2-2, alpha.Y+alpha.H/2)
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2 - 2, Y: alpha.Y + alpha.H/2})
 	tt.Frame()
 	if v.keySel != 0 {
 		t.Fatalf("moving the pointer must choose the hovered item again, keySel=%d", v.keySel)
@@ -189,7 +189,7 @@ func TestHoverBlankLeavesNoChoice(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Beta cell, texts %q", tt.Texts())
 	}
-	tt.Move(alpha.X+alpha.W/2, alpha.Y+alpha.H/2)
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	tt.Frame()
 	if v.keySel != 0 {
 		t.Fatalf("hovering the first item must choose it, keySel=%d", v.keySel)
@@ -199,7 +199,7 @@ func TestHoverBlankLeavesNoChoice(t *testing.T) {
 	if cellPitch(alpha, beta) <= 0 {
 		t.Fatalf("cells must sit left to right, Alpha %v Beta %v", alpha, beta)
 	}
-	tt.Move(beta.X+beta.W/2+cellPitch(alpha, beta), beta.Y+beta.H/2)
+	tt.MoveTo(ui.Point{X: beta.X + beta.W/2 + cellPitch(alpha, beta), Y: beta.Y + beta.H/2})
 	tt.Frame()
 	if v.keySel != -1 || v.keySelTab != "" {
 		t.Fatalf("a blank under the pointer must leave nothing chosen, keySel=%d tab=%q", v.keySel, v.keySelTab)
@@ -256,7 +256,7 @@ func TestTabHoverDoesNotTurnBack(t *testing.T) {
 	if !ok {
 		t.Fatalf("no page chip to hover, texts %q", tt.Texts())
 	}
-	tt.Move(chip.X+chip.W/2, chip.Y+chip.H/2)
+	tt.MoveTo(ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
 	tt.Frame()
 	tt.Key(0, ui.KeyTab)
 	if v.prefs.ActiveTab != "t2" {
@@ -280,7 +280,7 @@ func TestKeyboardWaitsForOverlays(t *testing.T) {
 		t.Fatalf("the search takes the arrows, keySel=%d", v.keySel)
 	}
 	tt.Key(0, ui.KeyEscape)
-	if v.searchOpen {
+	if v.searchOpen.Peek() {
 		t.Fatal("Escape must close the search, not the window")
 	}
 }
