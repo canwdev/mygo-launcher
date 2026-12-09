@@ -74,9 +74,18 @@ MyGo 1.0 把 `ui` 从「每帧重建的即时模式」换成了「保留式 + �
   `bindStr` 这类包装保留普通字段；页签条、网格、文件夹列表各自持有
   `ui.NewScrollState()`；悬停与按下改成 `s.Hover`/`s.Pressed`（不再重建，否则右键按下时
   重建会把菜单的按下弄丢）；手指的移动从 `OnScroll` 读（平台只发滚动）。
-- 测试：141 个通过、48 个失败（共 393 个用例）。失败集中在拖放（9）、触屏手势（10）、
-  文件夹面板（6）、悬停选中与时长显示（5）、标题字号（3）、设置里的开关回退/快捷键录制（4）、
-  搜索占位符文本（1）以及若干「测试直接改 store 后只 `Frame()`」的用例。
+- 测试：153 个通过、40 个失败。测试里直接改 `store`/`prefs` 再用例只 `Frame()` 的地方已补上
+  `v.refresh()`（1.0 的视图只在 rev 变时重建，这是 0.x「每帧重建」换掉的代价）。
+  剩下 40 个失败分四组：
+  1. 拖放（10）：`tt.Drag` 之后 `OnDragOver`/`OnDrop` 的落点与插入线，`dragSource`/`dragOver`
+     这套按元素键记的状态还要对齐；
+  2. 触屏手势（10）：`TouchDown` 之后的 hold 回调取不到 `touchCells`（按下后重建把格子位置清掉了），
+     以及滚动接管页面的时机；
+  3. 文件夹面板（2）+ 窗口选择器（1）：面板的 `ui.AttachTo` 定位与 `ui.Overlay` 组合、
+     指针位置（`v.pointerX/Y` 只在指针移动时更新，`tt.Click` 不移动）；
+  4. 其余零散：搜索占位符只进无障碍名不进 `Texts()`、时长字段靠 `Hidden()` 而悬停不再重建、
+     设置里开关失败要回退、快捷键录制收不到 F1（`OnTextKey` 不含功能键）、标题字号缓存、
+     `TestSettingsUpdates`、`TestItemMenuReportsMissingFileActions`、`TestDialogsFitNarrowWindow`。
 
 ## 注意
 

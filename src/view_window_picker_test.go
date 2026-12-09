@@ -120,6 +120,7 @@ func TestWindowPickerMarksAddedLocation(t *testing.T) {
 	// The cell and the picker row would share a label; rename the cell so the
 	// test clicks the picker row.
 	app.store.Apps[*tab.Slots[2]].Name = "My Bin"
+	app.view.refresh()
 	tt.Frame()
 
 	if err := tt.Click("Add"); err != nil {

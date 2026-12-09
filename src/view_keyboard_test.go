@@ -82,6 +82,7 @@ func TestKeyboardLettersSelectBySlot(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	app.store.Categories[0].Slots = []*string{ptrString("a"), nil, ptrString("b")}
 	v.refresh()
+	v.refresh()
 	tt.Frame()
 
 	tt.Key(0, ui.KeyQ)
@@ -104,7 +105,9 @@ func TestKeyboardEnterOpensFolder(t *testing.T) {
 	root, _ := folderFixture(t)
 	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
 	v.refresh()
+	v.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("stuff")}
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 
@@ -183,6 +186,7 @@ func TestHoverBlankLeavesNoChoice(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, nil)
 	v.refresh()
+	v.refresh()
 	tt.Frame()
 
 	alpha, ok := tt.Find("Alpha")
@@ -230,7 +234,9 @@ func TestKeyboardEnterReachesChosenItem(t *testing.T) {
 	root, _ := folderFixture(t)
 	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
 	v.refresh()
+	v.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("stuff")}
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 

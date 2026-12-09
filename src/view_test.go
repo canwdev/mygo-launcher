@@ -116,6 +116,7 @@ func TestViewOpensItemEditor(t *testing.T) {
 func TestViewMarksElevatedItems(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	app.store.Apps["a"].RunAsAdmin = true
+	app.view.refresh()
 	tt.Frame()
 
 	name, ok := tt.Find("Alpha")
@@ -338,6 +339,7 @@ func TestViewRunReportsMissingPath(t *testing.T) {
 func TestViewRuntimeFieldIsClickable(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	app.store.Settings.AutoTime = true
+	app.view.refresh()
 	tt.Frame()
 
 	alpha, ok := tt.Find("Alpha")
@@ -375,6 +377,7 @@ func TestViewHidesRuntimeForNonPrograms(t *testing.T) {
 		ptrString("dir"), ptrString("file"), ptrString("url"), ptrString("prog"),
 	}
 	app.store.Settings.AutoTime = true
+	app.view.refresh()
 	app.runtimeStats["dir"], app.runtimeStats["prog"] = 7_200_000, 3_600_000
 	tt.Frame()
 
@@ -564,6 +567,7 @@ func TestViewSettingsChangesWindowTitle(t *testing.T) {
 	}
 	v.prefs.Title = "  "
 	v.refresh()
+	v.refresh()
 	if v.appTitle() != appName {
 		t.Fatalf("a blank title must fall back to the app name, got %q", v.appTitle())
 	}
@@ -669,6 +673,7 @@ func TestTrayOnlyNeedsBackgroundAtStartup(t *testing.T) {
 	prefs.TrayOnly = true
 	savePrefs(prefs)
 	app.store.Settings.BackgroundOnClose = false
+	app.view.refresh()
 
 	v := newView(app)
 	if v.prefs.TrayOnly || loadPrefs().TrayOnly {
@@ -730,7 +735,9 @@ func TestWheelSwitchesPages(t *testing.T) {
 	first := app.store.Categories[0].GUID
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
 	v.refresh()
+	v.refresh()
 	v.prefs.WheelPages = true
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 
@@ -756,6 +763,7 @@ func TestWheelOverActiveTabKeepsPage(t *testing.T) {
 		CategoryNode{GUID: "third", Name: "Third"},
 	)
 	v.prefs.WheelPages = true
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 
@@ -829,6 +837,7 @@ func TestWheelTurnsOnePagePerEvent(t *testing.T) {
 	)
 	v.prefs.WheelPages = true
 	v.refresh()
+	v.refresh()
 	tt.Frame()
 
 	tt.Wheel(ui.Point{X: 360, Y: 300}, 0, 400, false, 0) // a wheel's notches, or a whole fling, in one event
@@ -854,6 +863,7 @@ func TestWheelOverTabsKeepsPage(t *testing.T) {
 		CategoryNode{GUID: "third", Name: "Third"},
 	)
 	v.prefs.WheelPages = true
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 
@@ -900,6 +910,7 @@ func TestViewCloseHidesWhenRunningInBackground(t *testing.T) {
 
 	app.store.Settings.BackgroundOnClose = true
 	v.refresh()
+	v.refresh()
 	app.quitting = true
 	e = &mygo.CloseEvent{}
 	v.handleClose(e)
@@ -912,6 +923,7 @@ func TestViewCloseHidesWhenRunningInBackground(t *testing.T) {
 func TestViewSettingsTogglesAutoHide(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
 	app.store.Settings.AutoHide = true
+	v.refresh()
 	v.refresh()
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "Behavior")
@@ -990,6 +1002,7 @@ func TestViewRuntimeDialogAdjustsByHour(t *testing.T) {
 func TestViewSettingsTogglesAutoTiming(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
 	app.store.Settings.AutoTime = true
+	v.refresh()
 	v.refresh()
 	v.runtimeOpen.Set(true)
 	settings := newTestSettings(t, v)
@@ -1183,7 +1196,9 @@ func TestViewSettingsFitsItemNames(t *testing.T) {
 func TestViewItemTitleKeepsIconInPlace(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Programs and tools for the long run", Path: "C:/tools/gamma.exe"}
+	app.view.refresh()
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	app.view.refresh()
 	tt.Frame()
 	// The fallback icon draws the name's first letter, which tells where the
 	// icon sits: a name of one line and a name of two keep their letters at
@@ -1214,10 +1229,13 @@ func TestViewItemTitleFitsOneLine(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	v.prefs.ItemNameFit = true
 	v.refresh()
+	v.refresh()
 	name := "VhdManager_x64"
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: name, Path: "C:/tools/gamma.exe"}
 	v.refresh()
+	v.refresh()
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 	m := v.icons()
@@ -1244,6 +1262,7 @@ func TestViewItemTitleFitsOneLine(t *testing.T) {
 	// Turned off, the name is set as it always was: the grid's font, wrapped.
 	v.prefs.ItemNameFit = false
 	v.refresh()
+	v.refresh()
 	tt.Frame()
 	if label, ok := tt.AccessNamed(name); !ok || label.Bounds.H < alpha.Bounds.H*1.5 {
 		t.Fatalf("with the setting off the name must wrap again, it takes %v", label.Bounds.H)
@@ -1256,10 +1275,13 @@ func TestViewItemTitleShrinksWhatOneLineCannotHold(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	v.prefs.ItemNameFit = true
 	v.refresh()
+	v.refresh()
 	name := "MobaXterm_Personal_25.0"
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: name, Path: "C:/tools/gamma.exe"}
 	v.refresh()
+	v.refresh()
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 	m := v.icons()
@@ -1288,6 +1310,7 @@ func TestViewItemTitleShrinksWhatOneLineCannotHold(t *testing.T) {
 func TestViewGridShowsRuntimeOnHover(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	app.store.Settings.AutoTime = true
+	app.view.refresh()
 	tt.Frame()
 	if tt.HasText("1h") {
 		t.Fatalf("an unhovered cell must not show its runtime, texts %q", tt.Texts())
@@ -1351,6 +1374,7 @@ func TestViewHoverLightsOneItem(t *testing.T) {
 func TestViewHidesTimerWhenOff(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	app.store.Settings.AutoTime = false
+	app.view.refresh()
 	tt.Frame()
 
 	alpha, ok := tt.Find("Alpha")
@@ -1448,6 +1472,7 @@ func TestAutoTimingGatesRuntime(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
 	app.store.Settings.AutoTime = true
 	v.refresh()
+	v.refresh()
 	app.running["a"] = &runningProc{start: time.Now().Add(-time.Hour)}
 	v.states = app.state()
 
@@ -1455,6 +1480,7 @@ func TestAutoTimingGatesRuntime(t *testing.T) {
 		t.Fatalf("the running time must show while auto timing is on, got %q", got)
 	}
 	app.store.Settings.AutoTime = false
+	v.refresh()
 	v.refresh()
 	if got := v.runtimeText("a"); got != "1h" {
 		t.Fatalf("auto timing off must leave the runtime alone, got %q", got)
@@ -1621,7 +1647,9 @@ func TestViewDropsBesideTarget(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 520)
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
 	v.refresh()
+	v.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("a"), ptrString("b"), ptrString("c")}
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 
@@ -1660,6 +1688,7 @@ func TestViewDropsBesideTarget(t *testing.T) {
 func TestViewGridDragReorders(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 520)
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, nil)
+	app.view.refresh()
 	tt.Frame()
 
 	alpha, ok := tt.Find("Alpha")
@@ -1681,6 +1710,7 @@ func TestViewGridDragReorders(t *testing.T) {
 func TestViewDropsItemOnBlank(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 520)
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, nil)
+	app.view.refresh()
 	tt.Frame()
 
 	alpha, ok := tt.Find("Alpha")
@@ -1706,6 +1736,7 @@ func TestViewDropsItemOnBlank(t *testing.T) {
 func TestViewBlankLightsOnlyForDrops(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 520)
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, nil)
+	app.view.refresh()
 	tt.Frame()
 
 	alpha, ok := tt.Find("Alpha")
@@ -1754,7 +1785,9 @@ func TestViewBlankLightsOnlyForDrops(t *testing.T) {
 func TestViewDragsBlankCell(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 520)
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
+	app.view.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("a"), nil, ptrString("c")}
+	app.view.refresh()
 	tt.Frame()
 
 	alpha, ok := tt.Find("Alpha")
@@ -1782,6 +1815,7 @@ func TestViewDragsItemToTab(t *testing.T) {
 		t.Fatalf("add a tab: %v", err)
 	}
 	app.store.Categories[1].Name = "Second"
+	app.view.refresh()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first tab: %v", err)
 	}
@@ -1813,6 +1847,7 @@ func TestViewDragOverTabShowsIt(t *testing.T) {
 		t.Fatalf("add a page: %v", err)
 	}
 	app.store.Categories[1].Name = "Second"
+	v.refresh()
 	v.refresh()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
@@ -1872,6 +1907,7 @@ func TestViewDragHidesOtherPages(t *testing.T) {
 		t.Fatalf("add a page: %v", err)
 	}
 	app.store.Categories[1].Name = "Second"
+	v.refresh()
 	v.refresh()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
@@ -1935,9 +1971,12 @@ func TestViewDropsItemInAnotherPage(t *testing.T) {
 	}
 	app.store.Categories[1].Name = "Second"
 	v.refresh()
+	v.refresh()
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
 	v.refresh()
+	v.refresh()
 	app.store.Categories[1].Slots = []*string{ptrString("c")}
+	v.refresh()
 	v.refresh()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
@@ -2078,6 +2117,7 @@ func TestViewDropsFilesOnTab(t *testing.T) {
 		t.Fatalf("add a tab: %v", err)
 	}
 	app.store.Categories[1].Name = "Second"
+	app.view.refresh()
 	tt.Frame()
 	chip, ok := tt.Find("Second")
 	if !ok {
@@ -2110,6 +2150,7 @@ func TestViewTabDragReorders(t *testing.T) {
 		t.Fatalf("add a tab: %v", err)
 	}
 	app.store.Categories[1].Name = "Second"
+	app.view.refresh()
 	tt.Frame()
 
 	first, ok := tt.Find("Default")

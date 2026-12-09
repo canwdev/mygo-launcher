@@ -7,6 +7,7 @@ import "testing"
 func TestItemMenuOpensShellTargets(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	app.store.Apps["b"].Path = "https://example.com"
+	app.view.refresh()
 	tt.Frame()
 
 	if err := tt.RightClick("Beta"); err != nil {

@@ -38,7 +38,9 @@ func TestViewFolderPanelListsContents(t *testing.T) {
 	// The third cell, so the panel fits around the pointer without being
 	// pushed back inside the window.
 	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
+	app.view.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("a"), ptrString("b"), ptrString("stuff")}
+	app.view.refresh()
 	tt.Frame()
 	cell, ok := tt.Find("Stuff")
 	if !ok {
@@ -112,7 +114,9 @@ func TestViewFolderPanelRightClickMenu(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	root, note := folderFixture(t)
 	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
+	app.view.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("a"), ptrString("b"), ptrString("stuff")}
+	app.view.refresh()
 	tt.Frame()
 
 	if err := tt.Click("Stuff"); err != nil {
@@ -148,7 +152,9 @@ func TestViewFolderPanelHidesSystemFiles(t *testing.T) {
 		}
 	}
 	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
+	app.view.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("stuff")}
+	app.view.refresh()
 	tt.Frame()
 
 	if err := tt.Click("Stuff"); err != nil {
@@ -219,6 +225,7 @@ func TestViewFolderPanelStaysInWindow(t *testing.T) {
 	root, _ := folderFixture(t)
 
 	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
+	app.view.refresh()
 	slots := make([]*string, 0, 16)
 	for i := 0; i < 15; i++ {
 		guid := fmt.Sprintf("fill%02d", i)
@@ -226,6 +233,7 @@ func TestViewFolderPanelStaysInWindow(t *testing.T) {
 		slots = append(slots, ptrString(guid))
 	}
 	app.store.Categories[0].Slots = append(slots, ptrString("stuff"))
+	app.view.refresh()
 	tt.Frame()
 
 	if err := tt.Click("Stuff"); err != nil {
@@ -246,7 +254,9 @@ func TestViewFolderPanelCloses(t *testing.T) {
 
 	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
 	v.refresh()
+	v.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("stuff")}
+	v.refresh()
 	v.refresh()
 	app.store.Categories = append(app.store.Categories, CategoryNode{
 		GUID: "second", Name: "Second", Slots: []*string{},
@@ -277,6 +287,7 @@ func TestViewFolderPanelCloses(t *testing.T) {
 	hoverItem()
 	delete(app.store.Apps, "stuff")
 	app.store.Categories[0].Slots = nil
+	v.refresh()
 	v.refresh()
 	tt.Frame()
 	if v.folderGUID != "" || tt.HasText("Folder contents") {

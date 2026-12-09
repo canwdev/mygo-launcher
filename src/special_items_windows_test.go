@@ -65,6 +65,7 @@ func TestItemMenuShellActions(t *testing.T) {
 	tt.Frame()
 
 	app.store.Apps["b"].Path = `shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`
+	app.view.refresh()
 	tt.Frame()
 	if err := tt.RightClick("Beta"); err != nil {
 		t.Fatalf("open the UWP item menu: %v", err)
@@ -78,7 +79,9 @@ func TestItemMenuShellActions(t *testing.T) {
 func TestRecycleBinMenu(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	app.store.Apps["b"].Path = recycleBinCLSID
+	app.view.refresh()
 	app.store.Apps["b"].Name = "Recycle Bin"
+	app.view.refresh()
 	old := recycleBinItemCount
 	recycleBinItemCount = func() (int64, bool) { return 2, true }
 	t.Cleanup(func() {
