@@ -213,10 +213,7 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 					i = k
 				}
 			}
-			// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
-			if segmented(&i, m.System(), m.Light(), m.Dark()) {
-				v.changeTheme(modes[i])
-			}
+			segmented(i, func(k int) { v.changeTheme(modes[k]) }, m.System(), m.Light(), m.Dark())
 		})
 		row(m.AccentColor(), "MyGo!!!!!", func() {
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -286,14 +283,13 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 					i = k
 				}
 			}
-			// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
-			if segmented(&i, m.MaterialNone(), m.MaterialMica(), m.MaterialAcrylic()) {
-				v.prefs.WindowMaterial = materials[i]
+			segmented(i, func(k int) {
+				v.prefs.WindowMaterial = materials[k]
 				v.savePrefs()
 				// The window is created with its material, so the new one
 				// needs a fresh window: the app restarts itself.
 				relaunchApp()
-			}
+			}, m.MaterialNone(), m.MaterialMica(), m.MaterialAcrylic())
 		})
 		// The window's own opacity comes first: it fades everything, the
 		// picture below included, and needs no picture to say something.
@@ -346,11 +342,10 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 					i = k
 				}
 			}
-			// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
-			if segmented(&i, m.Small(), m.Medium(), m.Large()) {
-				v.prefs.IconSize = sizes[i]
+			segmented(i, func(k int) {
+				v.prefs.IconSize = sizes[k]
 				v.changedSettings()
-			}
+			}, m.Small(), m.Medium(), m.Large())
 		})
 		row(m.ItemNameFit(), "", func() {
 			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep v.prefs.ItemNameFit in a *ui.Signal and pass it
@@ -416,11 +411,10 @@ func (v *view) settingsBehavior(m locales.Messages, group settingsGroup, row set
 					i = k
 				}
 			}
-			// TODO(mygo 1.0): segmented no longer takes a context: give the key to the element it makes with .Key
-			if segmented(&i, m.LastPosition(), m.AtCursor(), m.ScreenCenter()) {
-				v.prefs.WindowPosition = places[i]
+			segmented(i, func(k int) {
+				v.prefs.WindowPosition = places[k]
 				v.changedSettings()
-			}
+			}, m.LastPosition(), m.AtCursor(), m.ScreenCenter())
 		})
 		row(m.AlwaysOnTop(), "", func() {
 			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep s.AlwaysOnTop in a *ui.Signal and pass it
