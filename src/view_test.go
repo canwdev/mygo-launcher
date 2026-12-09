@@ -563,6 +563,7 @@ func TestViewSettingsChangesWindowTitle(t *testing.T) {
 		t.Fatalf("the row must show the new title, texts %q", settings.Texts())
 	}
 	v.prefs.Title = "  "
+	v.refresh()
 	if v.appTitle() != appName {
 		t.Fatalf("a blank title must fall back to the app name, got %q", v.appTitle())
 	}
@@ -728,7 +729,9 @@ func TestWheelSwitchesPages(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	first := app.store.Categories[0].GUID
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
+	v.refresh()
 	v.prefs.WheelPages = true
+	v.refresh()
 	tt.Frame()
 
 	tt.Wheel(ui.Point{X: 360, Y: 300}, 0, 40, false, 0)
@@ -753,6 +756,7 @@ func TestWheelOverActiveTabKeepsPage(t *testing.T) {
 		CategoryNode{GUID: "third", Name: "Third"},
 	)
 	v.prefs.WheelPages = true
+	v.refresh()
 	tt.Frame()
 
 	chip := v.tabRects[first]
@@ -824,6 +828,7 @@ func TestWheelTurnsOnePagePerEvent(t *testing.T) {
 		CategoryNode{GUID: "third", Name: "Third"},
 	)
 	v.prefs.WheelPages = true
+	v.refresh()
 	tt.Frame()
 
 	tt.Wheel(ui.Point{X: 360, Y: 300}, 0, 400, false, 0) // a wheel's notches, or a whole fling, in one event
@@ -849,6 +854,7 @@ func TestWheelOverTabsKeepsPage(t *testing.T) {
 		CategoryNode{GUID: "third", Name: "Third"},
 	)
 	v.prefs.WheelPages = true
+	v.refresh()
 	tt.Frame()
 
 	third := v.tabRects["third"]
@@ -893,6 +899,7 @@ func TestViewCloseHidesWhenRunningInBackground(t *testing.T) {
 	}
 
 	app.store.Settings.BackgroundOnClose = true
+	v.refresh()
 	app.quitting = true
 	e = &mygo.CloseEvent{}
 	v.handleClose(e)
@@ -905,6 +912,7 @@ func TestViewCloseHidesWhenRunningInBackground(t *testing.T) {
 func TestViewSettingsTogglesAutoHide(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
 	app.store.Settings.AutoHide = true
+	v.refresh()
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "Behavior")
 
@@ -982,6 +990,7 @@ func TestViewRuntimeDialogAdjustsByHour(t *testing.T) {
 func TestViewSettingsTogglesAutoTiming(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
 	app.store.Settings.AutoTime = true
+	v.refresh()
 	v.runtimeOpen.Set(true)
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "Behavior")
@@ -1204,9 +1213,12 @@ func TestViewItemTitleKeepsIconInPlace(t *testing.T) {
 func TestViewItemTitleFitsOneLine(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	v.prefs.ItemNameFit = true
+	v.refresh()
 	name := "VhdManager_x64"
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: name, Path: "C:/tools/gamma.exe"}
+	v.refresh()
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	v.refresh()
 	tt.Frame()
 	m := v.icons()
 	title, ok := v.titles[titleKey{name: name, font: m.gridFont, width: m.titleWidth()}]
@@ -1231,6 +1243,7 @@ func TestViewItemTitleFitsOneLine(t *testing.T) {
 
 	// Turned off, the name is set as it always was: the grid's font, wrapped.
 	v.prefs.ItemNameFit = false
+	v.refresh()
 	tt.Frame()
 	if label, ok := tt.AccessNamed(name); !ok || label.Bounds.H < alpha.Bounds.H*1.5 {
 		t.Fatalf("with the setting off the name must wrap again, it takes %v", label.Bounds.H)
@@ -1242,9 +1255,12 @@ func TestViewItemTitleFitsOneLine(t *testing.T) {
 func TestViewItemTitleShrinksWhatOneLineCannotHold(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	v.prefs.ItemNameFit = true
+	v.refresh()
 	name := "MobaXterm_Personal_25.0"
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: name, Path: "C:/tools/gamma.exe"}
+	v.refresh()
 	app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("c"))
+	v.refresh()
 	tt.Frame()
 	m := v.icons()
 	title := v.titles[titleKey{name: name, font: m.gridFont, width: m.titleWidth()}]
@@ -1431,6 +1447,7 @@ func TestSettingsUpdates(t *testing.T) {
 func TestAutoTimingGatesRuntime(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
 	app.store.Settings.AutoTime = true
+	v.refresh()
 	app.running["a"] = &runningProc{start: time.Now().Add(-time.Hour)}
 	v.states = app.state()
 
@@ -1438,6 +1455,7 @@ func TestAutoTimingGatesRuntime(t *testing.T) {
 		t.Fatalf("the running time must show while auto timing is on, got %q", got)
 	}
 	app.store.Settings.AutoTime = false
+	v.refresh()
 	if got := v.runtimeText("a"); got != "1h" {
 		t.Fatalf("auto timing off must leave the runtime alone, got %q", got)
 	}
@@ -1602,7 +1620,9 @@ func TestViewDropsItemAtEndOfPage(t *testing.T) {
 func TestViewDropsBesideTarget(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 520)
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
+	v.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("a"), ptrString("b"), ptrString("c")}
+	v.refresh()
 	tt.Frame()
 
 	alpha, ok := tt.Find("Alpha")
@@ -1793,6 +1813,7 @@ func TestViewDragOverTabShowsIt(t *testing.T) {
 		t.Fatalf("add a page: %v", err)
 	}
 	app.store.Categories[1].Name = "Second"
+	v.refresh()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
 	}
@@ -1851,6 +1872,7 @@ func TestViewDragHidesOtherPages(t *testing.T) {
 		t.Fatalf("add a page: %v", err)
 	}
 	app.store.Categories[1].Name = "Second"
+	v.refresh()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
 	}
@@ -1912,8 +1934,11 @@ func TestViewDropsItemInAnotherPage(t *testing.T) {
 		t.Fatalf("add a page: %v", err)
 	}
 	app.store.Categories[1].Name = "Second"
+	v.refresh()
 	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
+	v.refresh()
 	app.store.Categories[1].Slots = []*string{ptrString("c")}
+	v.refresh()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
 	}

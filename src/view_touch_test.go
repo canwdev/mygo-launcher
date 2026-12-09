@@ -22,7 +22,9 @@ func TestFingerScrollPansTheGrid(t *testing.T) {
 		app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("a"))
 	}
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
+	v.refresh()
 	v.prefs.WheelPages = true
+	v.refresh()
 	tt.Frame()
 	first := v.prefs.ActiveTab
 
@@ -51,7 +53,9 @@ func TestFingerScrollDoesNotTurnPagesWhenTheWheelDoesNot(t *testing.T) {
 		app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("a"))
 	}
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
+	v.refresh()
 	v.prefs.WheelPages = false
+	v.refresh()
 	tt.Frame()
 	first := v.prefs.ActiveTab
 
@@ -73,7 +77,9 @@ func TestFingerScrollDoesNotTurnPagesWhenTheWheelDoesNot(t *testing.T) {
 func TestFingerScrollBeforeTheFrameSeesIt(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
+	v.refresh()
 	v.prefs.WheelPages = true
+	v.refresh()
 	tt.Frame()
 	first := v.prefs.ActiveTab
 
@@ -94,7 +100,9 @@ func TestFingerScrollBeforeTheFrameSeesIt(t *testing.T) {
 func TestTouchpadTurnsPagesAfterAFingerLeaves(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
+	v.refresh()
 	v.prefs.WheelPages = true
+	v.refresh()
 	tt.Frame()
 
 	tt.Touch(1, ui.TouchBegan, ui.Point{X: 360, Y: 300})
@@ -233,6 +241,7 @@ func TestFingerQuickMoveScrollsInsteadOfDragging(t *testing.T) {
 func TestFingerDragsAnItemToAnotherPage(t *testing.T) {
 	app, v, tt := newTestView(t, 900, 460)
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
+	v.refresh()
 	tt.Frame()
 	tt.Frame() // a chip's rect is the previous frame's
 	alpha := touchCells(t, tt, "Alpha", "Beta")[0]
@@ -397,6 +406,7 @@ func TestFingerDragsAPageToTheStripEnd(t *testing.T) {
 func TestFingerHoldLiftOnAChipKeepsThePages(t *testing.T) {
 	app, v, tt := newTestView(t, 900, 460)
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
+	v.refresh()
 	tt.Frame()
 	tt.Frame()
 	chip, ok := tt.Find("Second")

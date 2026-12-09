@@ -245,7 +245,9 @@ func TestViewFolderPanelCloses(t *testing.T) {
 	root, _ := folderFixture(t)
 
 	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
+	v.refresh()
 	app.store.Categories[0].Slots = []*string{ptrString("stuff")}
+	v.refresh()
 	app.store.Categories = append(app.store.Categories, CategoryNode{
 		GUID: "second", Name: "Second", Slots: []*string{},
 	})
@@ -275,6 +277,7 @@ func TestViewFolderPanelCloses(t *testing.T) {
 	hoverItem()
 	delete(app.store.Apps, "stuff")
 	app.store.Categories[0].Slots = nil
+	v.refresh()
 	tt.Frame()
 	if v.folderGUID != "" || tt.HasText("Folder contents") {
 		t.Fatalf("a removed item must close the panel, texts %q", tt.Texts())

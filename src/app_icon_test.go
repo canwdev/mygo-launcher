@@ -59,6 +59,7 @@ func TestAboutIconFollowsAccent(t *testing.T) {
 		t.Fatal("the About row must show the app icon")
 	}
 	v.prefs.Accent = "bang-2"
+	v.refresh()
 	if second := v.aboutIconImage(); second == first {
 		t.Fatal("the About icon must follow the accent")
 	}
