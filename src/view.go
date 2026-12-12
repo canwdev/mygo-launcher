@@ -254,7 +254,7 @@ type view struct {
 	pickerMenu       pickerMenuKind // the second-level list the picker shows
 	pickerWindows    []runningWindow
 	pickerIcons      map[string]ui.ImageSource
-	pickerScroll     ui.ScrollState
+	pickerScroll     *ui.ScrollState
 	pickerLoading    bool
 	pickerIconReload bool // a list opened while the icons still load
 
@@ -297,6 +297,7 @@ func newView(app *App) *view {
 		searchOpen:        ui.NewSignal(false),
 		customAccentOpen:  ui.NewSignal(false),
 		shortcutRecording: ui.NewSignal(false),
+		pickerScroll:      ui.NewScrollState(),
 		launchAt:          map[string]time.Time{},
 		fileOver:          map[string]bool{},
 		tabOver:           map[string]bool{},

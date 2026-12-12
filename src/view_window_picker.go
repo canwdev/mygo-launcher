@@ -253,7 +253,7 @@ func (v *view) pickerSubmenu(anchor ui.Element, title string, entries []pickerEn
 		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(s.FontSize(11), s.TextColor(p.muted), s.Padding(2, 8))
 		// TODO(mygo 1.0): .Height(listHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().TrackScroll(&v.pickerScroll).Style(s.Height(listHeight)).Children(func() {
+		ui.ScrollView().TrackScroll(v.pickerScroll).Style(s.Height(listHeight)).Children(func() {
 			ui.Column().Children(func() {
 				if len(entries) == 0 && empty != "" {
 					// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
