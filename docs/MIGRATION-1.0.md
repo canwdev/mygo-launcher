@@ -1,5 +1,8 @@
 # 迁移到 MyGo 1.0
 
+> 接手的人先看 [`MIGRATION-1.0-HANDOFF.md`](MIGRATION-1.0-HANDOFF.md)：现状、踩过的坑、
+> 剩余失败的定位。这一份留着当分阶段计划与背景。
+
 `go.mod` 现在指向 `github.com/egoist/mygo v1.0.0-beta.9`，工作分支 `mygo-1.0`；`master` 仍是
 v0.11.1，构建、测试、`go vet` 全绿。这份文档记录为什么 1.0 不是一次依赖升级，以及打算怎么迁。
 
