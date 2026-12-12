@@ -26,11 +26,10 @@ func seedMany(app *App, n int) {
 	app.store.Categories[0].Slots = slots
 }
 
-// benchFrame measures one frame of the window's view with n items, which is
-// what a scroll, a hover or a drag spends to redraw. Under 1.0 a frame that
-// changes nothing builds nothing, so this is the idle cost: it must stay at
-// zero allocs however many items there are.
-func benchFrame(b *testing.B, n int) {
+// benchView makes an app with n items, its view, and a tester with one frame
+// drawn, which the benchmarks start from.
+func benchView(b *testing.B, n int) (*App, *view, *ui.Tester) {
+	b.Helper()
 	old := absBase
 	absBase = b.TempDir()
 	b.Cleanup(func() { absBase = old })
@@ -45,6 +44,15 @@ func benchFrame(b *testing.B, n int) {
 	tt := ui.NewTester(v.view, 900, 600)
 	tt.SetFocused(true)
 	tt.Frame()
+	return app, v, tt
+}
+
+// benchFrame measures one frame of the window's view with n items, which is
+// what a scroll, a hover or a drag spends to redraw. Under 1.0 a frame that
+// changes nothing builds nothing, so this is the idle cost: it must stay at
+// zero allocs however many items there are.
+func benchFrame(b *testing.B, n int) {
+	_, _, tt := benchView(b, n)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -63,20 +71,7 @@ func BenchmarkFrame600(b *testing.B)   { benchFrame(b, 600) }
 // grid and the chips must bring down (docs/MIGRATION-1.0-HANDOFF.md): a
 // chosen cell, a hover, a runtime appearing must not rebuild the tree.
 func benchRefresh(b *testing.B, n int) {
-	old := absBase
-	absBase = b.TempDir()
-	b.Cleanup(func() { absBase = old })
-	app := &App{
-		store:        loadStore(),
-		runtimeStats: map[string]int64{},
-		running:      map[string]*runningProc{},
-		icons:        map[string]ui.ImageSource{},
-	}
-	seedMany(app, n)
-	v := newView(app)
-	tt := ui.NewTester(v.view, 900, 600)
-	tt.SetFocused(true)
-	tt.Frame()
+	_, v, tt := benchView(b, n)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -87,3 +82,48 @@ func benchRefresh(b *testing.B, n int) {
 
 func BenchmarkRefresh75(b *testing.B)  { benchRefresh(b, 75) }
 func BenchmarkRefresh200(b *testing.B) { benchRefresh(b, 200) }
+
+// benchSelect measures choosing a cell and drawing the frame it takes, with n
+// items: what an arrow key, a hover or a search result costs. Under 1.0 the
+// choice is a signal the cells read, so this must not build the grid again:
+// the number to compare with is BenchmarkRefresh*'s, a whole rebuild.
+func benchSelect(b *testing.B, n int) {
+	app, v, tt := benchView(b, n)
+	tab := app.store.Categories[0].GUID
+	// Two cells, so that every write changes the choice.
+	at := []cellRef{{tab: tab, slot: 0}, {tab: tab, slot: 1}}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		v.choose(at[i%2], false)
+		tt.Frame()
+	}
+}
+
+// benchHover measures resting the pointer on a cell and drawing the frame it
+// takes, with n items: the cell lights, its runtime shows and the choice
+// follows, all by binding. The move itself is the tester's, whose hit-testing
+// walks the window (Tester.MoveTo spends about 150 allocations of MyGo's own,
+// the same with 75 items as with 600), so what is measured here is what the view
+// does with it: what OnHover writes, and the frame that follows.
+func benchHover(b *testing.B, n int) {
+	app, v, tt := benchView(b, n)
+	// With the timer on, the cell the pointer rests on shows its runtime: what a
+	// hover must not rebuild the grid for.
+	app.store.Settings.AutoTime = true
+	v.refresh()
+	tt.Frame()
+	tab := app.store.Categories[0].GUID
+	at := []cellRef{{tab: tab, slot: 0}, {tab: tab, slot: 1}}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		v.pointerOn(at[i%2])
+		tt.Frame()
+	}
+}
+
+func BenchmarkSelect75(b *testing.B)  { benchSelect(b, 75) }
+func BenchmarkSelect200(b *testing.B) { benchSelect(b, 200) }
+func BenchmarkHover75(b *testing.B)   { benchHover(b, 75) }
+func BenchmarkHover200(b *testing.B)  { benchHover(b, 200) }

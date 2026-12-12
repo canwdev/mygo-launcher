@@ -1335,6 +1335,32 @@ func TestViewGridShowsRuntimeOnHover(t *testing.T) {
 	}
 }
 
+// TestViewChosenCellIsFilled 验证选中的格子自己画上底色：选中是信号，底色是格子里一个
+// 绑定的子层，键选择中之后不重建网格也要出现（B2 起不再靠重建）。
+func TestViewChosenCellIsFilled(t *testing.T) {
+	_, _, tt := newTestView(t, 720, 460)
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha cell")
+	}
+	beta, ok := tt.Find("Beta")
+	if !ok {
+		t.Fatal("no Beta cell")
+	}
+	// A point inside each card, left of its icon and clear of its name.
+	ax, ay := int(alpha.X-20), int(alpha.Y+alpha.H/2)
+	bx := int(beta.X - 20)
+	tt.Frame()
+	if lit, other := tt.Image().At(ax, ay), tt.Image().At(bx, ay); lit != other {
+		t.Fatalf("nothing is chosen yet, so no cell may be filled: %v against %v", lit, other)
+	}
+	tt.Key(0, ui.KeyRight) // the keys choose the first item
+	tt.Frame()
+	if chosen, other := tt.Image().At(ax, ay), tt.Image().At(bx, ay); chosen == other {
+		t.Fatalf("the chosen cell must be filled, both %v", chosen)
+	}
+}
+
 // TestViewHoverLightsOneItem 验证指针从一个条目移到相邻条目时只亮一个：走到的格子
 // 当帧就画上悬停底色，走开的格子当帧必须让出，否则会同时看到两个条目被选中。
 func TestViewHoverLightsOneItem(t *testing.T) {

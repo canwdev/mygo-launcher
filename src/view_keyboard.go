@@ -152,13 +152,14 @@ func (v *view) selectFirstItem() {
 }
 
 func (v *view) setSelection(tab *CategoryNode, index int) {
-	if tab == nil || index < 0 || index >= len(tab.Slots) || tab.Slots[index] == nil {
-		v.keySelTab, v.keySel = "", -1
-	} else {
-		v.keySelTab, v.keySel = tab.GUID, index
-		v.keySelReveal = true
+	ref := cellRef{}
+	if tab != nil && index >= 0 && index < len(tab.Slots) && tab.Slots[index] != nil {
+		ref = cellRef{tab: tab.GUID, slot: index}
 	}
-	v.refresh()
+	// The keys' choice takes the focus with it, so that Enter reaches the
+	// chosen item rather than a button pressed before (FocusBind).
+	v.choose(ref, true)
+	v.keyFocus.Set(ref)
 }
 
 // moveSelection moves the chosen item: axis 0 turns left or right, axis 1 up

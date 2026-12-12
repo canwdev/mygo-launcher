@@ -13,14 +13,59 @@ import (
 // while the rest scrolls under it.
 var gridMargin = [4]float32{8, 8, 68, 8}
 
+// headerHeight is the height of the strip along the top of the window
+// (view_header.go). The grid is the content under it, so where a cell is in the
+// window is that height plus the cell's place in the page.
+const headerHeight float32 = 50
+
 // cellGap is the room between an item's icon and the name under it.
 const cellGap float32 = 6
 
-// gridCellBuild is an item's cell and the slot it shows, kept as the grid
-// builds so that the chosen one can be painted once the whole grid is there.
-type gridCellBuild struct {
-	index int
-	card  ui.Element
+// cellRef names a cell: the page it is on and the slot it holds. The chosen
+// cell, the hovered one, the one the keyboard's focus sits in and the one a drag
+// carries are all cellRefs. The zero value is no cell: a page's guid is never
+// empty.
+type cellRef struct {
+	tab  string
+	slot int
+}
+
+// ok reports whether the ref names a cell at all.
+func (r cellRef) ok() bool { return r.tab != "" }
+
+// dropMark is where a drop would land: beside a cell, before its middle or
+// after it.
+type dropMark struct {
+	cell  cellRef
+	after bool
+}
+
+// slotRef is one slot of a page: its index, and the item it holds, nil for a
+// blank.
+type slotRef struct {
+	i    int
+	guid *string
+}
+
+// slotsOf hands the grid the slots of a page, each as a row of its own.
+func (v *view) slotsOf(tab *CategoryNode) []slotRef {
+	out := make([]slotRef, len(tab.Slots))
+	for i, slot := range tab.Slots {
+		out[i] = slotRef{i: i, guid: slot}
+	}
+	return out
+}
+
+// cellRect is where a slot's cell is in the window, computed from the grid's own
+// geometry: the room the page keeps around it, the columns it holds, the width
+// they share, and how far the page scrolled. A cell made this frame has no
+// Bounds yet, so a drop, a hold and the keyboard's focus look the cell up here
+// instead of reading it back from the element.
+func cellRect(pv *pageView, slot int, m iconMetrics) ui.Rect {
+	cols := max(1, pv.gridCols)
+	x := gridMargin[3] + float32(slot%cols)*pv.track(m)
+	y := headerHeight + gridMargin[0] + float32(slot/cols)*m.cellHeight - pv.gridScroll.Y()
+	return ui.Rect{X: x, Y: y, W: pv.track(m), H: m.cellHeight}
 }
 
 // gridBody shows the tab as a grid of cells, empty ones included: they are what
@@ -29,8 +74,7 @@ type gridCellBuild struct {
 // the add button instead of stopping above it.
 func (v *view) gridBody(tab *CategoryNode) {
 	c := ui.Current()
-	slots := tab.Slots
-	if len(slots) == 0 {
+	if len(tab.Slots) == 0 {
 		v.emptyState(tab)
 		return
 	}
@@ -40,35 +84,23 @@ func (v *view) gridBody(tab *CategoryNode) {
 	size := c.Size().Get()
 	room := size.Width - gridMargin[1] - gridMargin[3]
 	pv.gridCols = max(1, int(math.Floor(float64(room/m.cellWidth))))
-	var cells []gridCellBuild
+	// The columns share the room the page gives them, so a cell is as wide as
+	// one column, not as wide as the least a cell may be.
+	pv.gridTrack = room / float32(pv.gridCols)
 	scroll := ui.ScrollView().Style(s.Grow(1)).TrackScroll(pv.gridScroll)
-	if v.touchWatching() && tab.GUID == v.tabGUID() {
-		// Where the cells are, for the finger that holds one and drags it: a
-		// hold looks up what it picked up, a drag what it is over (view_touch.go).
-		clear(v.touchCells)
-		v.touchGrid = scroll.Bounds()
-	}
 	scroll.Children(func() {
 		ui.Box().Style(
 			s.Columns(s.Repeat(pv.gridCols, s.Fr(1))), s.Gap(0),
 			s.Padding(gridMargin[0], gridMargin[1], gridMargin[2], gridMargin[3]),
 		).Role(ui.RoleList).Children(func() {
-			for i := range slots {
-				v.gridCell(tab, i, slots[i], m, &cells)
-			}
+			// The rows are keyed by the slot, not by the item: a cell is a
+			// place, and a blank is a place too. A rearrangement moves the rows
+			// that stay, so what the pointer holds does not go with them.
+			ui.For(func() []slotRef { return v.slotsOf(tab) },
+				func(r slotRef) int { return r.i },
+				func(r slotRef) { v.gridCell(tab, r.i, r.guid, m) })
 		})
 	})
-	// The chosen cell is painted now that the grid is whole: the pointer
-	// coming onto a cell chooses it as that cell builds, so a cell built
-	// before it still has the old choice and would paint itself as chosen
-	// too, lighting two items while the pointer crosses from one to the next.
-	if v.keySelTab == tab.GUID {
-		for _, cell := range cells {
-			if cell.index == v.keySel {
-				cell.card.Style(s.Background(v.pal.hover))
-			}
-		}
-	}
 }
 
 // cellKey names a cell for the maps that keep what is over it.
@@ -78,20 +110,22 @@ func cellKey(tabGUID string, index int) string {
 
 // gridCell builds one cell: an item card, or the empty cell it may be. The card
 // draws no background of its own; the pointer shows one, as the states do.
-// cells collects the card built, for the grid to paint if it ends up chosen.
-func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetrics, cells *[]gridCellBuild) {
+func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetrics) {
 	if guid == nil {
-		v.emptyCell(index, m)
+		v.emptyCell(tab, index, m)
 		return
 	}
 	item := v.app.item(*guid)
 	if item == nil {
-		v.emptyCell(index, m)
+		v.emptyCell(tab, index, m)
 		return
 	}
 	st := v.states[item.GUID]
 	p := v.pal
-	key := cellKey(tab.GUID, index)
+	key := cellRef{tab: tab.GUID, slot: index}
+	// The halves a native drop names are keyed by the cell's name, as the
+	// engine finds them by ID.
+	name := cellKey(tab.GUID, index)
 
 	card := ui.Column().Style(
 		s.Height(m.cellHeight), s.Radius(8), s.Gap(cellGap),
@@ -99,94 +133,63 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(p.hover)),
 	).Role(ui.RoleListItem)
-	*cells = append(*cells, gridCellBuild{index: index, card: card})
-	hovered := v.hoverSlotTab == tab.GUID && v.hoverSlot == index
-	// Resting on an item chooses it, as if the keyboard had come to it: the
-	// arrows go on from there. A change of the hovered cell alone chooses,
-	// so arrows can leave the item the pointer still rests on.
-	card.OnHover(func(in bool) {
-		if in {
-			if v.keyboardNav {
-				return
-			}
-			if v.hoverSlotTab != tab.GUID || v.hoverSlot != index {
-				// The cell's own s.Hover paints the choice; nothing needs
-				// building again, and a build here would remount the cell
-				// under the pointer, taking its press with it.
-				v.hoverSlotTab, v.hoverSlot = tab.GUID, index
-				v.keySelTab, v.keySel = tab.GUID, index
-			}
-			return
-		}
-		if v.hoverSlotTab == tab.GUID && v.hoverSlot == index {
-			v.hoverSlotTab, v.hoverSlot = "", -1
-		}
-	})
-	selected := v.keySelTab == tab.GUID && index == v.keySel
 	card.Tooltip(item.Name)
-	// The pointer's item looks chosen. The chosen item itself is painted by
-	// the grid once it is whole, so that a choice made here reaches the cells
-	// built before this one (see gridBody).
 	switch {
 	case v.isLocated(item.GUID):
 		card.Style(s.Background(p.accent.Alpha(0.12)))
 	case st.Running:
 		card.Style(s.Background(p.accent.Alpha(0.07)))
 	}
+	// An item being carried fades where it stands, by the pointer or by a
+	// finger, so the grid still says where it came from.
+	card.Style(s.Opacity(func() float64 {
+		if v.lifted(key) {
+			return 0.4
+		}
+		return 1
+	}))
 
-	if tab.GUID == v.tabGUID() {
-		v.noteTouchCell(index, card)
-	}
-	if d := v.touchDrag; d != nil && d.over.tab == tab.GUID && d.over.slot == index {
-		insertLine(card, true, d.over.after, p)
-	}
-
-	card.Drag(dragItem{guid: item.GUID, slot: index, tab: tab.GUID})
-	// The line shows where the drop lands: at the left edge of the cell when
-	// the pointer aims before it, at the right edge when after it. The cell
-	// dragging draws no line: the copy following the pointer would carry it,
-	// and a drop on the cell it came from moves nothing.
-	dragging := v.dragSource == item.GUID
-	card.OnDragging(func(on bool) {
-		if !on || dragging {
-			if !on && v.dragSource == item.GUID {
-				v.dragSource = ""
-				v.itemDraggingNow = true
-				v.refresh()
-			}
+	// Resting on an item chooses it, as if the keyboard had come to it: the
+	// arrows go on from there. A change of the hovered cell alone chooses, so
+	// arrows can leave the item the pointer still rests on.
+	card.OnHover(func(in bool) {
+		if in {
+			v.pointerOn(key)
 			return
 		}
-		v.dragSource = item.GUID
-		v.itemDraggingNow = true
-		v.refresh()
+		v.pointerOff(key)
 	})
-	card.OnDragOver(func(_ dragItem, over bool) {
-		if v.dragOver[key] != over {
-			v.dragOver[key] = over
-			v.refresh()
+	card.Drag(dragItem{guid: item.GUID, slot: index, tab: tab.GUID})
+	card.OnDragging(func(on bool) {
+		if on {
+			v.dragSource.Set(key)
+			v.itemDraggingNow = true
+			return
+		}
+		if v.dragSource.Peek() == key {
+			v.dragSource.Set(cellRef{})
 		}
 	})
-	if v.dragOver[key] && !dragging {
-		insertLine(card, true, v.dropAfter(card, true), p)
-	}
+	// What the drag is over says where it lands, in the cell's own terms: the
+	// pointer is past the cell's middle when it goes after it.
+	card.OnDragMove(func(_ dragItem, at ui.Point) {
+		r := cellRect(v.pageState(tab), index, m)
+		v.dragMark.Set(dropMark{cell: key, after: at.X > r.X+r.W/2})
+	})
+	card.OnDragOver(func(_ dragItem, over bool) {
+		if !over && v.dragMark.Peek().cell == key {
+			v.dragMark.Set(dropMark{})
+		}
+	})
 	card.OnDrop(func(dragged dragItem, at ui.Point) {
 		at_ := index
 		// The pointer let go past the cell's middle: the item lands after it.
-		if b := card.Bounds(); b.W > 0 && at.X > b.W/2 {
+		if r := cellRect(v.pageState(tab), index, m); at.X > r.X+r.W/2 {
 			at_++
 		}
 		copyItem := ui.Current().Modifiers()&ui.Cmd != 0
 		v.dropDragged(dragged, tab, at_, copyItem)
 	})
-	if dragging {
-		card.Style(ui.LiveOpacity(0.4))
-		v.itemDraggingNow = true
-	}
-	// An item a finger holds, or drags, looks lifted too.
-	if v.touchSource(tab.GUID, index) {
-		card.Style(ui.LiveOpacity(0.4))
-	}
-
 	card.OnClick(func() {
 		// A click runs the item; a running one asks before it stops. A folder
 		// lists its contents instead, in a panel centered on the pointer.
@@ -210,24 +213,18 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		return v.itemMenu(item, tab.GUID, index)
 	})
 
-	if selected {
-		// Where Enter opens a folder panel, and what the keyboard scrolls to
-		// when it chose this cell.
-		b := card.Bounds()
-		v.keySelX, v.keySelY = b.X+b.W/2, b.Y+b.H/2
-		if v.keySelReveal {
-			card.ScrollIntoView(ui.ScrollIntoViewOptions{})
-		}
-	}
-
 	card.Children(func() {
+		// The chosen cell's fill sits under everything the cell shows.
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+			s.Radius(8), s.Background(p.hover),
+		).Hidden(func() bool { return v.sel.Get() != key })
 		// While the keys choose items, the focus sits in the chosen cell
 		// rather than on a button clicked earlier: Enter then reaches the
 		// item's own action through the window shortcut, not that button's.
-		if selected && v.keyboardFocus {
-			ui.Box().Key("key-focus").Style(s.Position(s.Absolute), s.Width(0), s.Height(0)).
-				Focusable().FocusRing(false).AutoFocus()
-		}
+		ui.Box().Key("key-focus").Style(s.Position(s.Absolute), s.Width(0), s.Height(0)).
+			Focusable().FocusRing(false).FocusBind(v.keyFocus, key)
+
 		missing := v.app.isMissing(item.GUID)
 		// The icon sits at a height of its own, so that a name taking two
 		// lines grows down under it rather than lifting it.
@@ -241,8 +238,8 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		// Files land before or after the cell, as its two halves take them.
 		left := ui.Box().Key("file-before").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(s.Percent(50)))
 		right := ui.Box().Key("file-after").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(s.Percent(50)))
-		v.fileDropHalf(card, left, key+"<", tab.GUID, index, true, false, p)
-		v.fileDropHalf(card, right, key+">", tab.GUID, index+1, true, true, p)
+		v.fileDropHalf(card, left, name+"<", tab.GUID, index, true, false, p)
+		v.fileDropHalf(card, right, name+">", tab.GUID, index+1, true, true, p)
 
 		// The runtime shows in a cell's corner only while the pointer is over
 		// it, or while the process behind it runs, and only for an item that is
@@ -250,12 +247,73 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		// after the drop halves, so a click on it reaches it, and always, hidden
 		// or not, so the halves keep their places from build to build: a native
 		// drop names the element it lands on by its ID.
-		showRuntime := timeableItem(item) && v.app.store.Settings.AutoTime &&
-			(st.Running || (hovered && !v.keyboardNav))
-		runtime := v.runtimeField(item, st).Style(s.Position(s.Absolute), s.Top(2), s.Left(4)).
-			Hidden(!showRuntime)
-		v.fileDropHalf(card, runtime, key+"@", tab.GUID, index, true, false, p)
+		runtime := v.runtimeField(item, st, key).Style(s.Position(s.Absolute), s.Top(2), s.Left(4)).
+			Hidden(func() bool { return !v.showsRuntime(key, item, st) })
+		v.fileDropHalf(card, runtime, name+"@", tab.GUID, index, true, false, p)
+
+		v.dropLines(key, p)
 	})
+}
+
+// pointerOn records that the pointer rests on a cell, and lets it choose: what a
+// cell does as the pointer comes onto it.
+func (v *view) pointerOn(key cellRef) {
+	v.hover.Set(key)
+	if !v.keyboardNav {
+		v.choose(key, false)
+	}
+}
+
+// pointerOff records that the pointer left a cell, if it was the one it rested
+// on.
+func (v *view) pointerOff(key cellRef) {
+	if v.hover.Peek() == key {
+		v.hover.Set(cellRef{})
+	}
+}
+
+// showsRuntime reports whether a cell shows its accumulated time: the pointer is
+// over it, or the process runs, and the item is timed at all. It reads the hover
+// so that resting on a cell shows the time in that frame, without the grid being
+// built again.
+func (v *view) showsRuntime(key cellRef, item *AppItem, st ItemState) bool {
+	if !timeableItem(item) || !v.app.store.Settings.AutoTime {
+		return false
+	}
+	return st.Running || v.hover.Get() == key && !v.keyboardNav
+}
+
+// dropLines makes a cell show where a drop lands: a line at its left edge when
+// what is dragged goes before it, at its right edge when after. The lines are
+// part of the cell, bound to the mark, rather than a paint over it, so that a
+// drag over the cell changes a binding and nothing else.
+func (v *view) dropLines(key cellRef, p palette) {
+	ui.Box().Style(
+		s.Position(s.Absolute), s.Top(6), s.Bottom(6), s.Left(0), s.Width(2), s.Radius(1),
+		s.Background(p.accent),
+	).IgnoreInput(true).Hidden(func() bool { return !v.dropLineAt(key, false) })
+	ui.Box().Style(
+		s.Position(s.Absolute), s.Top(6), s.Bottom(6), s.Right(0), s.Width(2), s.Radius(1),
+		s.Background(p.accent),
+	).IgnoreInput(true).Hidden(func() bool { return !v.dropLineAt(key, true) })
+}
+
+// dropLineAt reports whether the cell shows the insertion line on its side: the
+// drag would land there, and the cell is not the one being carried, whose copy
+// would carry the line with it.
+func (v *view) dropLineAt(key cellRef, after bool) bool {
+	m := v.dragMark.Get()
+	return m.cell == key && m.after == after && v.dragSource.Get() != key
+}
+
+// lifted reports whether a cell is being carried, by the pointer or by a finger:
+// it is drawn as picked up, so that what stays behind says where it came from.
+func (v *view) lifted(key cellRef) bool {
+	if v.dragSource.Get() == key {
+		return true
+	}
+	grab := v.touchGrab
+	return grab != nil && grab.kind == touchGrabItem && grab.tab == key.tab && grab.slot == key.slot
 }
 
 // emptyCell is a cell holding nothing: it takes a dropped item, its hole drags,
@@ -263,81 +321,85 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 // lights nothing — it has nothing to choose, so a background would read as an
 // item being chosen — while what is dragged over it lights it: that is how it
 // says it takes a drop.
-func (v *view) emptyCell(index int, m iconMetrics) {
+func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 	p := v.pal
-	tabGUID := v.tabGUID()
-	key := cellKey(tabGUID, index)
+	key := cellRef{tab: tab.GUID, slot: index}
 	box := ui.Box().Style(s.Height(m.cellHeight))
+	name := cellKey(tab.GUID, index)
 	// The pointer resting on a blank leaves nothing chosen, as the keys never
 	// rest on one; without this the item it left keeps the background of the
 	// choice, and two cells look chosen. Clearing only while something is
 	// chosen keeps it to the move onto the blank, so a pointer that rests there
 	// cannot take back what the keys chose.
 	box.OnHover(func(in bool) {
-		if in && !v.keyboardNav && (v.hoverSlotTab != "" || v.keySel >= 0) {
-			v.hoverSlotTab, v.hoverSlot = "", -1
-			v.keySelTab, v.keySel = "", -1
-			v.refresh()
+		if !in {
+			if v.hover.Peek() == key {
+				v.hover.Set(cellRef{})
+			}
+			return
+		}
+		// Whether something was chosen is what decides, before this blank
+		// says the pointer rests on it: a blank has nothing to choose, so
+		// resting on one leaves nothing chosen, and a pointer already there
+		// does not keep clearing.
+		had := v.sel.Peek().ok()
+		v.hover.Set(key)
+		if v.keyboardNav {
+			return
+		}
+		if had {
+			v.choose(cellRef{}, false)
 		}
 	})
-	v.noteTouchCell(index, box)
 	// The hole drags too, so that it can be moved: a blank has nothing to show,
 	// so its copy is an outline of the cell and the cell it leaves fades, as an
 	// item's does.
-	box.Drag(dragItem{slot: index, tab: tabGUID, blank: true})
-	dragging := v.blankDragging == index && v.blankDragTab == tabGUID
+	box.Drag(dragItem{slot: index, tab: tab.GUID, blank: true})
 	box.OnDragging(func(on bool) {
 		if on {
-			v.blankDragging, v.blankDragTab = index, tabGUID
-		} else {
-			v.blankDragging, v.blankDragTab = -1, ""
+			v.dragSource.Set(key)
+			v.itemDraggingNow = true
+			return
 		}
-		// Every page stays built while the hole is carried, as for an item, so
-		// that showing another page does not end the drag.
-		v.itemDraggingNow = true
-		v.refresh()
+		if v.dragSource.Peek() == key {
+			v.dragSource.Set(cellRef{})
+		}
 	})
-	if dragging {
-		box.Style(ui.LiveOpacity(0.4))
-		box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			pt.Border(r, p.muted, 2, 8)
-		})
-		v.itemDraggingNow = true
-	}
-	// taking is what lights the blank: something is over it to be dropped.
-	taking := false
-	if d := v.touchDrag; d != nil && d.over.tab == tabGUID && d.over.slot == index {
-		taking = true
-		insertLine(box, true, d.over.after, p)
-	}
+	box.OnDragMove(func(_ dragItem, at ui.Point) {
+		r := cellRect(v.pageState(tab), index, m)
+		v.dragMark.Set(dropMark{cell: key, after: at.X > r.X+r.W/2})
+	})
 	// A cell does not take what it drags: the line and the light would promise
 	// a drop there, which changes nothing.
 	box.OnDragOver(func(_ dragItem, over bool) {
-		if v.dragOver[key] != over {
-			v.dragOver[key] = over
-			v.refresh()
+		if !over && v.dragMark.Peek().cell == key {
+			v.dragMark.Set(dropMark{})
 		}
 	})
-	if v.dragOver[key] && !dragging {
-		insertLine(box, true, v.dropAfter(box, true), p)
-	}
 	box.OnDrop(func(dragged dragItem, at ui.Point) {
 		at_ := index
-		if b := box.Bounds(); b.W > 0 && at.X > b.W/2 {
+		if r := cellRect(v.pageState(tab), index, m); at.X > r.X+r.W/2 {
 			at_++
 		}
-		v.dropDragged(dragged, v.tab(), at_, false)
+		v.dropDragged(dragged, tab, at_, false)
 	})
 	box.Children(func() {
 		left := ui.Box().Key("file-before").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(s.Percent(50)))
 		right := ui.Box().Key("file-after").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(s.Percent(50)))
-		taking = v.fileDropHalf(box, left, key+"<", tabGUID, index, true, false, p) || taking
-		taking = v.fileDropHalf(box, right, key+">", tabGUID, index+1, true, true, p) || taking
+		v.fileDropHalf(box, left, name+"<", tab.GUID, index, true, false, p)
+		v.fileDropHalf(box, right, name+">", tab.GUID, index+1, true, true, p)
+		v.dropLines(key, p)
 	})
-	if taking {
-		box.Style(s.Background(p.hover))
-	}
-	v.contextMenu(box, emptyMenuKey(tabGUID, index), func() []menuEntry {
+	// A blank lights when something is over it to be dropped, an item or files
+	// from another app: that is what says it would take them. Its own floating
+	// over it is no drop, and the item it carries draws the line.
+	box.Style(s.Background(func() s.Color {
+		if v.dragMark.Get().cell == key && v.dragSource.Peek() != key || v.fileOver[name+"<"] || v.fileOver[name+">"] {
+			return p.hover
+		}
+		return s.Color{}
+	}))
+	v.contextMenu(box, emptyMenuKey(tab.GUID, index), func() []menuEntry {
 		return v.emptyMenu(index)
 	})
 }

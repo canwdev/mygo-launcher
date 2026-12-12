@@ -308,6 +308,7 @@ func (v *view) onFingerScroll(ev ui.ScrollEvent) bool {
 		}
 		v.touchState = touchDragging
 		v.touchDrag = &touchDrag{x: ev.X, y: ev.Y, over: v.touchDropAt(v.touchGrab, ev.X, ev.Y)}
+		v.markTouchDrop()
 		v.refresh()
 		return true
 	case touchDragging:
@@ -316,17 +317,24 @@ func (v *view) onFingerScroll(ev ui.ScrollEvent) bool {
 		}
 		v.touchDrag.x, v.touchDrag.y = ev.X, ev.Y
 		v.touchDrag.over = v.touchDropAt(v.touchGrab, ev.X, ev.Y)
+		v.markTouchDrop()
 		v.refresh()
 		return true
 	}
 	return false
 }
 
-// pointerBack ends keyboard navigation when the pointer moves or presses.
+// pointerBack ends keyboard navigation when the pointer moves or presses, and
+// hands the choice to the cell under the pointer: the keys' choice gives way to
+// it, as it did while a build read where the pointer was. A pointer that rests
+// where it was sends no move, so the keys keep their choice.
 func (v *view) pointerBack() {
-	if v.keyboardNav {
-		v.keyboardNav = false
-		v.refresh()
+	if !v.keyboardNav {
+		return
+	}
+	v.keyboardNav = false
+	if key := v.hover.Peek(); key.ok() {
+		v.choose(key, false)
 	}
 }
 

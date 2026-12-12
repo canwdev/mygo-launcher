@@ -94,31 +94,30 @@ type view struct {
 	// fileOver says which half of a cell has files from another app over it,
 	// by the key of the half, so that the cell shows it would take them.
 	// tabOver and itemOver say the same of a page chip, and tabDragging is the
-	// chip being dragged.
+	// chip being dragged. A drag from another app is the system's, and a build
+	// does not end it, so these still show by rebuilding.
 	fileOver    map[string]bool
 	tabOver     map[string]bool
 	itemOver    map[string]bool
 	tabDragging string
 
-	// dragSource is the item being dragged, dragOver the cells something is
-	// over, by cellKey, and blankDragging the hole being carried.
-	dragSource    string
-	dragOver      map[string]bool
-	blankDragging int
-	blankDragTab  string
-
-	// hoverSlot and hoverSlotTab are the item cell the pointer rests on, so
-	// that resting on another item chooses it once, as a click would, and
-	// arrows can go on from there.
-	hoverSlot    int
-	hoverSlotTab string
+	// sel is the chosen cell, which the keyboard, the pointer and a search all
+	// come to; hover is the cell the pointer rests on; keyFocus the cell the
+	// keyboard's focus sits in; dragMark the cell a drag would drop beside, and
+	// dragSource the cell being carried. They are signals, made once: a change
+	// of any of them is a binding's, not a rebuild's, so the pointer can cross a
+	// cell, choose it, show its runtime and drag it without the grid going away
+	// under the pointer. keySel and keySelTab mirror sel for the code that walks
+	// the grid, and only choose writes them.
+	sel        *ui.Signal[cellRef]
+	hover      *ui.Signal[cellRef]
+	keyFocus   *ui.Signal[cellRef]
+	dragMark   *ui.Signal[dropMark]
+	dragSource *ui.Signal[cellRef]
 
 	// keyboardNav is set while the keys choose items or pages: the pointer's
-	// hover no longer paints or chooses until it moves again. keyboardFocus
-	// is the frame's decision to keep the focus in the chosen item, so Enter
-	// goes to it rather than to a button pressed earlier.
-	keyboardNav   bool
-	keyboardFocus bool
+	// hover no longer paints or chooses until it moves again.
+	keyboardNav bool
 
 	// bgImage is the custom background decoded once, bgImageKey the path it
 	// came from, and bgWindowW/H the window it covers, so the header and the
@@ -152,11 +151,6 @@ type view struct {
 	touchIDs    map[uint64]bool // the fingers down now
 	touchGrab   *touchGrab
 	touchDrag   *touchDrag
-	// touchCells are where the page's cells were in the last frame, by slot, and
-	// touchGrid the grid's box: what a hold picks up and a drag drops on is
-	// looked up there.
-	touchCells map[int]ui.Rect
-	touchGrid  ui.Rect
 
 	// iconTimer redraws the app icons after the accent picker settles;
 	// aboutIcon is the tinted icon of the settings' About row, kept until the
@@ -208,14 +202,12 @@ type view struct {
 	locateTill time.Time
 
 	// keySel is the slot the keyboard chose, -1 while it chose none, and
-	// keySelTab the page it belongs to. keySelReveal scrolls it into view in
-	// the frame it was chosen; keySelX/Y is its cell's center in the window,
-	// where a folder panel opened by Enter centers.
-	keySel       int
-	keySelTab    string
-	keySelReveal bool
-	keySelX      float32
-	keySelY      float32
+	// keySelTab the page it belongs to, both as sel says. keySelX/Y is its
+	// cell's center in the window, where a folder panel opened by Enter centers.
+	keySel    int
+	keySelTab string
+	keySelX   float32
+	keySelY   float32
 
 	// launchAt throttles launches per item, so a double click runs once.
 	launchAt map[string]time.Time
@@ -291,7 +283,6 @@ func newView(app *App) *view {
 		tabRects:          map[string]ui.Rect{},
 		centerNav:         true,
 		keySel:            -1,
-		hoverSlot:         -1,
 		editOpen:          ui.NewSignal(false),
 		runtimeOpen:       ui.NewSignal(false),
 		renameOpen:        ui.NewSignal(false),
@@ -302,12 +293,15 @@ func newView(app *App) *view {
 		customAccentOpen:  ui.NewSignal(false),
 		shortcutRecording: ui.NewSignal(false),
 		pickerScroll:      ui.NewScrollState(),
+		sel:               ui.NewSignal(cellRef{slot: -1}),
+		hover:             ui.NewSignal(cellRef{slot: -1}),
+		keyFocus:          ui.NewSignal(cellRef{slot: -1}),
+		dragMark:          ui.NewSignal(dropMark{cell: cellRef{slot: -1}}),
+		dragSource:        ui.NewSignal(cellRef{slot: -1}),
 		launchAt:          map[string]time.Time{},
 		fileOver:          map[string]bool{},
 		tabOver:           map[string]bool{},
 		itemOver:          map[string]bool{},
-		dragOver:          map[string]bool{},
-		blankDragging:     -1,
 		runtimeMinutes:    "0",
 		editIconIndex:     "0",
 	}
@@ -366,8 +360,8 @@ func (v *view) drain() bool {
 
 // view is the window's component: it runs once, when the window opens, and
 // makes the body a ui.Dynamic, which builds it again whenever structRev changes.
-// The body still has the shape of 0.x's view, a function of the app's state, but
-// it is meant to run once per structural change, not once per frame.
+// The body still looks like 0.x's view—a function of the app's state—but it is
+// meant to run once per structural change, not once per frame.
 func (v *view) view() {
 	c := ui.Current()
 	v.ctx = c
@@ -409,7 +403,6 @@ func (v *view) build() {
 	v.app.tick.Store(v.anyRunning() && v.app.store.Settings.AutoTime)
 
 	v.keyboard()
-	v.keyboardFocus = v.keyboardNav && !v.overlayOpen()
 	size := c.Size().Get()
 	v.bgWindowW, v.bgWindowH = size.Width, size.Height
 
@@ -424,7 +417,9 @@ func (v *view) build() {
 
 	page := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 	// The whole window takes the wheel and the pointer: the wheel turns pages,
-	// and the pointer ends the keys' navigation (see view_tabs.go).
+	// and the pointer ends the keys' navigation (see view_tabs.go). A move
+	// without a press comes only as OnPointerMove; a press and what it drags
+	// come as OnPointer.
 	page.OnScroll(func(ev ui.ScrollEvent) bool {
 		return v.wheelScroll(ev)
 	})
@@ -433,6 +428,12 @@ func (v *view) build() {
 			v.pointerX, v.pointerY = ev.Window.X, ev.Window.Y
 			v.pointerBack()
 		}
+	})
+	page.OnPointerMove(func(x, y float32) {
+		// The page is the window's whole content, so where the pointer is in it
+		// is where it is in the window.
+		v.pointerX, v.pointerY = x, y
+		v.pointerBack()
 	})
 	page.OnTouch(v.onTouch)
 	v.turnPendingPage()
@@ -487,9 +488,8 @@ func (v *view) build() {
 		v.centerNav = false
 	}
 
-	// The chosen cell scrolled into view in this build; later builds must not
-	// rush the user's own scrolling.
-	v.keySelReveal = false
+	// The chosen cell scrolled into view when it was chosen (choose); a build
+	// leaves the page where the user scrolled it.
 
 	if deferred {
 		// An action queued for this pass changed the state this build shows
@@ -706,6 +706,19 @@ func (v *view) body() {
 type pageView struct {
 	gridScroll *ui.ScrollState
 	gridCols   int
+	// gridTrack is the width of one column: the room the page gives the grid,
+	// shared by the columns it holds. Where a cell is follows from it (cellRect).
+	gridTrack float32
+}
+
+// track is the width of one of the page's columns: the room the grid is given,
+// shared by the columns it holds. A page never built has none, and falls back to
+// the least width a cell takes.
+func (pv *pageView) track(m iconMetrics) float32 {
+	if pv.gridTrack > 0 {
+		return pv.gridTrack
+	}
+	return m.cellWidth
 }
 
 // pageState returns what a page keeps, making it the first time.
@@ -716,6 +729,76 @@ func (v *view) pageState(tab *CategoryNode) *pageView {
 		v.pages[tab.GUID] = pv
 	}
 	return pv
+}
+
+// choose makes ref the chosen cell, the one the keys, the pointer and a search
+// all come to. A blank and a slot holding nothing choose none: only a cell with
+// an item is a choice. It writes one signal, which the chosen cells read, so the
+// grid is not built again; reveal scrolls it into view, for a choice the pointer
+// did not make.
+func (v *view) choose(ref cellRef, reveal bool) {
+	if ref.ok() {
+		tab := v.app.tab(ref.tab)
+		if tab == nil || ref.slot < 0 || ref.slot >= len(tab.Slots) || tab.Slots[ref.slot] == nil {
+			ref = cellRef{}
+		}
+	}
+	if v.sel.Peek() == ref {
+		if reveal {
+			v.revealCell(ref)
+		}
+		return
+	}
+	v.sel.Set(ref)
+	// The grid's walkers read the choice as fields: they are its mirror, and
+	// this is the only place that writes them.
+	v.keySel, v.keySelTab = -1, ""
+	if ref.ok() {
+		v.keySel, v.keySelTab = ref.slot, ref.tab
+		if r := v.cellRectOf(ref); r.W > 0 {
+			v.keySelX, v.keySelY = r.X+r.W/2, r.Y+r.H/2
+		}
+	}
+	if reveal {
+		v.revealCell(ref)
+	}
+}
+
+// cellRectOf is where a cell of a page is in the window, as far as this frame
+// knows: a page that was never built has no grid to measure.
+func (v *view) cellRectOf(ref cellRef) ui.Rect {
+	pv := v.pages[ref.tab]
+	if pv == nil || ref.slot < 0 {
+		return ui.Rect{}
+	}
+	return cellRect(pv, ref.slot, v.icons())
+}
+
+// revealCell scrolls a page so that the chosen cell shows: the choice was made
+// by the keys, which scrolled the grid themselves before it was a signal. The
+// cell's place is computed, so the scroll moves without building anything.
+func (v *view) revealCell(ref cellRef) {
+	pv := v.pages[ref.tab]
+	if pv == nil || v.ctx == nil || ref.tab != v.tabGUID() {
+		return
+	}
+	size := v.ctx.Size().Peek()
+	if size.Width <= 0 || size.Height <= 0 {
+		return
+	}
+	r := cellRect(pv, ref.slot, v.icons())
+	top, bottom := headerHeight+gridMargin[0], size.Height-gridMargin[2]
+	y := pv.gridScroll.Y()
+	switch {
+	case r.Y < top:
+		y -= top - r.Y
+	case r.Y+r.H > bottom:
+		y += r.Y + r.H - bottom
+	}
+	y = max(0, min(y, pv.gridScroll.MaxY()))
+	if y != pv.gridScroll.Y() {
+		pv.gridScroll.ScrollTo(pv.gridScroll.X(), y)
+	}
 }
 
 func (v *view) anyRunning() bool {

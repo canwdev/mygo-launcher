@@ -68,29 +68,23 @@ type touchDrop struct {
 	after bool
 }
 
-// touchWatching reports whether the view follows a finger, and so keeps where
-// the cells are for what a hold picks up and a drag drops on.
+// touchWatching reports whether the view follows a finger.
 func (v *view) touchWatching() bool {
 	return v.touchState == touchHeld || v.touchState == touchArmed || v.touchState == touchDragging
 }
 
-// noteTouchCell keeps where a cell of the page shown was, for the finger that
-// holds an item there and the one that drags another over it.
-func (v *view) noteTouchCell(slot int, cell ui.Element) {
-	if !v.touchWatching() {
+// markTouchDrop tells the grid where a finger's drag would land: the cells show
+// the insertion line from the same mark the pointer's drag writes, so a finger
+// moves it without the grid being built again.
+func (v *view) markTouchDrop() {
+	if v.touchDrag == nil || v.touchDrag.over.tab == "" || v.touchDrag.over.slot < 0 {
+		v.dragMark.Set(dropMark{})
 		return
 	}
-	if v.touchCells == nil {
-		v.touchCells = map[int]ui.Rect{}
-	}
-	v.touchCells[slot] = cell.Bounds()
-}
-
-// touchSource reports whether the item at slot of tabGUID is the one a hold
-// picked up, which is drawn as lifted while it is held and dragged.
-func (v *view) touchSource(tabGUID string, slot int) bool {
-	grab := v.touchGrab
-	return grab != nil && grab.kind == touchGrabItem && grab.tab == tabGUID && grab.slot == slot
+	v.dragMark.Set(dropMark{
+		cell:  cellRef{tab: v.touchDrag.over.tab, slot: v.touchDrag.over.slot},
+		after: v.touchDrag.over.after,
+	})
 }
 
 // touchChipSource reports whether the chip of guid is the page a hold picked up.
@@ -158,11 +152,13 @@ func (v *view) onTouch(t ui.Touch) {
 			if touchMoved(t) {
 				v.touchState = touchDragging
 				v.touchDrag = &touchDrag{x: t.X, y: t.Y, over: v.touchDropAt(v.touchGrab, t.X, t.Y)}
+				v.markTouchDrop()
 				v.refresh()
 			}
 		case touchDragging:
 			v.touchDrag.x, v.touchDrag.y = t.X, t.Y
 			v.touchDrag.over = v.touchDropAt(v.touchGrab, t.X, t.Y)
+			v.markTouchDrop()
 			v.refresh()
 		}
 	case ui.TouchEnded, ui.TouchCanceled:
@@ -192,6 +188,7 @@ func (v *view) onTouch(t ui.Touch) {
 func (v *view) endTouch() {
 	v.touchState, v.touchFinger = touchIdle, 0
 	v.touchGrab, v.touchDrag = nil, nil
+	v.markTouchDrop()
 }
 
 // touchMoved reports whether a finger has left where it landed, by more than a
@@ -211,15 +208,45 @@ func (v *view) touchGrabAt(x, y float32) *touchGrab {
 	if tab == nil {
 		return nil
 	}
-	for slot, r := range v.touchCells {
-		if slot < 0 || slot >= len(tab.Slots) || tab.Slots[slot] == nil {
-			continue
-		}
-		if x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H {
-			return &touchGrab{kind: touchGrabItem, guid: *tab.Slots[slot], slot: slot, tab: tab.GUID}
-		}
+	slot, ok := v.slotAt(tab, x, y)
+	if !ok || tab.Slots[slot] == nil {
+		return nil
 	}
-	return nil
+	return &touchGrab{kind: touchGrabItem, guid: *tab.Slots[slot], slot: slot, tab: tab.GUID}
+}
+
+// slotAt returns the slot of the page whose cell is at a point of the window, if
+// a cell is: the cells are where the grid's geometry puts them (cellRect), which
+// is how a hold and a drag find them, an element made this frame having no
+// bounds of its own yet.
+func (v *view) slotAt(tab *CategoryNode, x, y float32) (int, bool) {
+	m := v.icons()
+	pv := v.pageState(tab)
+	cols := max(1, pv.gridCols)
+	x0 := x - gridMargin[3]
+	y0 := y - headerHeight - gridMargin[0] + pv.gridScroll.Y()
+	if x0 < 0 || y0 < 0 {
+		return 0, false
+	}
+	col := int(x0 / pv.track(m))
+	if col >= cols {
+		return 0, false
+	}
+	slot := int(y0/m.cellHeight)*cols + col
+	if slot < 0 || slot >= len(tab.Slots) {
+		return 0, false
+	}
+	return slot, true
+}
+
+// gridBox is where the page's grid is in the window: the content under the
+// header bar, which the grid scrolls in.
+func (v *view) gridBox() ui.Rect {
+	if v.ctx == nil {
+		return ui.Rect{}
+	}
+	size := v.ctx.Size().Peek()
+	return ui.Rect{X: 0, Y: headerHeight, W: size.Width, H: max(0, size.Height-headerHeight)}
 }
 
 // touchDropAt returns where a drag at x, y would land. An item lands on a page's
@@ -237,15 +264,11 @@ func (v *view) touchDropAt(grab *touchGrab, x, y float32) touchDrop {
 	if tab == nil {
 		return touchDrop{}
 	}
-	for slot, r := range v.touchCells {
-		if slot < 0 || slot >= len(tab.Slots) {
-			continue
-		}
-		if x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H {
-			return touchDrop{tab: tab.GUID, slot: slot, after: x > r.X+r.W/2}
-		}
+	if slot, ok := v.slotAt(tab, x, y); ok {
+		r := cellRect(v.pageState(tab), slot, v.icons())
+		return touchDrop{tab: tab.GUID, slot: slot, after: x > r.X+r.W/2}
 	}
-	if g := v.touchGrid; g.W > 0 && x >= g.X && x < g.X+g.W && y >= g.Y && y < g.Y+g.H {
+	if g := v.gridBox(); g.W > 0 && x >= g.X && x < g.X+g.W && y >= g.Y && y < g.Y+g.H {
 		return touchDrop{tab: tab.GUID, slot: max(0, len(tab.Slots)-1), after: true}
 	}
 	return touchDrop{}

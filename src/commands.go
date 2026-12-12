@@ -113,9 +113,14 @@ func (v *view) stopItem(guid string) {
 
 // baseline is an item's accumulated runtime, without what a running process is
 // adding now.
+// baseline is the time an item had before this session's run of it. The app
+// keeps it, so it is read from the app rather than from the frame's snapshot of
+// the items' states: a time recorded while a cell stands (a process that
+// stopped, a dialog that saved) shows as the cell shows it, without the grid
+// being built again.
 func (v *view) baseline(guid string) int64 {
-	if st, ok := v.states[guid]; ok {
-		return st.RuntimeMs
+	if ms, ok := v.app.runtimeStats[guid]; ok {
+		return ms
 	}
 	if item := v.app.item(guid); item != nil {
 		return item.RuntimeMs

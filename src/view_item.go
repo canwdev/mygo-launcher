@@ -13,7 +13,7 @@ import (
 // runtimeField shows an item's accumulated time, with what a running process is
 // adding. Clicking it edits the runtime. It returns the field, which the grid
 // places in a cell's corner.
-func (v *view) runtimeField(item *AppItem, st ItemState) ui.Element {
+func (v *view) runtimeField(item *AppItem, st ItemState, key cellRef) ui.Element {
 	p := v.pal
 	guid := item.GUID
 	color := p.muted
@@ -25,11 +25,21 @@ func (v *view) runtimeField(item *AppItem, st ItemState) ui.Element {
 	if timed {
 		hint = m.RuntimeRunningHint()
 	}
-	// An item with no time yet shows the clock alone: the placeholder would
-	// only add dashes to a cell that has nothing to say.
-	text := ""
-	if v.baseline(guid) > 0 || v.liveMs(guid) > 0 {
-		text = v.runtimeText(guid)
+	// The time is read as the cell shows it rather than once when the cell is
+	// built: the pointer coming onto the cell is what shows it, and by then a
+	// process may have stopped or a dialog saved, which the build did not see.
+	// A cell that shows nothing spells nothing, so a pointer crossing the grid
+	// reads the times of the cells it crosses, not of all of them.
+	text := func() string {
+		if !v.showsRuntime(key, item, st) {
+			return ""
+		}
+		if v.baseline(guid) > 0 || v.liveMs(guid) > 0 {
+			return v.runtimeText(guid)
+		}
+		// An item with no time yet shows the clock alone: the placeholder
+		// would only add dashes to a cell that has nothing to say.
+		return ""
 	}
 	style := s.Of(s.Gap(4), s.Align(s.Center), s.Padding(2, 5), s.Radius(5))
 	if !timed {
@@ -46,10 +56,8 @@ func (v *view) runtimeField(item *AppItem, st ItemState) ui.Element {
 	field.Children(func() {
 		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(iconClock).Style(s.Width(11), s.Height(11), s.TextColor(color))
-		if text != "" {
-			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(text).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(color))
-		}
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(color))
 	})
 	return field
 }
