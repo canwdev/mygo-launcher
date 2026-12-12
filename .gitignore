@@ -10,3 +10,4 @@ mygo_windows_*.syso
 .gocache
 /.workbuddy/
 .mygo
+/temp/
