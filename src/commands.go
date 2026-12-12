@@ -162,6 +162,9 @@ func (v *view) openRuntime(guid string) {
 	v.runtimeGUID = guid
 	v.runtimeMinutes = strconv.FormatInt(v.baseline(guid)/60000, 10)
 	v.runtimeOpen.Set(true)
+	// A dialog is part of the structure the window shows: its layer is made
+	// while the view builds, so opening it asks for a build.
+	v.refresh()
 }
 
 func (v *view) openEdit(guid string) {

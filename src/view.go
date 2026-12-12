@@ -35,10 +35,14 @@ type view struct {
 	lang string
 
 	// ctx is the window's context, kept to ask for another build from an
-	// action that runs between frames. rev says the state the body shows
-	// changed: the body reads it, so setting it builds the body anew.
-	ctx *ui.Context
-	rev *ui.Signal[int]
+	// action that runs between frames. structRev is the version of the
+	// structure the body shows: it changes when the set of elements changes,
+	// and the body reads it, so bumping it builds the body anew. It does not
+	// stand for a chosen cell, a hover, a runtime appearing or a drag: those
+	// are attributes of elements already there, and a binding's job
+	// (docs/MIGRATION-1.0-HANDOFF.md, the five rules).
+	ctx       *ui.Context
+	structRev *ui.Signal[int]
 
 	// states is what the app reports of each item for this frame.
 	states map[string]ItemState
@@ -325,14 +329,24 @@ func (v *view) later(fn func()) {
 	v.refresh()
 }
 
-// refresh asks for another build, which is how an action taken between frames
-// (a click, a menu entry) shows what it changed: the body reads rev, so
-// setting it builds the body anew with the state as it now is.
+// refresh asks for another build, because the structure of what the window
+// shows changed: the store was replaced, a page or a cell was added, removed or
+// moved, a dialog opened or closed, or the theme or the accent changed. What
+// those cost is measured by BenchmarkRefresh*.
+//
+// Nothing else goes through here. A chosen cell, a hover, a runtime appearing, a
+// drag's insertion line, a message are attributes of elements that are already
+// on the screen: they change by binding, and a rebuild would lose what they
+// carry (the press a context menu needs, the identity a drag keeps, the focus a
+// keyboard user put somewhere).
+//
+// The judgement is one question: did the set of elements change, or a property
+// of one that stays?
 func (v *view) refresh() {
-	if v.rev == nil {
+	if v.structRev == nil {
 		return
 	}
-	v.rev.Update(func(n int) int { return n + 1 })
+	v.structRev.Update(func(n int) int { return n + 1 })
 }
 
 // drain runs the actions queued for this build pass, and reports whether any
@@ -351,14 +365,15 @@ func (v *view) drain() bool {
 }
 
 // view is the window's component: it runs once, when the window opens, and
-// makes the body a ui.Dynamic, which builds it again whenever rev changes. The
-// body is still a function of the app's state, as 0.x's view was.
+// makes the body a ui.Dynamic, which builds it again whenever structRev changes.
+// The body still has the shape of 0.x's view, a function of the app's state, but
+// it is meant to run once per structural change, not once per frame.
 func (v *view) view() {
 	c := ui.Current()
 	v.ctx = c
 	v.lang = c.Locale()
-	if v.rev == nil {
-		v.rev = ui.NewSignal(0)
+	if v.structRev == nil {
+		v.structRev = ui.NewSignal(0)
 	}
 	// MyGo's own theme takes the accent once, outside the body: it is a signal
 	// the body would wake in a loop if it set it while building.
@@ -366,11 +381,21 @@ func (v *view) view() {
 	ui.Dynamic(func() { v.build() })
 }
 
+// build makes the body as the state is now. It runs once per structural change
+// (see refresh), so what it reads it reads once: a plain field is the value at
+// the build, and a value that changes as the user interacts must be bound to the
+// element that shows it rather than read here.
+//
+// The reads that do subscribe are these, and each rebuilds the whole body when
+// it changes, which is what its change means: structRev (the structure), the
+// window's size and its material (the layout changes with them), and the locale
+// (every text in the body is said in it). Anything else read here with .Get()
+// would rebuild on a hover or a click.
 func (v *view) build() {
 	c := ui.Current()
 	v.ctx = c
 	// The body follows the revision the actions set.
-	v.rev.Get()
+	v.structRev.Get()
 	v.lang = c.Locale()
 	deferred := v.drain()
 	v.states = v.app.state()

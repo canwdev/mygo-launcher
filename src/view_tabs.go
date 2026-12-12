@@ -464,4 +464,7 @@ func (v *view) ask(message string, action func()) {
 	v.confirmMsg = message
 	v.confirmAction = action
 	v.confirmOpen.Set(true)
+	// The alert's layer is made while the view builds, so opening it asks for
+	// a build.
+	v.refresh()
 }

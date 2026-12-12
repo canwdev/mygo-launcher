@@ -74,17 +74,17 @@ const settingsSidebarWidth = 180
 // the page shown, whose choices the launcher keeps in its store and in
 // ui-state.json, grouped in cards as MyGo Music groups its own.
 func (v *view) settingsView() {
-	if v.rev == nil {
-		v.rev = ui.NewSignal(0)
+	if v.structRev == nil {
+		v.structRev = ui.NewSignal(0)
 	}
-	// The settings window follows the same revision as the launcher's: a
-	// choice made in either shows in both.
+	// The settings window follows the same structural revision as the
+	// launcher's: a choice made in either shows in both.
 	ui.Dynamic(func() { v.settingsBody() })
 }
 
 func (v *view) settingsBody() {
 	c := ui.Current()
-	v.rev.Get()
+	v.structRev.Get()
 	v.lang = c.Locale()
 	// The settings window has no material of its own.
 	p := paletteOf(v.prefs.Accent)
