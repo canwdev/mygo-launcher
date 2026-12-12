@@ -2,6 +2,17 @@
 
 版本号保存在 `mygo.json`（`version`）和 `src/version.go`（`appVersion`）；发版时两处一起改。
 
+## 0.3.0（进行中）
+
+### 工程
+
+- **迁移到 MyGo 1.0**：界面层从 MyGo `v0.11.1` 的「每帧重建」换到 1.0 的「保留式 + 信号」。
+  这不是一次依赖升级：`src/view*.go`（约 9k 行）的构建模型、`src/view_test.go` 等（约 3k 行）用的
+  `ui.Tester` 写法都变了。进度、块清单（B0–B7）与踩过的坑见
+  [`docs/MIGRATION-1.0-HANDOFF.md`](docs/MIGRATION-1.0-HANDOFF.md)；界面与修复条目按块在发布前补齐。
+- **版本线**：`0.2.10` → `0.3.0`。这条线只装 1.0 的迁移；`master` 仍是 `0.2.10` + MyGo `0.11.1`，
+  随时可发布、可回退。
+
 ## 0.2.10
 
 ### 界面
