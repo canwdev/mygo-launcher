@@ -130,9 +130,7 @@ func TestFingerOnChipKeepsThePage(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	first := app.store.Categories[0].GUID
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
-	// A chip's rect is the previous frame's, so the frame that builds it says
-	// nothing of where it is: the second one tells.
-	tt.Frame()
+	v.refresh()
 	tt.Frame()
 	chip := v.tabRects["second"]
 	x, y := chip.X+chip.W/2, chip.Y+chip.H/2
@@ -225,6 +223,7 @@ func TestFingerQuickMoveScrollsInsteadOfDragging(t *testing.T) {
 	for i := 0; i < 60; i++ {
 		app.store.Categories[0].Slots = append(app.store.Categories[0].Slots, ptrString("a"))
 	}
+	v.refresh()
 	tt.Frame()
 	alpha := touchCells(t, tt, "Alpha", "Beta")[0]
 	cx, cy := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
@@ -293,7 +292,9 @@ func TestFingerDragCancelDropsNothing(t *testing.T) {
 	if v.touchDrag == nil {
 		t.Fatal("moving an armed finger must drag the item")
 	}
-	tt.FingerCancel()
+	// The system takes the finger: a TouchCanceled for the one followed, which
+	// is what the platform sends a window that hears fingers.
+	tt.Touch(1, ui.TouchCanceled, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("slots = %v, want them as they were", got)
@@ -340,8 +341,8 @@ func TestFingerHoldDragsAPage(t *testing.T) {
 		CategoryNode{GUID: "second", Name: "Second"},
 		CategoryNode{GUID: "third", Name: "Third"},
 	)
+	v.refresh()
 	tt.Frame()
-	tt.Frame() // a chip's rect is the previous frame's
 	third, ok := tt.Find("Third")
 	if !ok {
 		t.Fatal("no Third chip")
@@ -387,7 +388,7 @@ func TestFingerDragsAPageToTheStripEnd(t *testing.T) {
 		CategoryNode{GUID: "second", Name: "Second"},
 		CategoryNode{GUID: "third", Name: "Third"},
 	)
-	tt.Frame()
+	v.refresh()
 	tt.Frame()
 	chip, ok := tt.Find("Default")
 	if !ok {
@@ -446,4 +447,29 @@ func categoryGUIDs(app *App) []string {
 		out = append(out, tab.GUID)
 	}
 	return out
+}
+
+// TestFingerDragAsksForNoBuild 验证按住拖一格整个过程不要求重建：手势只写信号，结构版本
+// 不动——这是 B0 表里 BenchmarkTouchMove 要量的那件事（松手改的是 store，那时才该重建）。
+func TestFingerDragAsksForNoBuild(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	tt.Frame()
+	cells := touchCells(t, tt, "Alpha", "Beta")
+	alpha, beta := cells[0], cells[1]
+
+	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	holdFinger(tt)
+	rev := v.structRev.Peek()
+
+	x, y := beta.X+beta.W*0.9, beta.Y+beta.H/2
+	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
+	tt.Frame()
+	tt.Touch(1, ui.TouchMoved, ui.Point{X: x + 6, Y: y})
+	tt.Frame()
+	if got := v.structRev.Peek(); got != rev {
+		t.Fatalf("dragging with a finger must ask for no build, the structure went %d → %d", rev, got)
+	}
+	if v.touchDrag == nil || v.touchDrag.over.slot != 1 {
+		t.Fatalf("the finger must be dragging over Beta, %+v", v.touchDrag)
+	}
 }

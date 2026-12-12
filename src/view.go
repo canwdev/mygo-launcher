@@ -163,6 +163,10 @@ type view struct {
 	touchIDs    map[uint64]bool // the fingers down now
 	touchGrab   *touchGrab
 	touchDrag   *touchDrag
+	// touch publishes the gesture for what shows it (noteTouch): a finger's move
+	// comes as a scroll, so what a hold picked up and where it drags must show
+	// without a build.
+	touch *ui.Signal[touchNow]
 
 	// iconTimer redraws the app icons after the accent picker settles;
 	// aboutIcon is the tinted icon of the settings' About row, kept until the
@@ -305,6 +309,7 @@ func newView(app *App) *view {
 		dragMark:          ui.NewSignal(dropMark{}),
 		dragSource:        ui.NewSignal(cellRef{}),
 		active:            ui.NewSignal(""),
+		touch:             ui.NewSignal(touchNow{}),
 		chipOver:          ui.NewSignal(""),
 		chipDragging:      ui.NewSignal(""),
 		launchAt:          map[string]time.Time{},
@@ -437,9 +442,14 @@ func (v *view) build() {
 		return v.wheelScroll(ev)
 	})
 	page.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove {
+		switch ev.Kind {
+		case ui.PointerPress, ui.PointerMove:
 			v.pointerX, v.pointerY = ev.Window.X, ev.Window.Y
 			v.pointerBack()
+		case ui.PointerCancel:
+			// The system took the gesture, as for a call: a finger it takes
+			// with it is no longer followed, and what it dragged goes back.
+			v.endTouch()
 		}
 	})
 	page.OnPointerMove(func(x, y float32) {

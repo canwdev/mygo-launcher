@@ -101,18 +101,7 @@ func (v *view) tabChip(tab *CategoryNode) {
 			// has no hover: it shows a page by tapping it, and a finger resting
 			// on a chip is how a hold's menu begins, so it must not turn the
 			// page under it while it rests.
-			v.hoverTab, v.hoverSince = guid, c.Now()
-			c.After(tabHoverDelay, func() {
-				if v.hoverTab != guid || v.keyboardNav || v.touchHolds || v.hoverIgnoredTab == guid {
-					return
-				}
-				if c.Now().Sub(v.hoverSince) < tabHoverDelay {
-					return
-				}
-				if guid != v.active.Peek() {
-					v.showPage(guid)
-				}
-			})
+			v.restOnChip(guid)
 		})
 
 		// Files from Explorer dropped on a tab are added to it, rather than
@@ -224,6 +213,41 @@ func (v *view) tabChip(tab *CategoryNode) {
 	})
 }
 
+// restOnChip shows a page once the pointer has rested on its chip a moment. A
+// finger has no hover, so the chip under the pointer is armed again as the last
+// finger leaves it (restOnChipAgain).
+func (v *view) restOnChip(guid string) {
+	c := ui.Current()
+	v.hoverTab, v.hoverSince = guid, c.Now()
+	c.After(tabHoverDelay, func() {
+		if v.hoverTab != guid || v.keyboardNav || v.touchHolds || v.hoverIgnoredTab == guid {
+			return
+		}
+		if c.Now().Sub(v.hoverSince) < tabHoverDelay {
+			return
+		}
+		if guid != v.active.Peek() {
+			v.showPage(guid)
+		}
+	})
+}
+
+// restOnChipAgain arms the chip the pointer rests on once the last finger leaves
+// the window: the finger held the page still, and the pointer that rests there
+// shows it again. A build used to do this by making the chips anew, and a finger
+// over the chip says nothing about where the pointer rests, so the pointer's own
+// place answers.
+func (v *view) restOnChipAgain() {
+	if v.touchHolds {
+		return
+	}
+	guid := v.tabAt(v.pointerX, v.pointerY)
+	if guid == "" || guid == v.active.Peek() || v.hoverIgnoredTab == guid {
+		return
+	}
+	v.restOnChip(guid)
+}
+
 // showPage shows a page, as a press on its chip does.
 func (v *view) showPage(guid string) {
 	v.setActiveTab(guid)
@@ -241,8 +265,8 @@ func (v *view) chipLifted(guid string) bool {
 	if v.chipDragging.Get() == guid {
 		return true
 	}
-	grab := v.touchGrab
-	return grab != nil && grab.kind == touchGrabChip && grab.tab == guid
+	touch := v.touch.Get()
+	return touch.held && touch.grab.kind == touchGrabChip && touch.grab.tab == guid
 }
 
 // chipLines makes a chip show where a dragged page lands, either side of it.
@@ -348,8 +372,7 @@ func (v *view) onFingerScroll(ev ui.ScrollEvent) bool {
 		}
 		v.touchState = touchDragging
 		v.touchDrag = &touchDrag{x: ev.X, y: ev.Y, over: v.touchDropAt(v.touchGrab, ev.X, ev.Y)}
-		v.markTouchDrop()
-		v.refresh()
+		v.noteTouch()
 		return true
 	case touchDragging:
 		if v.touchDrag == nil {
@@ -357,8 +380,7 @@ func (v *view) onFingerScroll(ev ui.ScrollEvent) bool {
 		}
 		v.touchDrag.x, v.touchDrag.y = ev.X, ev.Y
 		v.touchDrag.over = v.touchDropAt(v.touchGrab, ev.X, ev.Y)
-		v.markTouchDrop()
-		v.refresh()
+		v.noteTouch()
 		return true
 	}
 	return false
@@ -393,14 +415,16 @@ func (v *view) turnPage(delta int, precise bool) {
 }
 
 // turnPendingPage turns the page a precise scroll asked for, unless a finger on
-// the page sent that scroll.
+// the page sent that scroll. A finger still down is what decides, not the flag
+// the last frame set: the platform sends a finger's move and the scroll it makes
+// of it before the frame that would see the finger.
 func (v *view) turnPendingPage() {
 	if v.wheelTurn == 0 {
 		return
 	}
 	turn := v.wheelTurn
 	v.wheelTurn = 0
-	if v.touchHolds {
+	if v.touchHolds || len(v.touchIDs) > 0 {
 		return // a finger's scroll pans the grid instead
 	}
 	v.switchPage(turn)

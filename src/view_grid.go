@@ -310,8 +310,8 @@ func (v *view) lifted(key cellRef) bool {
 	if v.dragSource.Get() == key {
 		return true
 	}
-	grab := v.touchGrab
-	return grab != nil && grab.kind == touchGrabItem && grab.tab == key.tab && grab.slot == key.slot
+	touch := v.touch.Get()
+	return touch.held && touch.grab.kind == touchGrabItem && touch.grab.tab == key.tab && touch.grab.slot == key.slot
 }
 
 // emptyCell is a cell holding nothing: it takes a dropped item, its hole drags,

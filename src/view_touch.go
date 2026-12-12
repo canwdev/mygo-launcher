@@ -68,6 +68,34 @@ type touchDrop struct {
 	after bool
 }
 
+// touchNow is what the view makes of the finger it follows, as what shows it
+// reads it: the state, what a hold picked up, and where a drag is. A finger's
+// move comes to MyGo as a scroll and not as a pointer's move, so the gesture
+// changes between frames and has to show without a build — the signal is what
+// the grid, the chips and the copy under the finger follow.
+type touchNow struct {
+	state    touchState
+	grab     touchGrab
+	held     bool
+	drag     touchDrag
+	dragging bool
+}
+
+// noteTouch publishes the gesture for what shows it, and marks where a drag would
+// land in the same signals a drag of the pointer writes. It runs wherever the
+// gesture changes, where a build used to be asked for.
+func (v *view) noteTouch() {
+	now := touchNow{state: v.touchState}
+	if v.touchGrab != nil {
+		now.grab, now.held = *v.touchGrab, true
+	}
+	if v.touchDrag != nil {
+		now.drag, now.dragging = *v.touchDrag, true
+	}
+	v.touch.Set(now)
+	v.markTouchDrop()
+}
+
 // touchWatching reports whether the view follows a finger.
 func (v *view) touchWatching() bool {
 	return v.touchState == touchHeld || v.touchState == touchArmed || v.touchState == touchDragging
@@ -132,14 +160,14 @@ func (v *view) onTouch(t ui.Touch) {
 					return
 				}
 				v.touchGrab, v.touchState = grab, touchArmed
-				v.refresh()
+				v.noteTouch()
 			})
 		case len(v.touchIDs) > 1 && v.touchState != touchIdle && v.touchState != touchScrolling:
 			// A second finger is a pinch or a scroll of its own: the view gives
 			// the one it followed up.
 			v.touchState, v.touchGrab, v.touchDrag = touchScrolling, nil, nil
 		}
-		v.refresh()
+		v.noteTouch()
 	case ui.TouchMoved:
 		if t.ID != v.touchFinger {
 			return
@@ -155,22 +183,20 @@ func (v *view) onTouch(t ui.Touch) {
 			if touchMoved(t) {
 				v.touchState = touchDragging
 				v.touchDrag = &touchDrag{x: t.X, y: t.Y, over: v.touchDropAt(v.touchGrab, t.X, t.Y)}
-				v.markTouchDrop()
-				v.refresh()
+				v.noteTouch()
 			}
 		case touchDragging:
 			v.touchDrag.x, v.touchDrag.y = t.X, t.Y
 			v.touchDrag.over = v.touchDropAt(v.touchGrab, t.X, t.Y)
-			v.markTouchDrop()
-			v.refresh()
+			v.noteTouch()
 		}
 	case ui.TouchEnded, ui.TouchCanceled:
 		delete(v.touchIDs, t.ID)
 		v.touchHolds = len(v.touchIDs) > 0
+		defer v.restOnChipAgain()
 		if t.ID != v.touchFinger {
 			if len(v.touchIDs) == 0 && v.touchState == touchScrolling {
 				v.endTouch()
-				v.refresh()
 			}
 			return
 		}
@@ -182,7 +208,6 @@ func (v *view) onTouch(t ui.Touch) {
 		} else {
 			v.endTouch()
 		}
-		v.refresh()
 	}
 }
 
@@ -191,7 +216,7 @@ func (v *view) onTouch(t ui.Touch) {
 func (v *view) endTouch() {
 	v.touchState, v.touchFinger = touchIdle, 0
 	v.touchGrab, v.touchDrag = nil, nil
-	v.markTouchDrop()
+	v.noteTouch()
 }
 
 // touchMoved reports whether a finger has left where it landed, by more than a
@@ -360,67 +385,73 @@ func (v *view) dropTouchChip(grab *touchGrab, over touchDrop) {
 	v.later(func() { v.moveTab(from, to) })
 }
 
-// touchPreview draws the item a finger drags under the finger, so that what is
-// held shows while the grid itself stays put.
+// touchPreview shows what a finger drags under the finger, so that what is held
+// shows while the grid itself stays put. The copy is a layer of its own, and the
+// gesture's signal both shows it and places it: a finger's move comes as a
+// scroll, so neither the copy nor its place may be a build.
 func (v *view) touchPreview() {
-	c := ui.Current()
-	drag, grab := v.touchDrag, v.touchGrab
-	if drag == nil || grab == nil {
-		return
-	}
-	if grab.kind == touchGrabChip {
-		v.touchChipPreview(grab, drag)
-		return
-	}
+	ui.Overlay(func() {
+		ui.Show(func() bool { return v.touch.Get().dragging }, func() {
+			grab := v.touch.Peek().grab
+			if grab.kind == touchGrabChip {
+				v.touchChipPreview(grab)
+				return
+			}
+			v.touchItemPreview(grab)
+		})
+	})
+}
+
+// touchItemPreview draws the item a finger carries, under the finger.
+func (v *view) touchItemPreview(grab touchGrab) {
 	item := v.app.item(grab.guid)
 	if item == nil {
 		return
 	}
 	p, m := v.pal, v.icons()
-	size := c.Size().Get()
-	left := min(max(drag.x-m.cellWidth/2, 4), max(4, size.Width-m.cellWidth-4))
-	top := min(max(drag.y-m.cellHeight/2, 4), max(4, size.Height-m.cellHeight-4))
-	ui.Overlay(func() {
-		card := ui.Column().Style(
-			s.Position(s.Absolute), s.Left(left), s.Top(top),
-			s.Width(m.cellWidth), s.Height(m.cellHeight), s.Radius(10), s.Gap(cellGap),
-			s.Align(s.Center), s.Justify(s.Start),
-			s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
-			s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 26, Spread: -6, Color: s.RGBA(0, 0, 0, 0.35)}),
-		).IgnoreInput(true).AccessHidden(true)
-		card.Children(func() {
-			v.itemIcon(item, m.gridIcon, item.RunAsAdmin, v.app.isMissing(item.GUID)).
-				Style(s.Margin(titleTop(m), 0, 0, 0))
-			v.itemTitle(item.Name, m, p.text)
-		})
+	card := ui.Column().Style(
+		s.Position(s.Absolute),
+		s.Left(func() float32 { return v.previewAt(v.touch.Get().drag.x, m.cellWidth, v.bgWindowW) }),
+		s.Top(func() float32 { return v.previewAt(v.touch.Get().drag.y, m.cellHeight, v.bgWindowH) }),
+		s.Width(m.cellWidth), s.Height(m.cellHeight), s.Radius(10), s.Gap(cellGap),
+		s.Align(s.Center), s.Justify(s.Start),
+		s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
+		s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 26, Spread: -6, Color: s.RGBA(0, 0, 0, 0.35)}),
+	).IgnoreInput(true).AccessHidden(true)
+	card.Children(func() {
+		v.itemIcon(item, m.gridIcon, item.RunAsAdmin, v.app.isMissing(item.GUID)).
+			Style(s.Margin(titleTop(m), 0, 0, 0))
+		v.itemTitle(item.Name, m, p.text)
 	})
 }
 
-// touchChipPreview draws the page's chip a finger drags under the finger, the
-// size of the chip it came from.
-func (v *view) touchChipPreview(grab *touchGrab, drag *touchDrag) {
-	c := ui.Current()
+// touchChipPreview draws the page's chip a finger carries, as large as the chip
+// it came from.
+func (v *view) touchChipPreview(grab touchGrab) {
 	tab := v.app.tab(grab.tab)
 	if tab == nil {
 		return
 	}
 	p := v.pal
-	size := c.Size().Get()
-	chipWidth, chipHeight := float32(96), float32(32)
-	if r := v.tabRects[grab.tab]; r.W > 0 {
-		chipWidth, chipHeight = r.W, r.H
+	wide, high := float32(96), chipHeight
+	if r, ok := v.tabRects[grab.tab]; ok && r.W > 0 {
+		wide, high = r.W, r.H
 	}
-	left := min(max(drag.x-chipWidth/2, 4), max(4, size.Width-chipWidth-4))
-	top := min(max(drag.y-chipHeight/2, 4), max(4, size.Height-chipHeight-4))
-	ui.Overlay(func() {
-		chip := ui.Row().Style(
-			s.Position(s.Absolute), s.Left(left), s.Top(top),
-			s.Width(chipWidth), s.Height(chipHeight), s.Padding(0, 12), s.Radius(7), s.Gap(4),
-			s.Align(s.Center), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
-			s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 20, Spread: -6, Color: s.RGBA(0, 0, 0, 0.35)}),
-		).IgnoreInput(true).AccessHidden(true)
-		chip.Children(func() {
-			ui.Text(tab.Name).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true))
-		})
+	chip := ui.Row().Style(
+		s.Position(s.Absolute),
+		s.Left(func() float32 { return v.previewAt(v.touch.Get().drag.x, wide, v.bgWindowW) }),
+		s.Top(func() float32 { return v.previewAt(v.touch.Get().drag.y, high, v.bgWindowH) }),
+		s.Width(wide), s.Height(high), s.Padding(0, chipPadX), s.Radius(7), s.Gap(4),
+		s.Align(s.Center), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
+		s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 20, Spread: -6, Color: s.RGBA(0, 0, 0, 0.35)}),
+	).IgnoreInput(true).AccessHidden(true)
+	chip.Children(func() {
+		ui.Text(tab.Name).Style(s.FontSize(chipFont), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true))
 	})
+}
+
+// previewAt is where a copy of size follows a finger held at at, kept inside the
+// room the window gives it.
+func (v *view) previewAt(at, size, room float32) float32 {
+	return min(max(at-size/2, 4), max(4, room-size-4))
 }

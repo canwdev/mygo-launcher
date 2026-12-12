@@ -127,3 +127,30 @@ func BenchmarkSelect75(b *testing.B)  { benchSelect(b, 75) }
 func BenchmarkSelect200(b *testing.B) { benchSelect(b, 200) }
 func BenchmarkHover75(b *testing.B)   { benchHover(b, 75) }
 func BenchmarkHover200(b *testing.B)  { benchHover(b, 200) }
+
+// benchTouchMove measures a finger that drags a cell along, and the frame that
+// follows with n items: the copy under the finger follows it, the insertion line
+// moves and the cell it came from stays lifted, all by binding. What B0's table
+// asks of this is that the gesture asks for no build at all
+// (TestFingerDragAsksForNoBuild says so); this is what a frame of it costs.
+func benchTouchMove(b *testing.B, n int) {
+	app, v, tt := benchView(b, n)
+	tab := app.store.Categories[0].GUID
+	held := *app.store.Categories[0].Slots[0]
+	v.touchGrab = &touchGrab{kind: touchGrabItem, guid: held, slot: 0, tab: tab}
+	v.touchState = touchArmed
+	v.noteTouch()
+	tt.Frame()
+	at := []ui.Point{{X: 60, Y: 120}, {X: 150, Y: 120}}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p := at[i%2]
+		// What the platform sends for a finger that moves: a precise scroll.
+		v.onFingerScroll(ui.ScrollEvent{X: p.X, Y: p.Y, DY: 2, Precise: true})
+		tt.Frame()
+	}
+}
+
+func BenchmarkTouchMove75(b *testing.B)  { benchTouchMove(b, 75) }
+func BenchmarkTouchMove200(b *testing.B) { benchTouchMove(b, 200) }
