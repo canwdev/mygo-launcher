@@ -1842,6 +1842,7 @@ func TestViewDragsItemToTab(t *testing.T) {
 	}
 	app.store.Categories[1].Name = "Second"
 	app.view.refresh()
+	tt.Frame()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first tab: %v", err)
 	}
@@ -1875,6 +1876,7 @@ func TestViewDragOverTabShowsIt(t *testing.T) {
 	app.store.Categories[1].Name = "Second"
 	v.refresh()
 	v.refresh()
+	tt.Frame()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
 	}
@@ -1935,6 +1937,7 @@ func TestViewDragHidesOtherPages(t *testing.T) {
 	app.store.Categories[1].Name = "Second"
 	v.refresh()
 	v.refresh()
+	tt.Frame()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
 	}
@@ -2004,6 +2007,7 @@ func TestViewDropsItemInAnotherPage(t *testing.T) {
 	app.store.Categories[1].Slots = []*string{ptrString("c")}
 	v.refresh()
 	v.refresh()
+	tt.Frame()
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("show the first page: %v", err)
 	}

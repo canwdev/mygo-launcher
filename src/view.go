@@ -77,29 +77,32 @@ type view struct {
 	dragHoverTab   string
 	dragHoverSince time.Time
 
+	// navScroll is where the strip of chips is scrolled to. navRect is its box,
+	// tabRects where each page's chip is in the window, and chipWidths how wide
+	// each page's name made its chip: all three are computed (navStrip), never
+	// read back from the elements. centerNav centers the chip of the page shown
+	// in the next build.
 	navScroll  *ui.ScrollState
-	navRect    ui.Rect            // the tab strip's box
-	tabRects   map[string]ui.Rect // each page's chip
-	centerNav  bool               // center the active chip next frame
-	hoverTab   string             // the page chip the pointer rests on
-	hoveredTab string             // the page chip under the pointer, selected or not
+	navRect    ui.Rect
+	tabRects   map[string]ui.Rect
+	chipWidths map[string]float32
+	centerNav  bool
+	hoverTab   string // the page chip the pointer rests on
+	hoveredTab string // the page chip under the pointer, selected or not
 	hoverSince time.Time
 
-	// pointerX and pointerY are where the pointer last was, in the window:
-	// a drop from another app says which element it is over, not where in it,
-	// so the halves of a cell look the pointer up here (dropAfter).
+	// pointerX and pointerY are where the pointer last was, in the window: a
+	// drag says which element it is over, not where in it, so where a drop
+	// would land beside a chip, and where a folder's panel opens, are read from
+	// here.
 	pointerX float32
 	pointerY float32
 
-	// fileOver says which half of a cell has files from another app over it,
-	// by the key of the half, so that the cell shows it would take them.
-	// tabOver and itemOver say the same of a page chip, and tabDragging is the
-	// chip being dragged. A drag from another app is the system's, and a build
-	// does not end it, so these still show by rebuilding.
-	fileOver    map[string]bool
-	tabOver     map[string]bool
-	itemOver    map[string]bool
-	tabDragging string
+	// fileOver says which half of a cell, or which page's chip, has files from
+	// another app over it, by the key of the half, so that it shows it would
+	// take them. A drag from another app is the system's, and a build does not
+	// end it, so this still shows by rebuilding.
+	fileOver map[string]bool
 
 	// sel is the chosen cell, which the keyboard, the pointer and a search all
 	// come to; hover is the cell the pointer rests on; keyFocus the cell the
@@ -114,6 +117,15 @@ type view struct {
 	keyFocus   *ui.Signal[cellRef]
 	dragMark   *ui.Signal[dropMark]
 	dragSource *ui.Signal[cellRef]
+
+	// active is the page the window shows: every page is mounted and each shows
+	// while it is the one, so turning a page is a write and not a build.
+	// prefs.ActiveTab is its mirror, for the store and for what the page is
+	// saved as. chipOver is the chip a dragged item would go to, and
+	// chipDragging the chip being carried.
+	active       *ui.Signal[string]
+	chipOver     *ui.Signal[string]
+	chipDragging *ui.Signal[string]
 
 	// keyboardNav is set while the keys choose items or pages: the pointer's
 	// hover no longer paints or chooses until it moves again.
@@ -189,12 +201,6 @@ type view struct {
 	folderIconWanted map[string]bool
 	folderIconQueue  []string
 	folderIconBusy   bool
-
-	// itemDragging says an item was dragged in the last frame, and
-	// itemDraggingNow whether one is now: while it is, every page stays
-	// built, so that showing another page does not end the drag.
-	itemDragging    bool
-	itemDraggingNow bool
 
 	// locate is the item a search result brought into view, highlighted for a
 	// moment.
@@ -293,18 +299,25 @@ func newView(app *App) *view {
 		customAccentOpen:  ui.NewSignal(false),
 		shortcutRecording: ui.NewSignal(false),
 		pickerScroll:      ui.NewScrollState(),
-		sel:               ui.NewSignal(cellRef{slot: -1}),
-		hover:             ui.NewSignal(cellRef{slot: -1}),
-		keyFocus:          ui.NewSignal(cellRef{slot: -1}),
-		dragMark:          ui.NewSignal(dropMark{cell: cellRef{slot: -1}}),
-		dragSource:        ui.NewSignal(cellRef{slot: -1}),
+		sel:               ui.NewSignal(cellRef{}),
+		hover:             ui.NewSignal(cellRef{}),
+		keyFocus:          ui.NewSignal(cellRef{}),
+		dragMark:          ui.NewSignal(dropMark{}),
+		dragSource:        ui.NewSignal(cellRef{}),
+		active:            ui.NewSignal(""),
+		chipOver:          ui.NewSignal(""),
+		chipDragging:      ui.NewSignal(""),
 		launchAt:          map[string]time.Time{},
 		fileOver:          map[string]bool{},
-		tabOver:           map[string]bool{},
-		itemOver:          map[string]bool{},
 		runtimeMinutes:    "0",
 		editIconIndex:     "0",
 	}
+	// The page the window shows is the one the preferences kept, or the first
+	// when they kept none that is still there.
+	if !app.hasTab(v.prefs.ActiveTab) && len(app.store.Categories) > 0 {
+		v.prefs.ActiveTab = app.store.Categories[0].GUID
+	}
+	v.active.Set(v.prefs.ActiveTab)
 	// Without a window, as in tests, App.refresh redraws through the view.
 	app.view = v
 	// The tray-only mode needs the background setting: without a tray, a
@@ -474,18 +487,11 @@ func (v *view) build() {
 	v.search()
 	v.touchPreview()
 
-	// What this build saw of a drag serves the next one.
-	v.itemDragging, v.itemDraggingNow = v.itemDraggingNow, false
-
-	// The page shown is where the strip centers, after the wheel or a click
-	// chose it.
-	if v.centerNav && v.navRect.W > 0 {
-		if r, ok := v.tabRects[v.prefs.ActiveTab]; ok {
-			x := v.navScroll.X() + (r.X + r.W/2) - (v.navRect.X + v.navRect.W/2)
-			x = max(0, min(x, v.navScroll.MaxX()))
-			v.navScroll.ScrollTo(x, v.navScroll.Y())
-		}
-		v.centerNav = false
+	// A page added or taken away moves the chips: the page shown centers the
+	// strip again once it has its place. A page merely turned centered it then
+	// (setActiveTab), since that is no build.
+	if v.centerNav {
+		v.centerStrip()
 	}
 
 	// The chosen cell scrolled into view when it was chosen (choose); a build
@@ -495,6 +501,25 @@ func (v *view) build() {
 		// An action queued for this pass changed the state this build shows
 		// the old value of: build once more.
 		v.refresh()
+	}
+}
+
+// centerStrip scrolls the strip so that the chip of the page shown sits in the
+// middle of it: where every chip is follows from the names' widths and the
+// strip's scroll (navStrip), so this needs nothing built.
+func (v *view) centerStrip() {
+	if v.navScroll == nil || v.navRect.W <= 0 {
+		return
+	}
+	v.centerNav = false
+	r, ok := v.tabRects[v.prefs.ActiveTab]
+	if !ok {
+		return // the chip is not laid out yet: the build that makes it centers
+	}
+	x := v.navScroll.X() + (r.X + r.W/2) - (v.navRect.X + v.navRect.W/2)
+	x = max(0, min(x, v.navScroll.MaxX()))
+	if x != v.navScroll.X() {
+		v.navScroll.ScrollTo(x, v.navScroll.Y())
 	}
 }
 
@@ -577,22 +602,6 @@ func (v *view) tabGUID() string {
 	return ""
 }
 
-// dropAfter reports whether the pointer aims past the middle of e: right of
-// side-by-side items, as a grid's cells and pages, or below a stacked row. A
-// native drop, as files from Explorer, knows where it landed but not that the
-// pointer is over e, so the position the pointer last had in the window decides.
-func (v *view) dropAfter(e ui.Element, vertical bool) bool {
-	x, y := v.pointerX, v.pointerY
-	b := e.Bounds()
-	if b.W == 0 || b.H == 0 {
-		return false
-	}
-	if vertical {
-		return x > b.X+b.W/2
-	}
-	return y > b.Y+b.H/2
-}
-
 // fileDropHalf makes half of an item a target for files dragged from another
 // app, inserting them at at, and shows the insertion line on the item it is
 // half of. A native drop says which element it is over, not where in it, so
@@ -654,54 +663,40 @@ func dropTo(from, at int, copyItem bool) int {
 	return at - 1
 }
 
-// body shows the active page: a grid of cells. While an item is dragged every
-// page builds, though hidden, so that showing another page does not end the
-// drag: the item's cell stays mounted, and the drop can land anywhere in the
-// page the pointer shows.
+// body shows the pages of the window. Every page is mounted, and each shows
+// while it is the one the window shows: turning a page is then a write to the
+// signal the pages read, not a build, so a drag that starts on one page goes on
+// over another, the item's cell staying mounted under it. A page that is not the
+// one takes no room, paints nothing and takes no input, so what the window shows
+// is one page — with a material behind it the pages cannot hide each other, and a
+// page that painted would show through.
 func (v *view) body() {
-	active := v.tab()
-	if active == nil {
+	if v.tab() == nil {
 		v.emptyState(nil)
 		return
 	}
-	tabs := v.app.store.Categories
 	ui.Box().Style(s.Grow(1)).Children(func() {
-		// The pages kept mounted while an item is dragged go under the active
-		// one, which paints last over them. They themselves paint nothing: a
-		// page that only keeps a drag alive must never be seen, and with a
-		// material behind the window the active page paints no background
-		// either, so it could not hide them. The copy that follows the pointer
-		// is painted from the dragged cell itself, not through its page.
-		for activePass := 0; activePass < 2; activePass++ {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for i := range tabs {
-				tab := &tabs[i]
-				isActive := tab.GUID == active.GUID
-				if isActive != (activePass == 1) {
-					continue
-				}
-				if !isActive && !v.itemDragging {
-					continue
-				}
-				// TODO(mygo 1.0): .Background(v.surface(v.pal.bg)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				page := ui.Box().Key(tab.GUID).Style(
-					s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill),
-					s.Background(v.surface(v.pal.bg)),
-					// A page kept only to hold a drag alive stays unseen.
-					s.Invisible(!isActive),
-				)
-				if v.backgroundShown() {
-					page.Draw(v.drawBackground)
-				}
-				page.Children(func() {
-					v.gridBody(tab)
-				})
-			}
-		}
+		ui.For(func() []CategoryNode { return v.app.store.Categories },
+			func(tab CategoryNode) string { return tab.GUID },
+			func(tab CategoryNode) { v.page(&tab) })
 	})
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+// page shows one page's grid, or says how to fill it when it holds nothing.
+func (v *view) page(tab *CategoryNode) {
+	p := v.pal
+	page := ui.Box().Key(tab.GUID).Style(
+		s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill),
+		s.Background(v.surface(p.bg)),
+	).Hidden(func() bool { return v.shownTab() != tab.GUID })
+	if v.backgroundShown() {
+		page.Draw(v.drawBackground)
+	}
+	page.Children(func() {
+		v.gridBody(tab)
+	})
+}
+
 // pageView is what the window keeps for a page of its own.
 type pageView struct {
 	gridScroll *ui.ScrollState

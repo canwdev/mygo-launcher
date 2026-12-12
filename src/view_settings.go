@@ -694,7 +694,7 @@ func (v *view) applyCLaunchImport(imp cLaunchImport) {
 	}
 	v.app.notify(v.migrateStatus)
 	if first != "" {
-		v.prefs.ActiveTab = first
+		v.setActive(first)
 		v.savePrefs()
 	}
 	v.app.refresh()

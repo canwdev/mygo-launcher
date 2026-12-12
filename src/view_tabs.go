@@ -15,52 +15,71 @@ const (
 	dragTabHoverDelay = 300 * time.Millisecond
 )
 
-// tabChip is one tab of the top navigation: it takes the click that shows it,
+// tabChip is one page of the top navigation: it takes the click that shows it,
 // drags onto another place in the strip, takes items dragged onto it (moving
 // them, or copying them with Cmd/Ctrl held), and opens its menu on a right
-// click.
-func (v *view) tabChip(index int) {
+// click. Everything it shows of the moment — the page shown, whether it would
+// take what is dragged, whether it is the one carried — is a binding: a chip
+// never has to be built again for a page to turn or a drag to pass over it.
+func (v *view) tabChip(tab *CategoryNode) {
 	c := ui.Current()
-	tab := &v.app.store.Categories[index]
 	guid, name := tab.GUID, tab.Name
-	selected := guid == v.prefs.ActiveTab
 	p := v.pal
+	// Where a page dropped beside this chip goes: the strip between chips, which
+	// cellRef names with no slot.
+	beside := cellRef{tab: guid, slot: -1}
 
 	// An element takes one type of dragged value, so the chip inside takes
 	// the items and this wrapper, its place in the strip, takes the tabs
 	// dragged over it.
 	slot := ui.Row().Style(s.Align(s.Center))
+	slot.OnDragMove(func(_ dragTab, at ui.Point) {
+		r := v.tabRects[guid]
+		v.dragMark.Set(dropMark{cell: beside, after: at.X > r.X+r.W/2})
+	})
 	slot.OnDragOver(func(_ dragTab, over bool) {
-		if on := v.tabOver[guid]; on != over {
-			v.tabOver[guid] = over
-			v.refresh()
+		if !over && v.dragMark.Peek().cell == beside {
+			v.dragMark.Set(dropMark{})
 		}
 	})
 	slot.OnDrop(func(dragged dragTab, at ui.Point) {
-		if dragged.index == index {
+		from, to := v.tabIndexByGUID(dragged.guid), v.tabIndexByGUID(guid)
+		if from < 0 || to < 0 || from == to {
 			return
 		}
-		to := dropTo(dragged.index, index, false)
-		if v.dropAfterAt(at, slot, true) {
-			to = dropTo(dragged.index, index+1, false)
+		// The pointer let go past the chip's middle: the page lands after it.
+		at_ := to
+		if r := v.tabRects[guid]; at.X > r.X+r.W/2 {
+			at_++
 		}
-		v.later(func() { v.moveTab(dragged.index, to) })
+		if landed := dropTo(from, at_, false); landed != from {
+			v.later(func() { v.moveTab(from, landed) })
+		}
 	})
 
 	slot.Children(func() {
 		b := ui.ButtonBase().Key(guid).Style(
-			s.Height(32), s.Padding(0, 12, 0, 12), s.Gap(4), s.Radius(7), s.Align(s.Center),
+			s.Height(chipHeight), s.Padding(0, chipPadX), s.Gap(4), s.Radius(7), s.Align(s.Center),
 			s.Hover(s.Background(p.hover)),
+			// The page shown is pressed, and the one being dragged looks
+			// lifted, without either asking for a build.
+			s.Background(func() s.Color {
+				if v.shownTab() == guid {
+					return p.press
+				}
+				return s.Color{}
+			}),
+			s.Opacity(func() float64 {
+				if v.chipLifted(guid) {
+					return 0.4
+				}
+				return 1
+			}),
 		).FocusRing(false).Label(name)
-		if selected {
-			// The chip shown is pressed, and the pointer marks another one.
-			b.Style(s.Background(p.press))
-		}
-		v.tabRects[guid] = b.Bounds()
 
-		// The chip under the pointer, selected or not: a page turned by the
-		// keys from under the pointer must not be turned back by its hover,
-		// as a wheel turning it there would not.
+		// The chip under the pointer, shown or not: a page turned by the keys
+		// from under the pointer must not be turned back by its hover, as a
+		// wheel turning it there would not.
 		b.OnHover(func(in bool) {
 			if !in {
 				if v.hoveredTab == guid {
@@ -90,8 +109,8 @@ func (v *view) tabChip(index int) {
 				if c.Now().Sub(v.hoverSince) < tabHoverDelay {
 					return
 				}
-				if guid != v.prefs.ActiveTab {
-					v.later(func() { v.setActiveTab(guid) })
+				if guid != v.active.Peek() {
+					v.showPage(guid)
 				}
 			})
 		})
@@ -108,7 +127,6 @@ func (v *view) tabChip(index int) {
 				v.refresh()
 			}
 		})
-		filesOver := v.fileOver["tab:"+guid]
 
 		// An item dragged over the tab: dropping moves it there, Cmd/Ctrl
 		// copies. Resting on it a moment shows the page, so the drop can aim
@@ -116,11 +134,13 @@ func (v *view) tabChip(index int) {
 		// its page and is no item: a chip takes neither it nor the pause.
 		b.OnDragOver(func(dragged dragItem, over bool) {
 			over = over && !dragged.blank
-			if v.itemOver[guid] == over {
-				return
+			if over != (v.chipOver.Peek() == guid) {
+				if over {
+					v.chipOver.Set(guid)
+				} else {
+					v.chipOver.Set("")
+				}
 			}
-			v.itemOver[guid] = over
-			v.refresh()
 			if !over {
 				if v.dragHoverTab == guid {
 					v.dragHoverTab = ""
@@ -128,7 +148,7 @@ func (v *view) tabChip(index int) {
 				return
 			}
 			v.dragHoverTab, v.dragHoverSince = guid, c.Now()
-			if guid == v.prefs.ActiveTab {
+			if guid == v.active.Peek() {
 				return
 			}
 			c.After(dragTabHoverDelay, func() {
@@ -138,7 +158,7 @@ func (v *view) tabChip(index int) {
 				if c.Now().Sub(v.dragHoverSince) < dragTabHoverDelay {
 					return
 				}
-				v.later(func() { v.setActiveTab(guid) })
+				v.showPage(guid)
 			})
 		})
 		b.OnDrop(func(dragged dragItem, _ ui.Point) {
@@ -153,47 +173,19 @@ func (v *view) tabChip(index int) {
 			}
 		})
 
-		overItem := v.itemOver[guid]
-		overTab := v.tabOver[guid]
-		// A finger dragging an item onto another page's chip aims at the end of
-		// that page; its own page's chip is no destination, as for the mouse.
-		itemOver := v.touchGrab != nil && v.touchGrab.kind == touchGrabItem && v.touchDrag != nil &&
-			v.touchDrag.over.slot < 0 && v.touchDrag.over.tab == guid && guid != v.tabGUID()
-		if (overItem || filesOver) && !overTab || itemOver {
-			// The chip takes an item: outline it without a border, which would
-			// take room and move its name.
-			b.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				pt.Border(r, p.accent, 2, 7)
-			})
-		}
-		// The line shows where a dragged page lands: at the left edge of the
-		// chip when the pointer aims before it, at the right edge when after; a
-		// finger's drag of a chip says the same through its own target.
-		switch {
-		case overTab && v.tabDragging != guid:
-			insertLine(b, true, v.dropAfter(b, true), p)
-		case v.touchChipDragging() && v.touchDrag.over.tab == guid:
-			insertLine(b, true, v.touchDrag.over.after, p)
-		}
-
-		// Tabs themselves reorder by dragging, and a chip being dragged looks
-		// lifted.
-		b.Drag(dragTab{index: index})
+		// Pages themselves reorder by dragging, and the chip being dragged
+		// looks lifted.
+		b.Drag(dragTab{guid: guid})
 		b.OnDragging(func(dragging bool) {
 			lifted := ""
 			if dragging {
 				lifted = guid
 			}
-			if v.tabDragging != lifted {
-				v.tabDragging = lifted
-				v.refresh()
+			if v.chipDragging.Peek() != lifted {
+				v.chipDragging.Set(lifted)
 			}
 		})
-		if v.tabDragging == guid || v.touchChipSource(guid) {
-			b.Style(ui.LiveOpacity(0.4))
-		}
 		b.OnClick(func() {
-			v.centerNav = true
 			v.setActiveTab(guid)
 		})
 		v.contextMenu(b, tabMenuKey(guid), func() []menuEntry {
@@ -201,27 +193,75 @@ func (v *view) tabChip(index int) {
 		})
 
 		b.Children(func() {
-			color, weight := p.muted, 500
-			if selected {
-				color, weight = p.text, 600
-			}
-			ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Weight(weight)), s.TextColor(color), s.SingleLine(true))
+			ui.Text(name).Style(
+				s.FontSize(chipFont), s.SingleLine(true),
+				// The page shown says its name darker and heavier, as MyGo
+				// Music marks the tab it shows.
+				s.FontWeight(func() s.Weight {
+					if v.shownTab() == guid {
+						return 600
+					}
+					return 500
+				}),
+				s.TextColor(func() s.Color {
+					if v.shownTab() == guid {
+						return p.text
+					}
+					return p.muted
+				}),
+			)
+			// The chip takes an item: outline it without a border, which would
+			// take room and move its name.
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+				s.Radius(7), s.BorderWidth(2), s.BorderColor(p.accent),
+			).IgnoreInput(true).Hidden(func() bool { return !v.chipTakes(guid) })
+			// The line shows where a dragged page lands: at the left edge of the
+			// chip when the pointer aims before it, at the right edge when
+			// after, and a finger's drag of a chip says the same.
+			v.chipLines(guid, beside, p)
 		})
 	})
 }
 
-// dropAfterAt reports whether a drop at a point of an element aims past its
-// middle: a drop of a dragged page onto a chip says where it landed, unlike a
-// native one.
-func (v *view) dropAfterAt(at ui.Point, e ui.Element, vertical bool) bool {
-	b := e.Bounds()
-	if b.W == 0 || b.H == 0 {
-		return false
+// showPage shows a page, as a press on its chip does.
+func (v *view) showPage(guid string) {
+	v.setActiveTab(guid)
+}
+
+// chipTakes reports whether a chip would take what is dragged over it: an item
+// for its page, or files from another app.
+func (v *view) chipTakes(guid string) bool {
+	return v.chipOver.Get() == guid || v.fileOver["tab:"+guid]
+}
+
+// chipLifted reports whether a chip is being carried, by the pointer or by a
+// finger.
+func (v *view) chipLifted(guid string) bool {
+	if v.chipDragging.Get() == guid {
+		return true
 	}
-	if vertical {
-		return at.X > b.W/2
+	grab := v.touchGrab
+	return grab != nil && grab.kind == touchGrabChip && grab.tab == guid
+}
+
+// chipLines makes a chip show where a dragged page lands, either side of it.
+func (v *view) chipLines(guid string, beside cellRef, p palette) {
+	for _, after := range [2]bool{false, true} {
+		e := ui.Box().Style(
+			s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(1),
+			s.Background(p.accent),
+		)
+		if after {
+			e.Style(s.Right(0))
+		} else {
+			e.Style(s.Left(0))
+		}
+		e.IgnoreInput(true).Hidden(func() bool {
+			m := v.dragMark.Get()
+			return m.cell != beside || m.after != after
+		})
 	}
-	return at.Y > b.H/2
 }
 
 // wheelScroll switches pages with a vertical wheel when the preference asks, and

@@ -73,29 +73,32 @@ func (v *view) touchWatching() bool {
 	return v.touchState == touchHeld || v.touchState == touchArmed || v.touchState == touchDragging
 }
 
-// markTouchDrop tells the grid where a finger's drag would land: the cells show
-// the insertion line from the same mark the pointer's drag writes, so a finger
-// moves it without the grid being built again.
+// markTouchDrop tells the window where a finger's drag would land, in the same
+// signals the pointer's drag writes: the cells and the chips show their
+// insertion line, and a chip says it would take the item, without anything being
+// built for the finger to move.
 func (v *view) markTouchDrop() {
-	if v.touchDrag == nil || v.touchDrag.over.tab == "" || v.touchDrag.over.slot < 0 {
-		v.dragMark.Set(dropMark{})
-		return
+	var over touchDrop
+	if v.touchDrag != nil {
+		over = v.touchDrag.over
 	}
-	v.dragMark.Set(dropMark{
-		cell:  cellRef{tab: v.touchDrag.over.tab, slot: v.touchDrag.over.slot},
-		after: v.touchDrag.over.after,
-	})
-}
-
-// touchChipSource reports whether the chip of guid is the page a hold picked up.
-func (v *view) touchChipSource(guid string) bool {
 	grab := v.touchGrab
-	return grab != nil && grab.kind == touchGrabChip && grab.tab == guid
-}
-
-// touchChipDragging reports whether a finger drags a page's chip.
-func (v *view) touchChipDragging() bool {
-	return v.touchGrab != nil && v.touchGrab.kind == touchGrabChip && v.touchDrag != nil
+	v.dragMark.Set(dropMark{})
+	v.chipOver.Set("")
+	switch {
+	case grab == nil || over.tab == "":
+		return
+	case grab.kind == touchGrabChip:
+		// A page dragged along the strip lands between the chips.
+		v.dragMark.Set(dropMark{cell: cellRef{tab: over.tab, slot: -1}, after: over.after})
+	case over.slot < 0:
+		// An item over another page's chip aims at that page's end.
+		if over.tab != grab.tab {
+			v.chipOver.Set(over.tab)
+		}
+	default:
+		v.dragMark.Set(dropMark{cell: cellRef{tab: over.tab, slot: over.slot}, after: over.after})
+	}
 }
 
 // onTouch reads a finger on the page: whether one rests there, for the wheel and

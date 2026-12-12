@@ -4,27 +4,53 @@ import (
 	"github.com/google/uuid"
 )
 
-// tab returns the tab the window shows, falling back to the first one.
+// tab returns the tab the window shows, falling back to the first one. It reads
+// the page chosen without subscribing: what a build shows follows the signal
+// only where it is bound (shownTab), and a build that read it would be built
+// again for every page turned.
 func (v *view) tab() *CategoryNode {
 	if len(v.app.store.Categories) == 0 {
 		return nil
 	}
-	tab := v.app.tab(v.prefs.ActiveTab)
-	if tab == nil {
-		tab = &v.app.store.Categories[0]
+	if tab := v.app.tab(v.active.Peek()); tab != nil {
+		return tab
 	}
-	if tab.GUID != v.prefs.ActiveTab {
-		v.prefs.ActiveTab = tab.GUID
-	}
-	return tab
+	return &v.app.store.Categories[0]
 }
 
+// shownTab is the page the window shows: the one chosen while it is still there,
+// and the first one when it went. It reads the choice, so what binds it — the
+// pages, the chips — follows a page turned without being built again.
+func (v *view) shownTab() string {
+	if guid := v.active.Get(); v.app.hasTab(guid) {
+		return guid
+	}
+	if len(v.app.store.Categories) > 0 {
+		return v.app.store.Categories[0].GUID
+	}
+	return ""
+}
+
+// setActive makes guid the page the window shows, in the signal the pages and
+// the chips read, and in the preference it is saved as. Every page is mounted,
+// so this shows the page without building anything: a drag that crosses into
+// another page goes on.
+func (v *view) setActive(guid string) {
+	v.prefs.ActiveTab = guid
+	v.active.Set(guid)
+}
+
+// setActiveTab shows a page, centers the strip on its chip, and saves it as the
+// one the window shows. Nothing is built for it: the pages are all there, and
+// the one shown is a signal.
 func (v *view) setActiveTab(guid string) {
 	if v.prefs.ActiveTab == guid {
 		return
 	}
-	v.prefs.ActiveTab = guid
-	v.savePrefs()
+	v.setActive(guid)
+	v.centerNav = true
+	v.centerStrip()
+	savePrefs(v.prefs)
 	v.app.refreshVisibleSpecials()
 }
 
@@ -33,7 +59,7 @@ func (v *view) setActiveTab(guid string) {
 func (v *view) addTab() {
 	cat := CategoryNode{GUID: uuid.NewString(), Name: v.msgs().NewTabName(), Slots: []*string{}}
 	v.app.store.Categories = append(v.app.store.Categories, cat)
-	v.prefs.ActiveTab = cat.GUID
+	v.setActive(cat.GUID)
 	v.centerNav = true
 	v.savePrefs()
 	v.app.save()
@@ -56,7 +82,7 @@ func (v *view) removeTab(guid string) {
 		if len(v.app.store.Categories) > 0 {
 			next = v.app.store.Categories[min(idx, len(v.app.store.Categories)-1)].GUID
 		}
-		v.prefs.ActiveTab = next
+		v.setActive(next)
 		v.savePrefs()
 	}
 	v.pruneOrphans()
@@ -88,7 +114,7 @@ func (v *view) duplicateTab(guid string) {
 			Slots: append([]*string{}, src.Slots...),
 		}
 		v.app.store.Categories = append(v.app.store.Categories, copyTab)
-		v.prefs.ActiveTab = copyTab.GUID
+		v.setActive(copyTab.GUID)
 		v.savePrefs()
 		v.app.save()
 		return
@@ -399,7 +425,18 @@ func (v *view) dropDragged(dragged dragItem, tab *CategoryNode, at int, copyItem
 	v.later(func() { v.reorderSlots(dragged.slot, dropTo(dragged.slot, at, copyItem), copyItem) })
 }
 
-// dragTab is a tab dragged to another place.
+// dragTab is a page dragged to another place in the strip: the page itself, as
+// the chips are rows of their own and no longer know their place.
 type dragTab struct {
-	index int
+	guid string
+}
+
+// tabIndexByGUID is where a page sits in the strip, -1 when it is not there.
+func (v *view) tabIndexByGUID(guid string) int {
+	for i := range v.app.store.Categories {
+		if v.app.store.Categories[i].GUID == guid {
+			return i
+		}
+	}
+	return -1
 }

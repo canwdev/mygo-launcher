@@ -13,10 +13,9 @@ import (
 // while the rest scrolls under it.
 var gridMargin = [4]float32{8, 8, 68, 8}
 
-// headerHeight is the height of the strip along the top of the window
-// (view_header.go). The grid is the content under it, so where a cell is in the
-// window is that height plus the cell's place in the page.
-const headerHeight float32 = 50
+// The header's height (view_header.go) is where the grid starts: the content
+// under the bar, so where a cell is in the window is headerHeight plus the
+// cell's place in the page.
 
 // cellGap is the room between an item's icon and the name under it.
 const cellGap float32 = 6
@@ -163,7 +162,6 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 	card.OnDragging(func(on bool) {
 		if on {
 			v.dragSource.Set(key)
-			v.itemDraggingNow = true
 			return
 		}
 		if v.dragSource.Peek() == key {
@@ -358,7 +356,6 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 	box.OnDragging(func(on bool) {
 		if on {
 			v.dragSource.Set(key)
-			v.itemDraggingNow = true
 			return
 		}
 		if v.dragSource.Peek() == key {

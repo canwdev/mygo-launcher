@@ -179,6 +179,17 @@ func (a *App) tab(guid string) *CategoryNode {
 	return nil
 }
 
+// hasTab reports whether guid names one of the pages, which tab answers with the
+// first one for a guid that names none.
+func (a *App) hasTab(guid string) bool {
+	for i := range a.store.Categories {
+		if a.store.Categories[i].GUID == guid {
+			return true
+		}
+	}
+	return false
+}
+
 // save writes the store, runtime stats included, and records the fingerprint
 // that keeps the watch from reading the file back as an edit made by hand.
 func (a *App) save() {

@@ -57,13 +57,12 @@ func (v *view) keyboard() {
 		ui.Shortcut(0, key, func() { v.gotoPage(page) })
 	}
 
-	tab := v.tab()
-	if tab == nil {
-		return
-	}
-	for i := 0; i < len(tab.Slots) && i < len(itemKeyKeys); i++ {
+	// Every letter of the sequence is taken, whatever the page holds: a page
+	// turned is no build, so the keys bound here outlive it, and a slot a page
+	// does not have chooses nothing (selectSlot says which slots there are).
+	for i, key := range itemKeyKeys {
 		index := i
-		ui.Shortcut(0, itemKeyKeys[i], func() { v.selectSlot(index) })
+		ui.Shortcut(0, key, func() { v.selectSlot(index) })
 	}
 }
 
@@ -96,10 +95,8 @@ func (v *view) gotoPage(index int) {
 	if v.hoveredTab != "" {
 		v.hoverIgnoredTab = v.hoveredTab
 	}
-	v.centerNav = true
 	v.setActiveTab(tabs[index].GUID)
 	v.selectFirstItem()
-	v.refresh()
 }
 
 // switchPageKey turns the page by delta, wrapping around.
