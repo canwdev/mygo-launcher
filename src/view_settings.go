@@ -136,7 +136,7 @@ func (v *view) settingsBody() {
 			}
 		})
 		ui.Box().Style(style.Width(1), style.NoShrink(true), style.Background(p.hairline))
-		ui.ScrollView().Key("settings-page-"+current.id).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20, 28, 28, 28), style.Gap(6)).Children(func() {
+		ui.ScrollView().Key("settings-page-"+current.id).TrackScroll(v.settingsScrollOf(current.id)).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20, 28, 28, 28), style.Gap(6)).Children(func() {
 			ui.Text(current.title).Style(style.FontSize(20), style.FontWeight(700), style.LetterSpacing(-0.3), style.Margin(0, 0, 6, 0))
 			switch current.id {
 			case "appearance":
@@ -151,6 +151,19 @@ func (v *view) settingsBody() {
 		})
 	})
 	v.titleDialog()
+}
+
+// settingsScrollOf is where a settings page is scrolled to, kept for the life of
+// the view: the page builds again whenever anything it shows changes — a switch,
+// the title dialog, the page itself — and a fresh list would put it back at the
+// top under the user.
+func (v *view) settingsScrollOf(id string) *ui.ScrollState {
+	st := v.settingsScroll[id]
+	if st == nil {
+		st = ui.NewScrollState()
+		v.settingsScroll[id] = st
+	}
+	return st
 }
 
 // settingsNavItem is a page in the settings sidebar; clicking it shows that

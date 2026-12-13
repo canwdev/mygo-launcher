@@ -21,7 +21,7 @@ type searchHit struct {
 func (v *view) openSearch() {
 	v.searchOpen.Set(true)
 	v.searchQuery.Set("")
-	v.searchChosen = 0
+	v.searchChosen.Set(0)
 	// The overlay's layer is made while the view builds, so opening it asks
 	// for a build.
 	v.refresh()
@@ -108,26 +108,22 @@ func (v *view) search() {
 						switch k.Key {
 						case ui.KeyDown:
 							if len(hits) > 0 {
-								v.searchChosen = min(v.searchChosen+1, len(hits)-1)
-								v.refresh()
+								v.searchChosen.Set(min(v.searchChosen.Peek()+1, len(hits)-1))
 							}
 							return true
 						case ui.KeyUp:
-							v.searchChosen = max(v.searchChosen-1, 0)
-							v.refresh()
+							v.searchChosen.Set(max(v.searchChosen.Peek()-1, 0))
 							return true
 						case ui.KeyEnter:
-							v.launchHit(hits, v.searchChosen)
+							v.launchHit(hits, min(v.searchChosen.Peek(), len(hits)-1))
 							return true
 						}
 						return false
 					}).Ref(&v.searchInput).AutoFocus().
-					Style(s.FontSize(14), s.Grow(1), s.MinWidth(0), s.PaddingStart(34), s.PaddingEnd(func() float32 {
-						if query.Get() != "" {
-							return 30
-						}
-						return 10
-					}()), s.Background(s.Transparent))
+					// The end padding leaves room for the clear button, which
+					// shows with the query: it is a constant, not a function,
+					// as a style resolved outside a binding is read once.
+					Style(s.FontSize(14), s.Grow(1), s.MinWidth(0), s.PaddingStart(34), s.PaddingEnd(30), s.Background(s.Transparent))
 
 				ui.Icon(iconSearch).Style(s.Width(14), s.Height(14), s.TextColor(p.muted), s.Position(s.Absolute), s.Left(11), s.Top(12)).IgnoreInput(true)
 				ui.Show(func() bool { return query.Get() != "" }, func() {
@@ -137,7 +133,7 @@ func (v *view) search() {
 					).KeepFocus().FocusRing(false).Label(m.Clear())
 					x.OnClick(func() {
 						v.searchQuery.Set("")
-						v.searchChosen = 0
+						v.searchChosen.Set(0)
 					})
 					x.Children(func() {
 						ui.Box().Style(
@@ -157,18 +153,19 @@ func (v *view) search() {
 				if len(hits) == 0 && strings.TrimSpace(query.Get()) == "" {
 					return
 				}
-				if v.searchChosen >= len(hits) {
-					v.searchChosen = max(0, len(hits)-1)
-				}
 				if len(hits) == 0 {
 					ui.Text(m.NoResults()).Style(s.FontSize(12), s.TextColor(p.muted), s.Padding(12))
 					return
 				}
-				// The list is as tall as its rows, up to a screenful.
+				// The list is as tall as its rows, up to a screenful. The
+				// choice is capped here, not written: a shorter list shows the
+				// last row chosen rather than none, and the rows read the
+				// signal so the arrows change a binding, not the list.
 				maxRows := min(len(hits), 8)
+				last := max(0, len(hits)-1)
 				ui.Column().Style(s.Gap(1)).Children(func() {
 					for i := 0; i < maxRows; i++ {
-						v.searchRow(hits[i], i)
+						v.searchRow(hits[i], i, last)
 					}
 				})
 			})
@@ -177,20 +174,34 @@ func (v *view) search() {
 }
 
 // searchRow is one result: the item runs when its row is clicked, and the
-// crosshair on the right brings it into view in its tab.
-func (v *view) searchRow(hit searchHit, index int) {
+// crosshair on the right brings it into view in its tab. Whether it is the
+// chosen row is a binding over the choice's signal, so an arrow key changes
+// paint and nothing else: the rows, the field and its caret stay as they are.
+// last caps the choice at the rows there are, for a shorter list.
+func (v *view) searchRow(hit searchHit, index, last int) {
 	p := v.pal
-	chosen := index == v.searchChosen
+	chosen := func() bool { return min(v.searchChosen.Get(), last) == index }
 	row := ui.Row().Style(
 		s.Height(40), s.Padding(0, 10), s.Gap(10), s.Radius(8), s.Align(s.Center),
+		s.Background(func() s.Color {
+			if chosen() {
+				return p.accent
+			}
+			return s.Color{}
+		}),
 		s.Hover(s.Background(p.hover)),
 	)
-	if chosen {
-		row.Style(s.Background(p.accent))
+	text := func() s.Color {
+		if chosen() {
+			return p.onAccent
+		}
+		return p.text
 	}
-	textColor, muted := p.text, p.muted
-	if chosen {
-		textColor, muted = p.onAccent, p.onAccent.Alpha(0.75)
+	muted := func() s.Color {
+		if chosen() {
+			return p.onAccent.Alpha(0.75)
+		}
+		return p.muted
 	}
 	row.OnClick(func() {
 		v.launchHit(v.searchHits(), index)
@@ -199,24 +210,27 @@ func (v *view) searchRow(hit searchHit, index int) {
 		if item := v.app.item(hit.guid); item != nil {
 			v.itemIcon(item, 18, false, v.app.isMissing(item.GUID))
 		}
-		ui.Text(hit.name).Style(s.SingleLine(true), s.FontSize(14), s.TextColor(textColor), s.Grow(1))
+		ui.Text(hit.name).Style(s.SingleLine(true), s.FontSize(14), s.TextColor(text), s.Grow(1))
 		where := hit.path
 		if where == "" {
 			where = hit.tabName
 		}
 		ui.Text(where).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(muted), s.MaxWidth(s.Percent(35)))
 		m := v.msgs()
-		locate := iconButton(iconCross, 13, textColor, m.LocateInTab())
+		locate := iconButton(iconCross, 13, p.text, m.LocateInTab())
 		locate.Tooltip(m.LocateIn(hit.tabName))
 		locate.OnClick(func() { v.locateItem(hit.guid, hit.tabGUID) })
 		// The crosshair shows on the row the pointer rests on, and on the one
-		// chosen.
-		locate.Style(ui.LiveOpacity(float32(0)))
-		if chosen {
-			locate.Style(ui.LiveOpacity(float32(1)))
-		} else {
-			locate.Style(s.Hover(ui.LiveOpacity(float32(1))))
-		}
+		// chosen. It is a plain opacity, not ui.LiveOpacity: a state's
+		// attributes must be constants (LiveOpacity inside s.Hover panics),
+		// and nothing here is animated.
+		locate.Style(s.Opacity(func() float64 {
+			if chosen() {
+				return 1
+			}
+			return 0
+		}))
+		locate.Style(s.Hover(s.Opacity(1)))
 	})
 }
 

@@ -231,6 +231,20 @@ func (a *App) refresh() {
 	}
 }
 
+// invalidate repaints the windows without building the view again: for a change
+// only drawing shows, as the background picture's opacity, or one the window
+// itself paints, as its own opacity. A build would take the control the user is
+// dragging out from under the pointer, which is why a slider's change comes
+// here rather than to refresh.
+func (a *App) invalidate() {
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+	if a.settingsWin != nil {
+		a.settingsWin.Invalidate()
+	}
+}
+
 // dispatch runs fn on the main thread, where the store and the view live.
 // Goroutines hand everything they change over through it. Without a window,
 // as in tests, it runs at once.

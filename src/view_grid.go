@@ -89,7 +89,10 @@ func (v *view) gridBody(tab *CategoryNode) {
 	m := v.icons()
 	m.titleBox = titleRoom(m.gridFont)
 	pv := v.pageState(tab)
-	size := c.Size().Get()
+	// The build reads the window's size already (view.build), so here is one
+	// read that must not subscribe again: a For row runs outside the tracking
+	// that would follow it.
+	size := c.Size().Peek()
 	room := size.Width - gridMargin[1] - gridMargin[3]
 	pv.gridCols = max(1, int(math.Floor(float64(room/m.cellWidth))))
 	// The columns share the room the page gives them, so a cell is as wide as

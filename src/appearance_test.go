@@ -367,3 +367,105 @@ func TestPrefsTolerateBOM(t *testing.T) {
 		t.Fatalf("the preferences must read through the BOM, got %+v", prefs)
 	}
 }
+
+// TestSettingsSliderDragDoesNotRebuild 验证拖窗口透明度的滑块不会重建设置页：
+// 重建会把正在拖的滑块换成新的，拖动当场断掉（真窗口里就是这个手感）。
+func TestSettingsSliderDragDoesNotRebuild(t *testing.T) {
+	_, v, _ := newTestView(t, 720, 460)
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Appearance")
+
+	slider, ok := settings.AccessByRole(ui.RoleSlider, "Window opacity")
+	if !ok {
+		t.Fatalf("the appearance page must show the window's opacity, texts %q", settings.Texts())
+	}
+	rev := v.structRev.Peek()
+	y := slider.Bounds.Y + slider.Bounds.H/2
+	x := slider.Bounds.X + 6
+	settings.PressButton(ui.Point{X: x, Y: y}, 0, 1)
+	for i := 0; i < 4; i++ {
+		x += slider.Bounds.W / 8
+		settings.MoveTo(ui.Point{X: x, Y: y})
+	}
+	settings.ReleaseButton(ui.Point{X: x, Y: y}, 0)
+
+	if got := v.structRev.Peek(); got != rev {
+		t.Fatalf("dragging the slider must not build the settings again, rev %d to %d", rev, got)
+	}
+	if v.prefs.WindowOpacity == 1 {
+		t.Fatal("the drag must write the opacity")
+	}
+	if got := loadPrefs().WindowOpacity; got != v.prefs.WindowOpacity {
+		t.Fatalf("the opacity must be kept, got %v", got)
+	}
+}
+
+// TestSettingsPageKeepsItsScroll 验证设置页重建之后仍停在原处：改一个开关、开一个
+// 对话框都会重建这一页，不该把用户弹回顶部。
+func TestSettingsPageKeepsItsScroll(t *testing.T) {
+	_, v, _ := newTestView(t, 720, 460)
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Appearance")
+	// A short window, so the page scrolls.
+	settings.Resize(780, 420)
+	settings.Frame()
+
+	settings.Wheel(ui.Point{X: 500, Y: 300}, 0, 300, false, 0)
+	st := v.settingsScrollOf("appearance")
+	if st.Y() == 0 {
+		t.Fatalf("the page must scroll, Y=%v MaxY=%v", st.Y(), st.MaxY())
+	}
+	was := st.Y()
+	row, ok := settings.Find("Icon size")
+	if !ok {
+		t.Fatalf("the page must list the icon sizes, texts %q", settings.Texts())
+	}
+
+	// Turning a switch builds the page again.
+	if err := settings.Click("Toggle fitting item names"); err != nil {
+		t.Fatalf("turn the switch: %v", err)
+	}
+	if got := v.settingsScrollOf("appearance").Y(); got != was {
+		t.Fatalf("the rebuild must keep the page where it was, %v to %v", was, got)
+	}
+	again, ok := settings.Find("Icon size")
+	if !ok || again.Y != row.Y {
+		t.Fatalf("the row must stay in place after the rebuild, %+v to %+v", row, again)
+	}
+}
+
+// TestSettingsSwitchShowsOnlyItsTrack 验证开关行里只有轨道：行本身已经写着这项叫
+// 什么，ui.Switch 的 label 会再画一遍文字（曾经出现在轨道右边）。
+func TestSettingsSwitchShowsOnlyItsTrack(t *testing.T) {
+	_, v, _ := newTestView(t, 720, 460)
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Appearance")
+
+	sw, ok := settings.AccessByRole(ui.RoleSwitch, "Toggle fitting item names")
+	if !ok {
+		t.Fatalf("the switch must keep its accessible name, texts %q", settings.Texts())
+	}
+	if sw.Bounds.W > 40 {
+		t.Fatalf("the switch must be its track alone, bounds %+v", sw.Bounds)
+	}
+}
+
+// TestWindowBackgroundColor 验证窗口首帧前的底色跟着外观：没有它，系统会在视图
+// 建出来之前露一段白，启动看着像白屏。
+func TestWindowBackgroundColor(t *testing.T) {
+	cases := []struct {
+		prefs uiPrefs
+		want  string
+	}{
+		{uiPrefs{Theme: "auto"}, "light-dark(#ffffff, #141416)"},
+		{uiPrefs{Theme: ""}, "light-dark(#ffffff, #141416)"},
+		{uiPrefs{Theme: "light"}, "#ffffff"},
+		{uiPrefs{Theme: "dark"}, "#141416"},
+		{uiPrefs{Theme: "dark", WindowMaterial: "mica"}, ""},
+	}
+	for _, c := range cases {
+		if got := windowBackgroundColor(c.prefs); got != c.want {
+			t.Fatalf("background for %+v = %q, want %q", c.prefs, got, c.want)
+		}
+	}
+}

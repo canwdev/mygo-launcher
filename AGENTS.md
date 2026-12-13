@@ -78,6 +78,15 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
   里 `view.refresh`）——`Invalidate` 在 1.0 只重画、不再跑视图，消息条与运行状态都靠这一次重建。
 - **测试的 Tester 打开了就是一个窗口**：同一个 view 上同时有两棵在跑的树时，消息条只被先建的
   那棵取走。换 Tester 前先 `tt.Close()`（`view_test.go` 的 `TestItemMenuReportsMissingFileActions`）。
+- **样式状态只能是常量**：`s.Hover(...)`、`s.Pressed(...)`、`s.Enter(...)` 里的属性必须是常量，
+  把 `ui.LiveOpacity` 这类活值放进去会 panic（`style: ui.LiveOpacity inside s.Hover`）——搜索
+  结果行曾因此在真窗口里一输入内容就闪退。要「悬停时出现」就用 `s.Opacity(0)` +
+  `s.Hover(s.Opacity(1))`，两者都是常量。
+- **滑块这类连续控件只重画，不重建**：拖动时一次 `refresh()` 会把控件换成新元素，拖动当场断
+  掉。改的只是「画出来的东西」（背景图透明度、窗口自己画的透明度）就走 `App.invalidate`
+  （`window_opacity.go`），别走 `App.refresh`。
+- **窗口首帧前要有底色**：`mygo.NewWindow` 拿 `BackgroundColor: windowBackgroundColor(prefs)`
+  （`src/theme.go`），否则视图建出来之前系统露一段白，看着像白屏启动。有材质时不设，露出材质。
 
 
 ### 配色与主题
@@ -271,10 +280,12 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 
 ### 绘制与内存
 
-`main()` 在开窗前按 `ui-state.json` 的 `gpu` 设 `MYGO_GPU`（默认 `0`，内存绘制；显式环境变量
-优先），切换后要新进程才生效，所以设置里一动开关就 `relaunchApp()`（`src/view_settings.go` 的
-包级变量，测试里替换成计数器，同背景材质）。这个窗口小、变化少，软件绘制可接受：常驻约 40MB，
-GPU 约 86MB。窗口离屏（关到托盘、自动隐藏）时 `releaseMemory` 调 `debug.FreeOSMemory`。
+`main()` 在开窗前按 `ui-state.json` 的 `gpu` 设 `MYGO_GPU`（**默认 `1`**，显卡绘制；关掉是内存
+绘制、占用低一些；显式环境变量优先），切换后要新进程才生效，所以设置里一动开关就
+`relaunchApp()`（`src/view_settings.go` 的包级变量，测试里替换成计数器，同背景材质）。`gpu` 在
+`ui-state.json` 里不 omitempty：默认值是「真」，键省略会被读成「真」，关掉必须显式写 `false`。
+内存绘制时这个窗口常驻约 40MB，GPU 约 86MB。窗口离屏（关到托盘、自动隐藏）时 `releaseMemory`
+调 `debug.FreeOSMemory`。
 
 ### 多语言
 
@@ -295,6 +306,10 @@ GPU 约 86MB。窗口离屏（关到托盘、自动隐藏）时 `releaseMemory` 
   640×420），`StateKey: "settings-sections"`，无最大/最小化，标题「设置 - <标题>」。
 - 左侧 180 DIP 导航 + 右侧内容页，当前页存在 `view.settingsPage`。`app.win` 为 nil 时
   `openSettings` 返回，测试用 `ui.NewTester(v.settingsView, 780, 640)` + `openSettingsPage`。
+- **每一页的滚动位置存在 `view.settingsScroll`**（按页 id，`settingsScrollOf`）：这一页会因为
+  任何显示的东西变了而重建（一个开关、一个对话框），新列表默认回到顶部，那会把用户弹回去。
+- 开关用 `switchOn`（`ui_bindings.go`）：`ui.Switch` 的 label 会被画成轨道右边的文字，而行本身
+  已经写着这项叫什么，所以 label 只作无障碍名（`ui.Switch(on, "").Label(label)`）。
 - `App.refresh` 请主窗口的视图重建一次（`win.Update` 里 `v.refresh`），设置窗口跟着重画；
   1.0 的 `Invalidate` 只重画、不跑视图。页面：外观（第一张卡不设小标题：语言、主题、强调色、
   背景材质、窗口透明度、背景与背景透明度；第二张小标题「自定义」：图标大小、程序图标、窗口标题）、

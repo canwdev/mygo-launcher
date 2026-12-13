@@ -69,8 +69,10 @@ type view struct {
 	material bool
 
 	// settingsPage is the page the settings sidebar shows; empty shows the
-	// first one.
-	settingsPage string
+	// first one. settingsScroll keeps where each page is scrolled to, by page
+	// id, as the page builds again whenever anything it shows changes.
+	settingsPage   string
+	settingsScroll map[string]*ui.ScrollState
 
 	// dragHoverTab is the page an item being dragged rests on, and
 	// dragHoverSince when it came to rest there: the page shows itself after
@@ -288,7 +290,7 @@ type view struct {
 	// typing filters without a build. searchChosen is the row the keys chose.
 	searchOpen   *ui.Signal[bool]
 	searchQuery  *ui.Signal[string]
-	searchChosen int
+	searchChosen *ui.Signal[int]
 	searchInput  ui.Element
 	searchScroll *ui.ScrollState
 	searchSel    *ui.Signal[string]
@@ -311,6 +313,7 @@ func newView(app *App) *view {
 		pickerOpen:        ui.NewSignal(false),
 		searchOpen:        ui.NewSignal(false),
 		searchQuery:       ui.NewSignal(""),
+		searchChosen:      ui.NewSignal(0),
 		customAccentOpen:  ui.NewSignal(false),
 		shortcutRecording: ui.NewSignal(false),
 		shortcutDraft:     ui.NewSignal(""),
@@ -326,6 +329,7 @@ func newView(app *App) *view {
 		chipDragging:      ui.NewSignal(""),
 		launchAt:          map[string]time.Time{},
 		fileOver:          map[string]bool{},
+		settingsScroll:    map[string]*ui.ScrollState{},
 		editName:          ui.NewSignal(""),
 		editPath:          ui.NewSignal(""),
 		editArgs:          ui.NewSignal(""),

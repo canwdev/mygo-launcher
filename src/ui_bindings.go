@@ -13,7 +13,7 @@ import "github.com/egoist/mygo/ui"
 // onChange runs after it.
 func switchTo(p *bool, label string, onChange func()) ui.Element {
 	sig := ui.NewSignal(*p)
-	return ui.Switch(sig, label).OnChange(func() {
+	return switchOn(sig, label).OnChange(func() {
 		*p = sig.Peek()
 		onChange()
 	})
@@ -22,7 +22,15 @@ func switchTo(p *bool, label string, onChange func()) ui.Element {
 // switchFunc is a switch on a value that functions read and write.
 func switchFunc(get func() bool, label string, onChange func(bool)) ui.Element {
 	sig := ui.NewSignal(get())
-	return ui.Switch(sig, label).OnChange(func() { onChange(sig.Peek()) })
+	return switchOn(sig, label).OnChange(func() { onChange(sig.Peek()) })
+}
+
+// switchOn is a switch of the track's own width whose label is its accessible
+// name, not text beside it: the settings row already says what it turns, and
+// ui.Switch's label would be drawn a second time. An empty label also gives it
+// the look of a track alone.
+func switchOn(on *ui.Signal[bool], label string) ui.Element {
+	return ui.Switch(on, "").Label(label)
 }
 
 // sliderTo is a slider on a field, which follows it as the user moves it.

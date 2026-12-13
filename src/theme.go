@@ -44,6 +44,25 @@ var accentPresets = []struct {
 // defaultAccent is the preset used when none is chosen: --bang-1.
 const defaultAccent = "bang-1"
 
+// windowBackgroundColor is what a window paints before its first frame, so that
+// opening it is not a white flash: the palette's background for the appearance
+// the preference asks for ("auto" follows the system, what MyGo's light-dark()
+// resolves to), and nothing — the material's own — when a material is behind
+// the window.
+func windowBackgroundColor(p uiPrefs) string {
+	if p.WindowMaterial != "" {
+		return ""
+	}
+	const light, dark = "#ffffff", "#141416"
+	switch p.Theme {
+	case "light":
+		return light
+	case "dark":
+		return dark
+	}
+	return "light-dark(" + light + ", " + dark + ")"
+}
+
 func paletteFor(t *ui.Theme, accent string) palette {
 	p := palette{dark: t.Dark}
 	if t.Dark {
@@ -171,7 +190,9 @@ func paletteOf(accent string) palette {
 // window, which paints it part see-through (see view.windowFill).
 func applyPalette(accent string) palette {
 	c := ui.Current()
-	t := *c.Theme()
+	// It runs once, before the body, and sets what the window draws with: the
+	// theme is read on purpose, not to follow it.
+	t := *ui.Untrack(func() *ui.Theme { return c.Theme() })
 	p := paletteFor(&t, accent)
 	// Every accent the theme knows follows the palette: MyGo's own defaults
 	// would otherwise show up on a pressed or hovered button, and in a window

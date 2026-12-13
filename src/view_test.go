@@ -172,6 +172,38 @@ func TestViewSearch(t *testing.T) {
 	}
 }
 
+// TestViewSearchListsEveryHit 验证命中不止一条时每条都画出来：结果行的「定位」
+// 十字只在悬停或选中时出现，它的样式是常量（ui.LiveOpacity 放进 s.Hover 会
+// panic，曾经在真窗口里输入内容就闪退）。
+func TestViewSearchListsEveryHit(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	v.openSearch()
+	tt.Frame()
+	tt.Type("a")
+
+	hits := v.searchHits()
+	if len(hits) < 2 {
+		t.Fatalf("the query must find both items, hits %+v", hits)
+	}
+	for _, hit := range hits {
+		if !tt.HasText(hit.name) {
+			t.Fatalf("every hit must show, %q is missing, texts %q", hit.name, tt.Texts())
+		}
+	}
+	// Choosing another row is a property of the rows, not a rebuild.
+	rev := v.structRev.Peek()
+	tt.Key(0, ui.KeyDown)
+	if v.searchChosen.Peek() != 1 {
+		t.Fatalf("Down must choose the second hit, chosen %d", v.searchChosen.Peek())
+	}
+	if got := v.structRev.Peek(); got != rev {
+		t.Fatalf("an arrow key must move the choice without building, rev %d to %d", rev, got)
+	}
+	if !tt.HasText("Beta") {
+		t.Fatalf("the rows must stay after choosing, texts %q", tt.Texts())
+	}
+}
+
 // TestViewTabsAddRename 验证页面的增、改名与切换。
 func TestViewTabsAddRename(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
@@ -688,12 +720,13 @@ func TestTrayOnlyNeedsBackgroundAtStartup(t *testing.T) {
 	}
 }
 
-// TestViewSettingsTogglesGPU 验证设置里的 GPU 绘制开关写回 ui-state.json、默认关闭，
-// 换绘图方式要重启才生效，所以开关一动就重启程序。
+// TestViewSettingsTogglesGPU 验证设置里的 GPU 绘制开关写回 ui-state.json、默认开启，
+// 换绘图方式要重启才生效，所以开关一动就重启程序。关掉的值必须写进文件：默认值也是
+// 布尔真时，omitempty 会让「关」在下次启动时变回「开」。
 func TestViewSettingsTogglesGPU(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
-	if v.prefs.GPU {
-		t.Fatal("drawing in memory must be the default")
+	if !v.prefs.GPU {
+		t.Fatal("drawing with the GPU must be the default")
 	}
 	old := relaunchApp
 	relaunched := 0
@@ -705,8 +738,8 @@ func TestViewSettingsTogglesGPU(t *testing.T) {
 	if err := settings.Click("Toggle GPU drawing"); err != nil {
 		t.Fatalf("toggle GPU drawing: %v", err)
 	}
-	if !v.prefs.GPU || !loadPrefs().GPU {
-		t.Fatal("the GPU preference must be kept")
+	if v.prefs.GPU || loadPrefs().GPU {
+		t.Fatal("turning the GPU off must be kept, even though it is the default")
 	}
 	if relaunched != 1 {
 		t.Fatalf("the app must restart itself once, restarted %d times", relaunched)

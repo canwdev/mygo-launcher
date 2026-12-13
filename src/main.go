@@ -33,9 +33,10 @@ func main() {
 	prepareDataBase()
 	prefs := loadPrefs()
 
-	// The renderer is chosen when the window opens: draw in memory unless the
-	// GPU drawing preference, off by default, asks for the GPU. MYGO_GPU still
-	// overrides the preference for development.
+	// The renderer is chosen when the window opens: draw with the graphics card
+	// unless the GPU drawing preference, on by default, asks for memory to keep
+	// the footprint low. MYGO_GPU still overrides the preference for
+	// development.
 	if os.Getenv("MYGO_GPU") == "" {
 		if prefs.GPU {
 			_ = os.Setenv("MYGO_GPU", "1")
@@ -102,6 +103,11 @@ func main() {
 			Height:    defaultWindowHeight,
 			MinWidth:  420,
 			MinHeight: 300,
+			// What the window paints until its first frame: without it the
+			// system's white shows for as long as the view takes to build,
+			// which reads as a white screen at startup. A window with a
+			// material behind it paints the material instead.
+			BackgroundColor: windowBackgroundColor(v.prefs),
 			// A remembered size, position and maximized state are applied on
 			// top of these, from window-state.json.
 			StateKey: windowStateKey,

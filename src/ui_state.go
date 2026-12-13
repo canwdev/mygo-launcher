@@ -22,8 +22,10 @@ type uiPrefs struct {
 	// two. It is off unless the settings turn it on.
 	ItemNameFit bool `json:"item_name_fit,omitempty"`
 	// GPU draws with the graphics card; off draws in memory to keep the
-	// footprint low. The renderer is chosen when the window opens.
-	GPU bool `json:"gpu,omitempty"`
+	// footprint low. The renderer is chosen when the window opens. No omitempty:
+	// the default is on, and a file that omits the key must keep it on, so
+	// turning it off has to be written.
+	GPU bool `json:"gpu"`
 	// WheelPages switches pages with the wheel instead of scrolling lists and
 	// grids; it is on unless the settings turn it off.
 	WheelPages bool `json:"wheel_pages"`
@@ -62,6 +64,7 @@ type uiPrefs struct {
 func defaultPrefs() uiPrefs {
 	return uiPrefs{
 		Theme:             "auto",
+		GPU:               true,
 		Language:          "auto",
 		IconSize:          "medium",
 		WheelPages:        true,

@@ -139,7 +139,10 @@ func (v *view) itemActionsButton() {
 // It keeps only that room, so a small window shows as many fields as it can.
 func dialogBodyMax() float32 {
 	c := ui.Current()
-	size := c.Size().Get()
+	// A dialog is built in its own layer, outside the body's tracking: the
+	// build's read of the size is what rebuilds it on a resize, so this one
+	// only takes the value.
+	size := c.Size().Peek()
 	return max(140, size.Height-170)
 }
 
@@ -148,8 +151,11 @@ func dialogBodyMax() float32 {
 // margins and padding.
 func dialogWidth(preferred float32) float32 {
 	c := ui.Current()
-	size := c.Size().Get()
-	return min(preferred, size.Width-c.Theme().Space(20))
+	size := c.Size().Peek()
+	// The theme's spacing is wanted here, not followed: a theme change builds
+	// the body again anyway.
+	space := ui.Untrack(func() float32 { return c.Theme().Space(20) })
+	return min(preferred, size.Width-space)
 }
 
 // itemDialogFields builds the editable fields of the item dialog.
