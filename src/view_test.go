@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,6 +203,111 @@ func TestViewSearchListsEveryHit(t *testing.T) {
 	if !tt.HasText("Beta") {
 		t.Fatalf("the rows must stay after choosing, texts %q", tt.Texts())
 	}
+}
+
+// TestViewSearchKeysWalkTheWholeList 验证方向键走到结果列表的末尾时列表自己
+// 滚动：命中比一屏多时，后面的行不再够不着。
+func TestViewSearchKeysWalkTheWholeList(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	addFillerItems(t, app, 14)
+	tt.Frame()
+	v.openSearch()
+	tt.Frame()
+	tt.Type("hit")
+	tt.Frame()
+
+	hits := v.searchHits()
+	if len(hits) <= searchListRows {
+		t.Fatalf("the query must find more than a screenful, got %d", len(hits))
+	}
+	if len(v.searchRows) != len(hits) {
+		t.Fatalf("every hit must be a row, rows %d of %d", len(v.searchRows), len(hits))
+	}
+	// The list's viewport, as it shows the rows: where the first one is, and
+	// as tall as it was given.
+	top := v.searchRows[0].Bounds().Y
+	height := v.searchListH
+	if h := v.searchRows[0].Bounds().H; h <= 0 || height <= 0 {
+		t.Fatalf("the rows must be laid out, row %+v list %v", v.searchRows[0].Bounds(), height)
+	}
+
+	for range len(hits) - 1 {
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+	}
+	if got := v.searchChosen.Peek(); got != len(hits)-1 {
+		t.Fatalf("the keys must reach the last hit, chosen %d of %d", got, len(hits))
+	}
+	last := v.searchRows[len(v.searchRows)-1].Bounds()
+	if last.Y+last.H > top+height+0.5 {
+		t.Fatalf("the list must scroll the last row into view, row %+v in [%v, %v]", last, top, top+height)
+	}
+	if first := v.searchRows[0].Bounds(); first.Y+first.H > top {
+		t.Fatalf("the first row must scroll out of the list, row %+v under %v", first, top)
+	}
+	if top+height > 460 {
+		t.Fatalf("the list must stay inside the window, its foot at %v", top+height)
+	}
+}
+
+// TestViewSearchHoverChoosesOneRow 验证指针停在结果行上就选中它：旧版只有选中
+// 的一行带底色，悬停再画一层会和键盘选中的行同时亮，看着像选了两行。
+func TestViewSearchHoverChoosesOneRow(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	v.openSearch()
+	tt.Frame()
+	tt.Type("a")
+	tt.Frame()
+
+	hits := v.searchHits()
+	if len(hits) < 2 {
+		t.Fatalf("the query must find both items, hits %+v", hits)
+	}
+	row := v.searchRows[1].Bounds()
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
+	tt.Frame()
+	if got := v.searchChosen.Peek(); got != 1 {
+		t.Fatalf("the pointer must choose the row it rests on, chosen %d", got)
+	}
+	// The keys move the choice off the row under the pointer, and the row it
+	// left paints nothing: one accent fill, not two.
+	tt.Key(0, ui.KeyUp)
+	tt.Frame()
+	if got := v.searchChosen.Peek(); got != 0 {
+		t.Fatalf("Up must move the choice off the hovered row, chosen %d", got)
+	}
+	img := tt.Image()
+	accent := v.pal.accent
+	filled := 0
+	for _, r := range v.searchRows {
+		b := r.Bounds()
+		if b.W == 0 {
+			continue
+		}
+		// The row's own fill, low at its left edge: the icon and the name sit
+		// in the middle of it.
+		pr, pg, pb, _ := img.At(int(b.X)+12, int(b.Y)+int(b.H)-5).RGBA()
+		if uint8(pr>>8) == accent.R && uint8(pg>>8) == accent.G && uint8(pb>>8) == accent.B {
+			filled++
+		}
+	}
+	if filled != 1 {
+		t.Fatalf("one row must wear the accent, got %d", filled)
+	}
+}
+
+// addFillerItems puts n extra items named "Hit 00"… in the first tab: more
+// cells than one screen of the grid holds, and more search hits than the
+// results list shows at once.
+func addFillerItems(t *testing.T, app *App, n int) {
+	t.Helper()
+	slots := app.store.Categories[0].Slots
+	for i := range n {
+		guid := fmt.Sprintf("hit-%02d", i)
+		app.store.Apps[guid] = &AppItem{GUID: guid, Name: fmt.Sprintf("Hit %02d", i), Path: "C:/tools/hit.exe"}
+		slots = append(slots, ptrString(guid))
+	}
+	app.store.Categories[0].Slots = slots
 }
 
 // TestViewTabsAddRename 验证页面的增、改名与切换。
@@ -2239,5 +2345,45 @@ func TestViewTabDragReorders(t *testing.T) {
 	if app.store.Categories[0].Name != "Second" || app.store.Categories[1].Name != "Default" {
 		t.Fatalf("tabs = %q, %q, want the dragged tab first",
 			app.store.Categories[0].Name, app.store.Categories[1].Name)
+	}
+}
+
+// TestViewMenuScrollsWhenTallerThanTheWindow 验证比窗口留给它的地方还高的右键
+// 菜单被切成那段高度并滚动：以前最后几行画在面板底色外面，还画到窗口外面去，
+// 菜单看着像被切断的半截。
+func TestViewMenuScrollsWhenTallerThanTheWindow(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	addFillerItems(t, app, 18) // enough cells that a press lands in the middle
+	v.refresh()
+	tt.Frame()
+
+	// A press around the middle: the menu has no room below it, and less
+	// above it.
+	tt.RightClickAt(ui.Point{X: 300, Y: 230})
+	tt.Frame()
+	first, ok := tt.Find("Edit")
+	if !ok {
+		t.Fatalf("the menu must open, texts %q", tt.Texts())
+	}
+	last, ok := tt.Find("Properties")
+	if !ok {
+		t.Fatalf("the menu must hold every entry, texts %q", tt.Texts())
+	}
+	if last.Y+last.H <= 460 {
+		t.Fatalf("the menu must be taller than the room it has, last %+v", last)
+	}
+
+	// The keys walk to the last entry, and the panel scrolls to show it: the
+	// menu keeps the room it was given rather than spilling out of it.
+	for range 8 {
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+	}
+	last, _ = tt.Find("Properties")
+	if last.Y+last.H > 460 {
+		t.Fatalf("the last entry must scroll into the window, got %+v", last)
+	}
+	if again, _ := tt.Find("Edit"); again.Y >= first.Y {
+		t.Fatalf("the first entry must scroll up, %+v to %+v", first, again)
 	}
 }

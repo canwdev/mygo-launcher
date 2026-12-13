@@ -18,10 +18,20 @@ type searchHit struct {
 	tabName string
 }
 
+// The list of results keeps a screenful of rows and scrolls for the rest, so
+// that the keys reach every hit: a row is searchRowHeight tall with a gap of
+// one, and the list stops at searchListRows of them.
+const (
+	searchRowHeight = 40
+	searchRowPitch  = searchRowHeight + 1
+	searchListRows  = 8
+)
+
 func (v *view) openSearch() {
 	v.searchOpen.Set(true)
 	v.searchQuery.Set("")
 	v.searchChosen.Set(0)
+	v.searchScroll.ScrollTo(0, 0)
 	// The overlay's layer is made while the view builds, so opening it asks
 	// for a build.
 	v.refresh()
@@ -108,11 +118,11 @@ func (v *view) search() {
 						switch k.Key {
 						case ui.KeyDown:
 							if len(hits) > 0 {
-								v.searchChosen.Set(min(v.searchChosen.Peek()+1, len(hits)-1))
+								v.chooseHit(min(v.searchChosen.Peek()+1, len(hits)-1), len(hits)-1)
 							}
 							return true
 						case ui.KeyUp:
-							v.searchChosen.Set(max(v.searchChosen.Peek()-1, 0))
+							v.chooseHit(max(v.searchChosen.Peek()-1, 0), len(hits)-1)
 							return true
 						case ui.KeyEnter:
 							v.launchHit(hits, min(v.searchChosen.Peek(), len(hits)-1))
@@ -134,6 +144,7 @@ func (v *view) search() {
 					x.OnClick(func() {
 						v.searchQuery.Set("")
 						v.searchChosen.Set(0)
+						v.searchScroll.ScrollTo(0, 0)
 					})
 					x.Children(func() {
 						ui.Box().Style(
@@ -150,6 +161,9 @@ func (v *view) search() {
 			// it found, or says there is nothing.
 			ui.Dynamic(func() {
 				hits := v.searchHitsFor(query.Get())
+				// The rows of the last list go with it: the keys walk what
+				// shows now.
+				v.searchRows = v.searchRows[:0]
 				if len(hits) == 0 && strings.TrimSpace(query.Get()) == "" {
 					return
 				}
@@ -157,40 +171,80 @@ func (v *view) search() {
 					ui.Text(m.NoResults()).Style(s.FontSize(12), s.TextColor(p.muted), s.Padding(12))
 					return
 				}
-				// The list is as tall as its rows, up to a screenful. The
-				// choice is capped here, not written: a shorter list shows the
-				// last row chosen rather than none, and the rows read the
-				// signal so the arrows change a binding, not the list.
-				maxRows := min(len(hits), 8)
-				last := max(0, len(hits)-1)
-				ui.Column().Style(s.Gap(1)).Children(func() {
-					for i := 0; i < maxRows; i++ {
-						v.searchRow(hits[i], i, last)
-					}
+				// Every hit is a row of one scrolling list, not the first few
+				// of a column: the keys walk the whole list and scroll it to
+				// the row they choose (chooseHit). The choice itself is capped
+				// in the rows, not written, so a shorter list shows the last
+				// row chosen rather than none.
+				//
+				// The list shows whole rows: a row cut in half at its foot
+				// reads as a result that failed to load.
+				rows := min(searchListRows, len(hits))
+				if room := int(searchListMax()+1) / searchRowPitch; rows > room {
+					rows = room
+				}
+				height := float32(max(rows, 1))*searchRowPitch - 1
+				// Kept for the keys, which scroll the list to the row they
+				// choose, and for what says how much of it shows.
+				v.searchListH = height
+				ui.ScrollView().TrackScroll(v.searchScroll).
+					Style(s.Height(height), s.NoShrink(true)).Children(func() {
+					ui.Column().Style(s.Gap(1)).Children(func() {
+						for i := range hits {
+							v.searchRows = append(v.searchRows, v.searchRow(hits[i], i, len(hits)-1))
+						}
+					})
 				})
 			})
 		})
 	})
 }
 
+// searchListMax is how tall the list of results may be: the rows it keeps, or
+// what a small window leaves under the field and the dialog's margins.
+func searchListMax() float32 {
+	return max(120, ui.Current().Size().Peek().Height-190)
+}
+
+// chooseHit makes a result row the chosen one and brings it into view: the
+// rows below what the list shows are reached by the keys alone, so the list
+// scrolls to the row they land on. The rows are the ones the list built last,
+// which is this frame's.
+func (v *view) chooseHit(index, last int) {
+	index = max(0, min(index, last))
+	v.searchChosen.Set(index)
+	if index < len(v.searchRows) {
+		v.searchRows[index].ScrollIntoView(ui.ScrollIntoViewOptions{})
+	}
+}
+
 // searchRow is one result: the item runs when its row is clicked, and the
 // crosshair on the right brings it into view in its tab. Whether it is the
 // chosen row is a binding over the choice's signal, so an arrow key changes
 // paint and nothing else: the rows, the field and its caret stay as they are.
-// last caps the choice at the rows there are, for a shorter list.
-func (v *view) searchRow(hit searchHit, index, last int) {
+// The pointer chooses the row it rests on, as it chooses a cell of the grid,
+// so one row wears the accent whichever of the two put it there, and a hover
+// never lights a second one. last caps the choice at the rows there are, for a
+// shorter list.
+func (v *view) searchRow(hit searchHit, index, last int) ui.Element {
 	p := v.pal
 	chosen := func() bool { return min(v.searchChosen.Get(), last) == index }
 	row := ui.Row().Style(
-		s.Height(40), s.Padding(0, 10), s.Gap(10), s.Radius(8), s.Align(s.Center),
+		s.Height(searchRowHeight), s.Padding(0, 10), s.Gap(10), s.Radius(8), s.Align(s.Center),
 		s.Background(func() s.Color {
 			if chosen() {
 				return p.accent
 			}
 			return s.Color{}
 		}),
-		s.Hover(s.Background(p.hover)),
 	)
+	row.OnHover(func(in bool) {
+		// Only what the pointer comes onto chooses: a row it already rests on
+		// does not take the choice back from the keys.
+		if in && !chosen() {
+			v.searchChosen.Set(index)
+		}
+	})
 	text := func() s.Color {
 		if chosen() {
 			return p.onAccent
@@ -232,6 +286,7 @@ func (v *view) searchRow(hit searchHit, index, last int) {
 		}))
 		locate.Style(s.Hover(s.Opacity(1)))
 	})
+	return row
 }
 
 // launchHit runs a search result and closes the overlay.

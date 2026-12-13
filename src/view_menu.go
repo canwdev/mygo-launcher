@@ -68,6 +68,10 @@ func (v *view) menuPanel(parts *ui.MenuParts, panel ui.Element, entries []menuEn
 	panel.Style(
 		s.MinWidth(176), s.Padding(5), s.Radius(10),
 		s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline),
+		// A menu taller than the room it has scrolls, as MyGo's own menus do:
+		// without this its last rows paint past the panel's background and out
+		// of the window.
+		s.Overflow(s.Scroll),
 		s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.18)}),
 	)
 	for _, entry := range entries {

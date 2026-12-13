@@ -210,7 +210,7 @@ func TestThemeAccentStates(t *testing.T) {
 	var theme ui.Theme
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		applyPalette("#ff0000")
+		applyPalette("#ff0000", "")
 		theme = *c.Theme()
 	}, 200, 120)
 	tt.Frame()
@@ -232,12 +232,13 @@ func TestTooltipsFollowTheTheme(t *testing.T) {
 	newTestApp(t)
 	for _, dark := range []bool{false, true} {
 		var theme ui.Theme
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
 		tt := ui.NewTester(func() {
 			c := ui.Current()
-			th := *c.Theme()
-			th.Dark = dark
-			c.SetTheme(&th)
-			applyPalette("")
+			applyPalette("", mode)
 			theme = *c.Theme()
 		}, 200, 120)
 		tt.Frame()
@@ -342,6 +343,68 @@ func TestSettingsShowsAppearanceRows(t *testing.T) {
 	settings.Frame()
 	if !settings.HasText("Background opacity") {
 		t.Fatalf("a chosen picture must show its opacity, texts %q", settings.Texts())
+	}
+}
+
+// TestViewFollowsTheAppearance 验证选定的明暗真的换到两个窗口上：主窗口的内容
+// 底色随偏好变深变浅，设置窗口也是同一套主题（它自己的窗口，自己的 Theme）。
+func TestViewFollowsTheAppearance(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	dark := func(img *image.RGBA, x, y int) bool {
+		r, g, b, _ := img.At(x, y).RGBA()
+		return r < 0x8080 && g < 0x8080 && b < 0x8080
+	}
+
+	// The page's own background, away from the cells and the button.
+	light := tt.Image()
+	if dark(light, 350, 300) {
+		t.Fatal("the default appearance must be light")
+	}
+	v.prefs.Theme = "dark"
+	v.refresh()
+	tt.Frame()
+	if !dark(tt.Image(), 350, 300) {
+		t.Fatal("choosing the dark appearance must paint the page dark")
+	}
+	if !v.pal.dark {
+		t.Fatal("the palette must follow the appearance the window shows")
+	}
+
+	// The settings window is a window of its own: it takes the same appearance.
+	settings := newTestSettings(t, v)
+	settings.Frame()
+	if !dark(settings.Image(), 20, 320) {
+		t.Fatal("the settings window must follow the appearance too")
+	}
+
+	v.prefs.Theme = "light"
+	v.refresh()
+	tt.Frame()
+	if dark(tt.Image(), 350, 300) {
+		t.Fatal("choosing the light appearance must paint the page light again")
+	}
+}
+
+// TestViewFollowsTheSystemWhileAuto 验证「跟随系统」时系统换明暗，主窗口跟着换：
+// 应用自己设过的主题会让窗口不再跟随系统，这一条守着那种退步。
+func TestViewFollowsTheSystemWhileAuto(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	dark := func(img *image.RGBA, x, y int) bool {
+		r, g, b, _ := img.At(x, y).RGBA()
+		return r < 0x8080 && g < 0x8080 && b < 0x8080
+	}
+	v.prefs.Theme = "auto"
+	v.refresh()
+	tt.Frame()
+	if dark(tt.Image(), 350, 300) {
+		t.Fatal("the system's light appearance must show light")
+	}
+	tt.SetDark(true)
+	if !dark(tt.Image(), 350, 300) {
+		t.Fatal("the window must follow the system into the dark appearance")
+	}
+	if !v.pal.dark {
+		t.Fatal("the palette must follow the appearance the window shows")
 	}
 }
 
@@ -467,5 +530,47 @@ func TestWindowBackgroundColor(t *testing.T) {
 		if got := windowBackgroundColor(c.prefs); got != c.want {
 			t.Fatalf("background for %+v = %q, want %q", c.prefs, got, c.want)
 		}
+	}
+}
+
+// TestAccentReachesBothWindows 验证换强调色之后两个窗口都跟上：主窗口的 + 按钮
+// 换成新色，设置窗口的自定义色井也是新色。强调色以前只落在点它的那个窗口上，
+// 另一个窗口里 MyGo 自己画的东西（对话框、输入框、按钮）还留着旧色。
+func TestAccentReachesBothWindows(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Appearance")
+
+	// The round + button at the window's bottom right corner: its fill, left
+	// of the plus drawn in its middle.
+	fab := image.Pt(664, 417)
+	fill := func(img *image.RGBA, at image.Point) s.Color {
+		r, g, b, _ := img.At(at.X, at.Y).RGBA()
+		return s.RGB(uint8(r>>8), uint8(g>>8), uint8(b>>8))
+	}
+	tomori, _ := presetColor(defaultAccent, false)
+	if got := fill(tt.Image(), fab); got != tomori {
+		t.Fatalf("the button must wear the default accent, got %+v want %+v", got, tomori)
+	}
+
+	if err := settings.Click("Soyo"); err != nil {
+		t.Fatalf("choose the accent: %v", err)
+	}
+	tt.Frame()
+	settings.Frame()
+
+	soyo, _ := presetColor("bang-4", false)
+	if got := fill(tt.Image(), fab); got != soyo {
+		t.Fatalf("the launcher's button must take the new accent, got %+v want %+v", got, soyo)
+	}
+	well, ok := settings.Find("Custom accent color")
+	if !ok {
+		t.Fatalf("the settings must show the custom accent well, texts %q", settings.Texts())
+	}
+	if got := fill(settings.Image(), image.Pt(int(well.X+well.W/2), int(well.Y+4))); got != soyo {
+		t.Fatalf("the settings' well must take the new accent, got %+v want %+v", got, soyo)
+	}
+	if v.prefs.Accent != "bang-4" {
+		t.Fatalf("the accent must be kept, got %q", v.prefs.Accent)
 	}
 }

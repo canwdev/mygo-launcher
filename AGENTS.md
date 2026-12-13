@@ -65,8 +65,9 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
 - **`refresh()` 只表示结构变了**：store 被换掉、页面或槽位增删、集合重排、对话框开合、主题
   或强调色。选中、悬停、时长出现、拖拽指示、消息条、开关、查询一概不走它。写它之前先看
   `BenchmarkRefresh*`：一次 75 项的重建是 10000 次分配、几毫秒，交互里一次都不该发生。
-- **`build()` 里只有四处允许订阅**：`structRev`、窗口尺寸、材质、locale。别的 `.Get()` 会让
-  每一次交互都重建整棵树（要值就 `.Peek()` 进字段）。`applyPalette` 也不在 build 里跑。
+- **`build()` 里只有这几处允许订阅**：`structRev`、窗口尺寸、材质、locale，以及 `applyPalette`
+  读的主题与桌面偏好（明暗、字号变了要重画）。别的 `.Get()` 会让每一次交互都重建整棵树（要值就
+  `.Peek()` 进字段）。
 - **帧之间执行的动作不能改正在建的集合**：增删、重排、开对话框都走 `v.later(fn)`。
 - **`mygo.Theme.SetSource` 不能在帧内运行**：它向主线程投递任务，无头 `ui.Tester` 里会死锁。
   主题先存偏好，再交给 `app.dispatch` 在帧后执行；无窗口（测试）时不改主题。
@@ -91,12 +92,24 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
 
 ### 配色与主题
 
-`src/theme.go` 的 `palette` 给浅色/深色两套背景、侧栏、文字、分隔线、悬停色；`paletteOf`
-在每次建树时算一份，`applyPalette` 在视图开始时跑一次，把 `Accent`、`AccentText`、
-`AccentHover`、`AccentPressed`、`InactiveAccent` 和 `Selection` 写进 MyGo 的 Theme
-（只设 `Accent` 的话，按钮悬停或窗口失焦会闪回 MyGo 默认的蓝色），明暗仍由 MyGo 的
-ThemeSource 决定。强调色来自 `ui-state.json` 的 `accent`（`bang-1`…`bang-5`，即 MyGO!!!!!
-五位成员的配色，各有明暗两套；或自定义 `#rrggbb`），`accentText` 按亮度选字色。
+`src/theme.go` 的 `palette` 给浅色/深色两套背景、侧栏、文字、分隔线、悬停色。**每个窗口在自己
+的 build 里调 `applyPalette(accent, themePref)`**：它给出这个窗口的 MyGo Theme，返回这一帧的
+`palette`（`v.pal`）。所以主窗口和设置窗口各自拿到同一套主题，换强调色时两个都重建、都跟上。
+
+- `themeFor` 从 `ui.LightTheme()` / `ui.DarkTheme()` 起，用 `WithPreferences` 跟随桌面的字号与
+  对比度（强调色仍用应用的），再把 `Accent`、`AccentText`、`AccentHover`、`AccentPressed`、
+  `InactiveAccent`、`Selection`、`Focus`、`Background`、`Inverse`、`InverseText` 写成调色板的
+  （只设 `Accent` 的话，按钮悬停或窗口失焦会闪回 MyGo 默认的蓝色；不设 `Background` 时
+  `ui.AlertDialog`、文本框、弹出面板会画 MyGo 自己的底色）。
+- 主题对按强调色缓存（`themesFor`，键是强调色＋桌面偏好）：**同一个 build 每次都交回同一批指针**，
+  `SetTheme` 因此是空操作，不会自己把自己再唤醒一次。
+- 明暗：偏好 `dark` / `light` 用 `c.SetTheme(...)` 钉死；`auto` 用 `c.SetThemes(light, dark)` 让
+  窗口跟着系统走。**别对 auto 用 SetTheme**——那会把 `engine.themeSet` 置上，窗口从此不再跟随
+  系统外观（主界面「切明暗没反应」就是这么来的）。
+- 明暗的真正切换仍由 `mygo.Theme.SetSource` 通知原生标题栏、菜单与 WebView；窗口画的部分由
+  MyGo 的 ThemeChanged 回调重挑 `SetThemes` 里的那一个，`build` 读 `Theme()` 因此重建。
+- 强调色来自 `ui-state.json` 的 `accent`（`bang-1`…`bang-5`，即 MyGO!!!!! 五位成员的配色，
+  各有明暗两套；或自定义 `#rrggbb`），`accentText` 按亮度选字色。
 
 ### 背景材质
 
@@ -138,6 +151,11 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - 搜索浮层（`src/view_search.go`）是模态框：MyGo Music 风格的圆角搜索框，放大镜内嵌、聚焦时
   强调色描边与光晕、有输入时右侧圆形清除按钮；只在有查询时显示结果，空查询只留搜索框。
   查询是 `v.searchQuery` 信号，框、内边距、清除按钮和结果列表都读它。
+- 结果是**一整条滚动列表**（`ui.ScrollView` + `TrackScroll(v.searchScroll)`），不是「只画前
+  几行」：命中再多也是每行一个元素，列表只留整行的高度（一屏、或窗口剩下的地方），方向键由
+  `chooseHit` 写选择并把选中的行 `ScrollIntoView`——只画前 8 行时，第 9 个命中按方向键永远够
+  不着。**行不带悬停底色**：指针停在行上就把它选中（`OnHover` 写 `searchChosen`），键盘与指针
+  因此只有一行带强调色；以前另加一层 `s.Hover(p.hover)`，指针停着的行和键盘选中的行会同时亮。
 - 内容区是网格，右下角有圆形 `+` FAB，点击在它上方开紧凑菜单（「运行中的窗口」「系统位置」
   带二级面板，「选择文件 / 手动创建」）。FAB 绝对定位悬浮在内容之上：网格是
   `ui.ScrollView` + `TrackScroll(pv.gridScroll)`，**滚动内容末尾留 68 DIP**、网格边距
@@ -169,7 +187,10 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - 图标与单元格大小由 `icon_size`（`small` / `medium` / `large`）决定，见 `src/icon_size.go`。
 - **菜单只通过右键打开**，没有 ⋯ 按钮：网格单元、空白和页面胶囊各自用 `src/view_menu.go` 的
   `contextMenu` 挂 `ui.ContextMenuBase` 自绘菜单，打开状态按元素键（`menuKey`，值类型）存在
-  `view.menus`。例外是文件夹条目的面板——那是「打开文件夹」，所以单击展开。触屏上按住半秒松手
+  `view.menus`。菜单面板必须带 `s.Overflow(s.Scroll)`（`menuPanel`，MyGo 自己的菜单也这么写）：
+  窗口留给它的地方不够时，MyGo 把面板的高度切成那段，行本身还会按原样往下画，最后几行就画在
+  面板底色外面、甚至窗口外面（截图里「属性」一行掉在白底之外）。有了它，超出部分被裁进面板，
+  方向键与指针滚轮把它滚出来。例外是文件夹条目的面板——那是「打开文件夹」，所以单击展开。触屏上按住半秒松手
   就是右键（MyGo 的触摸手势在抬起时补右键），菜单在手指下也能开。
 - **菜单项惰性构建**：`contextMenu` 收的是返回 `[]menuEntry` 的函数，`Popup` 只在菜单打开时才调它
   （MyGo 的 `Popup` 关闭时连回调都不进）。别改回先建好再传——那会给每个格子每次建树都建一套菜单和
@@ -445,7 +466,8 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
   `Placeholder`）；label 与控件同名时用 `AccessNamed`。
 - 拖动用 `PressButton` / `MoveTo` / `ReleaseButton`（或 `Drag`）；`tt.Type` 是追加。
 - 设置窗口单独测（`newTestSettings` + `openSettingsPage`）。不要在测试里点主题，`SetSource`
-  会阻塞；强调色可以点色板上的成员名。
+  会阻塞；要测明暗就直接改 `v.prefs.Theme` 再 `v.refresh()`（view 的 build 会把主题按偏好设给
+  窗口），强调色可以点色板上的成员名。
 - 更新插件、全局快捷键、`openEntryFile` 都要在测试里替换。
 - `newTestApp` 把 `absBase` 指向临时目录，测试不碰真实数据。
 - 测试默认英语，要测中文用 `tt.SetLocale("zh-Hans")`，不要点语言控件（会落盘）。

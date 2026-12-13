@@ -287,12 +287,16 @@ type view struct {
 
 	// searchOpen says the search overlay shows, searchQuery what it holds: the
 	// field, the results and the clear button all read the query's signal, so
-	// typing filters without a build. searchChosen is the row the keys chose.
+	// typing filters without a build. searchChosen is the row the keys chose,
+	// and searchRows the rows the list built, which the keys scroll into view
+	// (chooseHit); searchScroll is where the list is scrolled to.
 	searchOpen   *ui.Signal[bool]
 	searchQuery  *ui.Signal[string]
 	searchChosen *ui.Signal[int]
 	searchInput  ui.Element
 	searchScroll *ui.ScrollState
+	searchRows   []ui.Element
+	searchListH  float32
 	searchSel    *ui.Signal[string]
 }
 
@@ -318,6 +322,7 @@ func newView(app *App) *view {
 		shortcutRecording: ui.NewSignal(false),
 		shortcutDraft:     ui.NewSignal(""),
 		pickerScroll:      ui.NewScrollState(),
+		searchScroll:      ui.NewScrollState(),
 		sel:               ui.NewSignal(cellRef{}),
 		hover:             ui.NewSignal(cellRef{}),
 		keyFocus:          ui.NewSignal(cellRef{}),
@@ -412,9 +417,6 @@ func (v *view) view() {
 	if v.structRev == nil {
 		v.structRev = ui.NewSignal(0)
 	}
-	// MyGo's own theme takes the accent once, outside the body: it is a signal
-	// the body would wake in a loop if it set it while building.
-	applyPalette(v.prefs.Accent)
 	ui.Dynamic(func() { v.build() })
 }
 
@@ -452,7 +454,10 @@ func (v *view) build() {
 	// Without a backdrop the material reports nothing, and the window keeps
 	// its own background.
 	v.material = c.Vibrancy().Get()
-	p := paletteOf(v.prefs.Accent)
+	// The window's theme is the appearance the preference asks for, in the
+	// accent: MyGo's own controls — the fields, the buttons of a dialog, its
+	// menus — are drawn from it, and the palette below is its.
+	p := applyPalette(v.prefs.Accent, v.prefs.Theme)
 	v.pal = p
 	// The material paints behind the whole window: the top bar shows it as it
 	// is, and the content below it lays the palette's tint over its own area.

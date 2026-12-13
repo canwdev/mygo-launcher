@@ -5,7 +5,7 @@
 
 ## 现在的状态
 
-- `go test ./src` = **215 通过 / 1 跳过**（勾选 `MYGO_WINDOW_STRESS=1` 才跑压力用例）。
+- `go test ./src` = **221 通过 / 1 跳过**（勾选 `MYGO_WINDOW_STRESS=1` 才跑压力用例）。
 - `gofmt`、`go vet`、`go tool mygo i18n check`、`go mod tidy -diff`、Linux 桩编译全绿。
 - 交互路径（选中、悬停、手指拖动、搜索方向键）**0 次重建、0 分配**。
 
@@ -28,12 +28,18 @@ go tool mygo generate               # 改了 locales/*.json 之后
    各 `*Open`。别在 build 里 `NewSignal` 再交给控件（信号换身份，caret / 输入法 / 滚动位置都跟着换）。
 4. **几何自己算，不从元素反读**：格子 `cellRect`、胶囊 `tabRects`、滚动 `*ScrollState`
    （设置页也有每页一份的 `settingsScroll`）。新元素的 `Bounds()` 是零。
-5. **`build()` 里只允许订阅四处**：`structRev`、窗口尺寸、材质、locale；其余要用 `.Peek()`。
-   `applyPalette` 不在 build 里跑。
+5. **`build()` 里只允许订阅这几处**：`structRev`、窗口尺寸、材质、locale，以及 `applyPalette`
+   读的主题与桌面偏好；其余要用 `.Peek()`。
 
 ## 踩过、别再踩
 
 - **样式状态只能是常量**：`s.Hover/Pressed` 里放 `ui.LiveOpacity` 会 panic（搜索一输入就闪退过）。
+- **窗口的主题由应用自己给**：每个窗口在 build 里 `applyPalette(accent, 偏好)`；`auto` 必须用
+  `SetThemes(light, dark)`，用 `SetTheme` 会把窗口钉死（系统换明暗不再跟着走）。
+- **菜单面板要 `s.Overflow(s.Scroll)`**：窗口给它的地方不够时 MyGo 只切面板高度，行会画到面板底
+  色外面去。
+- **搜索结果是滚动列表**：`ScrollView` + `chooseHit` 的 `ScrollIntoView`；行不画悬停底色，指针停
+  上去就选中。
 - **滑块这类连续控件只重画**：`App.invalidate()`，不要 `refresh()`，否则控件在拖动中被换掉。
 - **对话框的层是建树时做的**：打开/关闭都要 `v.refresh()`（各 opener 自己调）。
 - **菜单项惰性构建**：`contextMenu` / `PopupMenuButton` 收函数，打开时才建。

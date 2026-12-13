@@ -88,8 +88,9 @@ func (v *view) settingsBody() {
 	c := ui.Current()
 	v.structRev.Get()
 	v.lang = c.Locale()
-	// The settings window has no material of its own.
-	p := paletteOf(v.prefs.Accent)
+	// The settings window has no material of its own, but it is a window of
+	// its own: it takes the same appearance and accent as the launcher.
+	p := applyPalette(v.prefs.Accent, v.prefs.Theme)
 	v.pal = p
 	m := v.msgs()
 	c.Root().Style(style.Background(p.bg))
@@ -244,7 +245,8 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 					}
 					sw.OnClick(func() {
 						v.prefs.Accent = a.id
-						applyPalette(v.prefs.Accent)
+						// The accent is the theme's now: both windows build
+						// again, and each takes it as its theme.
 						v.changedSettings()
 						v.scheduleAppIconUpdate()
 					})
@@ -267,7 +269,6 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 					picked := ui.NewSignal(custom)
 					ui.ColorPicker(picked).OnChange(func() {
 						v.prefs.Accent = hexColor(picked.Peek())
-						applyPalette(v.prefs.Accent)
 						v.changedSettings()
 						v.scheduleAppIconUpdate()
 					})
@@ -379,8 +380,9 @@ func (v *view) settingsBehavior(m locales.Messages, group settingsGroup, row set
 	group(m.StartupAndWindow(), func() {
 		row(m.OpenAtLogin(), m.OpenAtLoginHint(), func() {
 			// The switch reads the view's signal, which refreshOpenAtLogin
-			// fills and a refused change puts back.
-			ui.Switch(v.openAtLoginOn, m.ToggleOpenAtLogin()).OnChange(func() {
+			// fills and a refused change puts back. Its words are its
+			// accessible name alone: the row already says them.
+			switchOn(v.openAtLoginOn, m.ToggleOpenAtLogin()).OnChange(func() {
 				v.changeOpenAtLogin(v.openAtLoginOn.Peek())
 			})
 		})
@@ -670,7 +672,8 @@ func (v *view) applyCLaunchImport(imp cLaunchImport) {
 
 // changeTheme makes the appearance the preference asks for. The theme source
 // is set outside the frame: SetSource posts to the main thread and must not run
-// while one is built.
+// while one is built. What the windows draw follows in their own build, which
+// takes the light or dark theme of the accent (applyPalette).
 func (v *view) changeTheme(mode string) {
 	v.prefs.Theme = mode
 	savePrefs(v.prefs)

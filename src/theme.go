@@ -176,27 +176,22 @@ func accentText(c style.Color) style.Color {
 	return style.Hex("#ffffff")
 }
 
-// paletteOf is the colours the window draws with, for the theme's appearance
-// and the accent in use: it reads the theme, and sets nothing, so that a build
-// can call it.
-func paletteOf(accent string) palette {
-	t := *ui.Current().Theme()
-	return paletteFor(&t, accent)
-}
-
-// applyPalette colours the frame with the accent and returns the palette. The
-// appearance itself (system, light or dark) is the window's, set by applyTheme.
-// With a material behind the window the panes leave their background to the
-// window, which paints it part see-through (see view.windowFill).
-func applyPalette(accent string) palette {
-	c := ui.Current()
-	// It runs once, before the body, and sets what the window draws with: the
-	// theme is read on purpose, not to follow it.
-	t := *ui.Untrack(func() *ui.Theme { return c.Theme() })
+// themeFor is one of the two themes the app draws MyGo's own controls with —
+// buttons, fields, the panels of its menus and dialogs — for an appearance,
+// coloured by the palette: MyGo's default accent would otherwise show up on a
+// pressed or hovered button, and a window not drawn as active would turn its
+// controls gray.
+//
+// pref are the desktop's settings, which the theme follows as MyGo's own do:
+// the text size and, for a contrast theme, the stronger borders and opaque
+// focus ring. The accent stays the app's.
+func themeFor(accent string, dark bool, pref ui.Preferences) *ui.Theme {
+	base := ui.LightTheme()
+	if dark {
+		base = ui.DarkTheme()
+	}
+	t := *base.WithPreferences(pref)
 	p := paletteFor(&t, accent)
-	// Every accent the theme knows follows the palette: MyGo's own defaults
-	// would otherwise show up on a pressed or hovered button, and in a window
-	// that is not drawn as active.
 	t.Accent, t.AccentText = p.accent, p.onAccent
 	t.InactiveAccent = p.accent
 	toward := style.RGBA(0, 0, 0, 1)
@@ -206,6 +201,7 @@ func applyPalette(accent string) palette {
 	t.AccentHover = p.accent.Mix(toward, 0.16)
 	t.AccentPressed = p.accent.Mix(toward, 0.32)
 	t.Selection = p.accent.Alpha(0.3)
+	t.Focus = p.accent.Alpha(0.55)
 	// The theme's background is what MyGo's own panels paint: text fields,
 	// popovers and dialogs. They take the palette's content color.
 	t.Background = p.bg
@@ -214,6 +210,52 @@ func applyPalette(accent string) palette {
 	// instead: light over light, dark over dark, with the text its own color.
 	t.Inverse = p.sidebar
 	t.InverseText = p.text
-	c.SetTheme(&t)
-	return p
+	return &t
+}
+
+// accentThemes keeps the pair of themes an accent colours, made once per
+// accent and set of desktop settings: every build hands its window the same
+// pointers, so setting them again changes nothing and the body is not built a
+// second time.
+var accentThemes struct {
+	accent      string
+	pref        ui.Preferences
+	light, dark *ui.Theme
+	ok          bool
+}
+
+func themesFor(accent string, pref ui.Preferences) (light, dark *ui.Theme) {
+	if !accentThemes.ok || accentThemes.accent != accent || accentThemes.pref != pref {
+		accentThemes.accent, accentThemes.pref, accentThemes.ok = accent, pref, true
+		accentThemes.light = themeFor(accent, false, pref)
+		accentThemes.dark = themeFor(accent, true, pref)
+	}
+	return accentThemes.light, accentThemes.dark
+}
+
+// applyPalette gives the window the appearance the preference asks for, in the
+// accent, and returns the palette the frame draws with. A window keeps its own
+// theme, so this runs in the build of each of them: "light" and "dark" are that
+// appearance whatever the system shows, and anything else follows the system,
+// which MyGo tells as the desktop's preference changes.
+//
+// With a material behind the window the panes leave their background to the
+// window, which paints it part see-through (see view.windowFill).
+func applyPalette(accent, mode string) palette {
+	c := ui.Current()
+	light, dark := themesFor(accent, c.Preferences())
+	switch mode {
+	case "light":
+		c.SetTheme(light)
+	case "dark":
+		c.SetTheme(dark)
+	default:
+		// Both, so that the window takes the one its appearance shows: a
+		// theme set with SetTheme would stop it following the system for good.
+		c.SetThemes(light, dark)
+	}
+	// The palette is the theme's, read as it is now: the read follows it, so
+	// that a window turning light or dark builds its body again.
+	t := *c.Theme()
+	return paletteFor(&t, accent)
 }
