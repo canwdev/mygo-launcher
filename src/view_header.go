@@ -54,8 +54,6 @@ func (v *view) header() {
 	if shown {
 		base = p.bg
 	}
-	// TODO(mygo 1.0): .Background(v.surface(base)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	bar := ui.Row().Style(s.Height(headerHeight), s.Padding(0, headerPadX), s.Gap(headerGap), s.Align(s.Center), s.Background(v.surface(base)), s.BorderColor(p.hairline), s.BorderWidth(0, 0, 1, 0))
 	if shown {
 		bar.Draw(v.drawBackground)

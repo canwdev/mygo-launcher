@@ -209,17 +209,25 @@ func (a *App) save() {
 	a.refresh()
 }
 
-// refresh redraws the windows after the store or a process changed; without a
-// window, as in tests, the view is asked for the frame instead.
+// refresh redraws the windows after the store or a process changed. What the
+// view shows follows signals, but a change the app makes to its own state — a
+// toast, a process starting or stopping, an item added — is structure the view
+// must build again, and Invalidate only repaints (MyGo 1.0 runs no view for it).
+// The build goes through the window's Update, where the view's signals live, and
+// the frame that shows it follows. Without a window, as in tests, the view is
+// built at once.
 func (a *App) refresh() {
 	if a.win != nil {
-		a.win.Invalidate()
+		a.win.Update(func() {
+			if a.view != nil {
+				a.view.refresh()
+			}
+		})
+	} else if a.view != nil {
+		a.view.refresh()
 	}
 	if a.settingsWin != nil {
 		a.settingsWin.Invalidate()
-	}
-	if a.win == nil && a.view != nil {
-		a.view.refresh()
 	}
 }
 

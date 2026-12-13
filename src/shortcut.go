@@ -197,7 +197,6 @@ func (v *view) shortcutControl() {
 		ui.Button(label).OnClick(func() {
 			v.startShortcutRecording()
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.prefs.Shortcut != "" {
 			ui.Button(m.Clear()).OnClick(func() {
 				v.changeShortcut("")

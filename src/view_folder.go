@@ -196,18 +196,11 @@ func (v *view) folderMenu() {
 		})
 		back.OnClick(v.closeFolderMenu)
 		back.Children(func() {
-			// TODO(mygo 1.0): .Width(panelWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(p.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Top(top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			panel := ui.Column().Style(s.Width(panelWidth), s.Padding(6), s.Radius(12), s.Background(p.bg), s.BorderWidth(1), s.BorderColor(p.hairline), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 30, Spread: -6, Color: s.RGBA(0, 0, 0, 0.3)}), s.Position(s.Absolute), s.Left(left), s.Top(top)).Role(ui.RolePopup).Label(m.FolderContents()).OnClick(func() {})
 
 			panel.Children(func() {
 				v.folderHeader()
-				// TODO(mygo 1.0): .Background(p.hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(s.Height(1), s.Margin(4, 2), s.Background(p.hairline))
-				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				switch {
 				case v.folderLoading:
 					v.folderNote(m.FolderLoading(), true)
@@ -256,7 +249,6 @@ func (v *view) folderHeader() {
 		if root {
 			v.folderTitleIcon(item)
 		}
-		// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(name).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.TextColor(p.text), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Padding(2, 0))
 		open := iconButton(iconArrowUpRight, 15, p.muted, m.OpenFolderInExplorer())
 		open.Tooltip(m.OpenFolderInExplorer())
@@ -271,12 +263,10 @@ func (v *view) folderHeader() {
 // Its margins keep it off the panel's edge and apart from the title, where the
 // back button of a folder below the root leaves the title.
 func (v *view) folderTitleIcon(item *AppItem) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if src := v.app.iconImage(item); src != nil {
 		ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(s.Width(18), s.Height(18), s.MarginStart(6), s.MarginEnd(4))
 		return
 	}
-	// TODO(mygo 1.0): .TextColor(v.pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Icon(iconFolder).Style(s.Width(16), s.Height(16), s.TextColor(v.pal.muted), s.MarginStart(6), s.MarginEnd(4))
 }
 
@@ -289,7 +279,6 @@ func (v *view) folderNote(text string, spinner bool) {
 		if spinner {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}
-		// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(text).Style(s.FontSize(12.5), s.TextColor(p.muted), s.SingleLine(true))
 	})
 }
@@ -325,11 +314,8 @@ func (v *view) folderRow(entry folderEntry) {
 	})
 	row.Children(func() {
 		v.folderEntryIcon(entry)
-		// TODO(mygo 1.0): .TextColor(p.text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(entry.name).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if entry.dir {
-			// TODO(mygo 1.0): .TextColor(p.faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Icon(iconChevronRight).Style(s.Width(13), s.Height(13), s.TextColor(p.faint))
 		}
 	})
@@ -365,7 +351,6 @@ func (v *view) openFolderInExplorer() {
 // time, or the folder and file icons the window draws while it is on its way.
 func (v *view) folderEntryIcon(entry folderEntry) {
 	p := v.pal
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if src := v.folderIcons[entry.path]; src != nil {
 		ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(s.Width(20), s.Height(20))
 		return
@@ -376,7 +361,6 @@ func (v *view) folderEntryIcon(entry folderEntry) {
 	if entry.dir {
 		icon = iconFolder
 	}
-	// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(p.muted))
 }
 

@@ -20,7 +20,6 @@ func (v *view) dialogs() {
 // labeled stacks a small label over a field.
 func (v *view) labeled(label string, fn func()) {
 	ui.Column().Style(s.Gap(4)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(v.pal.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(v.pal.muted))
 		fn()
 	})
@@ -80,22 +79,18 @@ func (v *view) itemDialog() {
 		title = m.CreateItem()
 	}
 	v.modal(v.editOpen, func() {
-		// TODO(mygo 1.0): .Width(dialogWidth(480)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(dialogWidth(480)), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(title).Style(s.FontSize(17), s.FontWeight(700))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if !v.editNew {
 					// The guid identifies the item in the data file; it is
 					// not editable, so it is a caption rather than a field.
-					// TODO(mygo 1.0): .TextColor(p.faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(m.ItemID(v.editGUID)).Style(s.FontSize(10.5), s.TextColor(p.faint), s.SingleLine(true))
 				}
 			})
 
 			// The fields scroll in a small window, so the buttons below stay
 			// reachable.
-			// TODO(mygo 1.0): .MaxHeight(dialogBodyMax()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.ScrollView().Style(s.MaxHeight(dialogBodyMax())).Children(func() {
 				ui.Column().Style(s.Gap(6), s.Padding(0, 2, 6, 2)).Children(func() {
 					v.itemDialogFields()
@@ -144,7 +139,6 @@ func (v *view) itemActionsButton() {
 // It keeps only that room, so a small window shows as many fields as it can.
 func dialogBodyMax() float32 {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	size := c.Size().Get()
 	return max(140, size.Height-170)
 }
@@ -154,7 +148,6 @@ func dialogBodyMax() float32 {
 // margins and padding.
 func dialogWidth(preferred float32) float32 {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	size := c.Size().Get()
 	return min(preferred, size.Width-c.Theme().Space(20))
 }
@@ -259,7 +252,6 @@ func (v *view) runtimeDialog() {
 	m := v.msgs()
 
 	v.modal(v.runtimeOpen, func() {
-		// TODO(mygo 1.0): .Width(dialogWidth(460)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(dialogWidth(460)), s.Gap(10)).Children(func() {
 			ui.Text(m.EditRuntime()).Style(s.FontSize(17), s.FontWeight(700))
 
@@ -332,7 +324,6 @@ func (v *view) renameDialog() {
 		return
 	}
 	v.modal(v.renameOpen, func() {
-		// TODO(mygo 1.0): .Width(dialogWidth(380)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(dialogWidth(380)), s.Gap(12)).Children(func() {
 			ui.Text(v.renameTitle).Style(s.FontSize(17), s.FontWeight(700))
 			ui.TextInput(v.renameName).OnSubmit(func() {
@@ -353,9 +344,6 @@ func (v *view) confirmDialog() {
 		return
 	}
 	m := v.msgs()
-	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep v.confirmOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	ui.AlertDialog(v.confirmOpen, m.Confirm(), v.confirmMsg,
 		ui.AlertButton{Label: m.Cancel()},
 		ui.AlertButton{Label: m.Ok(), OnClick: func() {

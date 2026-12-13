@@ -54,9 +54,7 @@ func (v *view) runtimeField(item *AppItem, st ItemState, key cellRef) ui.Element
 		}
 	})
 	field.Children(func() {
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(iconClock).Style(s.Width(11), s.Height(11), s.TextColor(color))
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(text).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(color))
 	})
 	return field
@@ -182,11 +180,7 @@ func (v *view) itemTitle(name string, m iconMetrics, color s.Color) {
 	if v.prefs.ItemNameFit {
 		t = v.titleFit(name, m)
 	}
-	// TODO(mygo 1.0): .Height(m.titleBox) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Height(m.titleBox), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .FontSize(t.size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .LetterSpacing(t.spacing) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.LetterSpacing(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxWidth(m.titleWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(name).Style(s.FontSize(t.size), s.FontWeight(500), s.MaxLines(2), s.LetterSpacing(t.spacing), s.TextAlign(s.Center), s.MaxWidth(m.titleWidth()), s.TextColor(color))
 	})
 }
@@ -199,14 +193,11 @@ func (v *view) itemIcon(item *AppItem, size float32, badge, gray bool) ui.Elemen
 	p := v.pal
 	box := ui.Box().Style(s.Width(size), s.Height(size))
 	box.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := v.app.iconImage(item); src != nil {
 			ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Grayscale(gray).Style(s.Width(size), s.Height(size))
 		} else {
-			// TODO(mygo 1.0): .Background(p.hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			fallback := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/4), s.Background(p.hover), s.Align(s.Center), s.Justify(s.Center))
 			fallback.Children(func() {
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(initial(item.Name)).Style(s.FontSize(size*0.42), s.FontWeight(600), s.TextColor(p.muted))
 			})
 		}
@@ -221,7 +212,6 @@ func (v *view) itemIcon(item *AppItem, size float32, badge, gray bool) ui.Elemen
 // as Windows marks its shortcuts.
 func (v *view) adminBadge(iconSize float32) {
 	d := max(13, iconSize*0.3)
-	// TODO(mygo 1.0): .Background(v.pal.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	badge := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Bottom(0), s.Width(d), s.Height(d), s.Radius(999), s.Align(s.Center), s.Justify(s.Center), s.Background(v.pal.bg)).Role(ui.RoleImage).
 		Label(v.msgs().RunAsAdministrator())
 	badge.Children(func() {

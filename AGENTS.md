@@ -45,27 +45,49 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
 
 ## 界面
 
-**窗口每一帧都从状态重新构建**：`src/view.go` 的 `view.view(c *ui.Context)` 读取 `App` 的
-store 和 view 自己的字段来搭界面，帧之间只保留这些字段。由此有四条硬规则：
+界面是 MyGo 1.0 的**保留式**：`src/view.go` 的 `view.view()` 只跑一次，把整棵树建出来；
+之后只有绑了信号的属性会更新，元素本身留在树上。`v.build()` 也只在**结构变了**的时候
+再跑一遍（`v.refresh()`），它读普通字段时读到的是那一次建树的值。判据只有一句：
 
-- **帧之间执行的动作必须请求新帧**：点击与菜单回调要调 `v.refresh()`（`later`、`savePrefs`、
-  `App.save`、`App.notify` 已经会）。
-- **不要在构建集合的循环里改集合**：增删、重排、开对话框都走 `v.later(fn)`。
+> 这次变化改的是「有哪些元素」，还是「某个元素的属性」？后者永远不 `refresh()`，走绑定。
+
+由此的硬规则：
+
+- **集合用 `ui.For`，条件用 `ui.Show`，只隐藏用 `el.Hidden(func() bool)`**。网格的行键取
+  **槽位下标**（格子是位置，空白也有行），胶囊的键取页面的 GUID：重排时 MyGo 把留下的行挪到
+  新位置，所以拖动、按下、焦点都不因为一次重排而断。
+- **会变的状态住进 `view` 的信号，建一次**：控件直接吃这些信号（对话框的草稿、搜索的查询、
+  选中、悬停、拖拽标记、打开着的对话框）。别在 build 里 `ui.NewSignal` 再交给控件——信号
+  每次换身份，输入框的 caret、输入法组合串、滚动位置都跟着换。
+- **几何自己算，不从元素反读**：格子矩形 `cellRect`（页边距＋列数＋列宽＋滚动位置）、胶囊
+  矩形 `tabRects`（量过的名字宽度累加）、条的位置 `navStrip`。新造的元素 `Bounds()` 是零
+  （跨帧的元素是上一帧的框），落点、锚点、滚动一律不用它。
+- **`refresh()` 只表示结构变了**：store 被换掉、页面或槽位增删、集合重排、对话框开合、主题
+  或强调色。选中、悬停、时长出现、拖拽指示、消息条、开关、查询一概不走它。写它之前先看
+  `BenchmarkRefresh*`：一次 75 项的重建是 10000 次分配、几毫秒，交互里一次都不该发生。
+- **`build()` 里只有四处允许订阅**：`structRev`、窗口尺寸、材质、locale。别的 `.Get()` 会让
+  每一次交互都重建整棵树（要值就 `.Peek()` 进字段）。`applyPalette` 也不在 build 里跑。
+- **帧之间执行的动作不能改正在建的集合**：增删、重排、开对话框都走 `v.later(fn)`。
 - **`mygo.Theme.SetSource` 不能在帧内运行**：它向主线程投递任务，无头 `ui.Tester` 里会死锁。
   主题先存偏好，再交给 `app.dispatch` 在帧后执行；无窗口（测试）时不改主题。
 - **系统对话框会阻塞**：`mygo.Dialog.Open`、`PickIconDlg`、CLaunch 迁移都在 goroutine 上跑，
   测试里同步执行或用包级变量替换。添加文件必须用自己的打开对话框
   （`src/open_dialog_windows.go`）：MyGo 的会解引用 `.lnk`，让快捷方式变成目标程序并丢参数。
-- `app.win` 在 `WhenReady` 之前和测试里都是 nil，窗口操作统一走 `app.dispatch` / `refresh` /
-  `minimize` / `restore`。
+- `app.win` 在 `WhenReady` 之前和测试里都是 nil，窗口操作统一走 `app.dispatch` /
+  `App.refresh` / `minimize` / `restore`。`App.refresh` 会请窗口重建一次视图（`win.Update`
+  里 `view.refresh`）——`Invalidate` 在 1.0 只重画、不再跑视图，消息条与运行状态都靠这一次重建。
+- **测试的 Tester 打开了就是一个窗口**：同一个 view 上同时有两棵在跑的树时，消息条只被先建的
+  那棵取走。换 Tester 前先 `tt.Close()`（`view_test.go` 的 `TestItemMenuReportsMissingFileActions`）。
+
 
 ### 配色与主题
 
-`src/theme.go` 的 `palette` 给浅色/深色两套背景、侧栏、文字、分隔线、悬停色；`applyPalette`
-每帧复制 `c.Theme()`，覆盖 `Accent`、`AccentText`、`AccentHover`、`AccentPressed`、
-`InactiveAccent` 和 `Selection`（只设 `Accent` 的话，按钮悬停或窗口失焦会闪回 MyGo 默认的蓝色），
-明暗仍由 MyGo 的 ThemeSource 决定。强调色来自 `ui-state.json` 的 `accent`（`bang-1`…`bang-5`，即 MyGO!!!!! 五位成员的配色，
-各有明暗两套；或自定义 `#rrggbb`），`accentText` 按亮度选字色。
+`src/theme.go` 的 `palette` 给浅色/深色两套背景、侧栏、文字、分隔线、悬停色；`paletteOf`
+在每次建树时算一份，`applyPalette` 在视图开始时跑一次，把 `Accent`、`AccentText`、
+`AccentHover`、`AccentPressed`、`InactiveAccent` 和 `Selection` 写进 MyGo 的 Theme
+（只设 `Accent` 的话，按钮悬停或窗口失焦会闪回 MyGo 默认的蓝色），明暗仍由 MyGo 的
+ThemeSource 决定。强调色来自 `ui-state.json` 的 `accent`（`bang-1`…`bang-5`，即 MyGO!!!!!
+五位成员的配色，各有明暗两套；或自定义 `#rrggbb`），`accentText` 按亮度选字色。
 
 ### 背景材质
 
@@ -98,17 +120,24 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   tab / slots。
 - 窗口纵向：50 DIP 顶栏（`src/view_header.go`）+ 内容区 + 底部忙碌条。顶栏从左到右是页面胶囊
   与「新建页面」、搜索、设置，没有品牌和大标题。
-- 页面胶囊悬停 200ms 自动切换；页面多时用 `ScrollHorizontal` 原生滚动条，点击或新建后
-  `view()` 末尾按 `tabRects` 把当前胶囊滚到中间（`centerNav`）。
+- **所有页面常挂**：`body()` 用 `ui.For` 按页面 GUID 建每个页面，页面自己
+  `Hidden(func() bool { return v.shownTab() != tab.GUID })`。换页只是写 `active` 信号，不建也不
+  重排——拖着一个条目去另一页时，它的格子还在树上，拖动不会断。
+- 页面胶囊悬停 200ms 自动切换（`restOnChip` 的 `c.After`）；页面多时用横向原生滚动条，
+  胶囊宽度量一次记在 `chipWidths`，位置算在 `tabRects`（`navStrip`），新建页面后按它把当前
+  胶囊滚到中间（`centerStrip`/`centerNav`）。
 - 搜索浮层（`src/view_search.go`）是模态框：MyGo Music 风格的圆角搜索框，放大镜内嵌、聚焦时
   强调色描边与光晕、有输入时右侧圆形清除按钮；只在有查询时显示结果，空查询只留搜索框。
+  查询是 `v.searchQuery` 信号，框、内边距、清除按钮和结果列表都读它。
 - 内容区是网格，右下角有圆形 `+` FAB，点击在它上方开紧凑菜单（「运行中的窗口」「系统位置」
-  带二级面板，「选择文件 / 手动创建」）。FAB 绝对定位悬浮在内容之上：网格用 `ui.Scroll`，
-  **滚动内容末尾留 68 DIP**、网格边距 `8, 8, 68, 8`，这样最后一行不会被 FAB 盖住；这段留白
-  不能放回滚动容器，否则内容提前被裁掉。
-- 网格单元之间没有间隙也不画卡片底色，只在悬停时显示圆角背景；`gridBody` 用 `ui.Grid` 按窗口
-  宽度算列数（不需要 `GridView`）。名称自动换行居中、最多两行；管理员条目在图标左下角画盾牌
-  （`view_item.go` 的 `adminBadge`）；缺失的条目图标 `Grayscale()` 去色、名称用 muted 色。
+  带二级面板，「选择文件 / 手动创建」）。FAB 绝对定位悬浮在内容之上：网格是
+  `ui.ScrollView` + `TrackScroll(pv.gridScroll)`，**滚动内容末尾留 68 DIP**、网格边距
+  `8, 8, 68, 8`，这样最后一行不会被 FAB 盖住；这段留白不能放回滚动容器，否则内容提前被裁掉。
+- 网格单元之间没有间隙也不画卡片底色：`gridBody` 按窗口宽度算列数（`pv.gridCols`、
+  `pv.gridTrack`），用 `s.Columns(s.Repeat(cols, s.Fr(1)))` 排，行是 `ui.For` 按槽位下标建的
+  格子。悬停的底色由卡片自己的 `s.Hover(p.hover)` 画。名称自动换行居中、最多两行；管理员条目
+  在图标左下角画盾牌（`view_item.go` 的 `adminBadge`）；缺失的条目图标 `Grayscale()` 去色、
+  名称用 muted 色。
 - **名称的位置与字号**（`view_item.go`）：图标用 `Margin` 钉在 `titleTop` 的高度上，名称占住
   `titleRoom`（两行）的固定高度、在框内顶端对齐，所以名字折行只是往下长，不会把图标顶上去；
   不要给卡片加 `Padding`——绝对定位的文件拖放半区和时长字段是按内容盒摆的，会被一起推下去。
@@ -116,85 +145,92 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   倍字号，字母之间仍留缝），不够再把字号缩小（最小 `titleMinSize`＝10），两者都由实测宽度定；
   收到最小字号仍放不下就按两行排。这一手由设置 → 外观 → 自定义的「名称适应宽度」控制
   （`ui-state.json` 的 `item_name_fit`，**默认关闭**，关着时就是格子字号＋两行）。量过的名字缓存
-  在 `view.titles`（字号＋字距），每帧不重复量。
-- 悬停的单元由它自己画底色，**选中格的底色则等整格网格建完再统一画**（`gridBody` 末尾遍历
-  `gridCellBuild`）：指针移到相邻条目是在那个格子构建时才改的选中项，先建的格子还拿着旧的选中，
-  它会把自己也画成选中，于是跨格那一帧两个条目同时亮（且要等下一次重画才落回去）。
-- **空白格不参与选中**：指针只是停在空白上时网格什么都不画，并清掉 `keySel`——和键盘一致（方向键与字母键
-  都跳过空白，永远停不到空白上）。空白自己画底色曾让空白与它离开的条目同时亮，看上去像选中了空白。
-  清除只在 `!keyboardNav` 且当前确有选中时做，这样它只发生在指针刚进空白那一帧：静止的指针不会把
-  方向键刚选中的条目擦掉（`view_keyboard_test.go` 里守着这条）。但空白仍是落点：**有东西被拖到它上面
-  时它画 `p.hover`**（条目拖动、`touchDrag`、或资源管理器拖进来的文件压在 `fileDropHalf` 上），否则
-  拖动时看不出哪里能放。`fileDropHalf` 因此返回「文件是否在其上」，空白据此点亮。
-- 单元左上角的时长默认不画，悬停该单元或进程运行中才出现。计时字段必须在文件拖放的两个半区
-  **之后**构建（否则点击落在半区），它自己也注册成文件放置区，并始终构建以保证元素 ID 稳定。
+  在 `view.titles`（字号＋字距），一次建树不重复量。
+- **选中的底色是一个绝对定位的子层**：`Hidden(func() bool { return v.sel.Get() != key })`。
+  别把选中画在卡片自己的 `s.Background` 上——那样每个格子的底色都跟着 `sel` 重算，而悬停的
+  底色已经由 `s.Hover` 管着，两者会互相盖。指针停到一个格子上时由它的 `OnHover` 写 `hover`
+  并 `choose`（键盘与搜索也走同一处写 `sel`），所以跨格的旧选中、旧悬停都是绑定，不是重建。
+- **空白格不参与选中**：指针停在空白上不清任何东西，也不画底色——和键盘一致（方向键与字母键
+  都跳过空白，永远停不到空白上）；只有当它有东西可落（条目拖动、手指拖动、资源管理器拖进来的
+  文件压在 `fileDropHalf` 上）时，才把 `dragMark`/`fileOver` 画成 `p.hover`，否则拖动时看不出
+  哪里能放。这几条都是 `box.Style(s.Background(func() s.Color {…}))` 读信号，不重建。
+- 单元左上角的时长默认不画：`Hidden(func() bool { return !v.showsRuntime(key, item, st) })`，
+  悬停该单元或进程运行中才出现。计时字段必须在文件拖放的两个半区**之后**构建（否则点击落在
+  半区），它自己也注册成文件放置区，并始终构建以保证元素 ID 稳定。
 - 图标与单元格大小由 `icon_size`（`small` / `medium` / `large`）决定，见 `src/icon_size.go`。
 - **菜单只通过右键打开**，没有 ⋯ 按钮：网格单元、空白和页面胶囊各自用 `src/view_menu.go` 的
   `contextMenu` 挂 `ui.ContextMenuBase` 自绘菜单，打开状态按元素键（`menuKey`，值类型）存在
   `view.menus`。例外是文件夹条目的面板——那是「打开文件夹」，所以单击展开。触屏上按住半秒松手
   就是右键（MyGo 的触摸手势在抬起时补右键），菜单在手指下也能开。
 - **菜单项惰性构建**：`contextMenu` 收的是返回 `[]menuEntry` 的函数，`Popup` 只在菜单打开时才调它
-  （MyGo 的 `Popup` 关闭时连回调都不进）。别改回先建好再传——那会给每个格子每帧建一套菜单和
-  闭包，实测占一帧 50% 的分配量。
+  （MyGo 的 `Popup` 关闭时连回调都不进）。别改回先建好再传——那会给每个格子每次建树都建一套菜单和
+  闭包，实测占一帧 50% 的分配量。条目对话框的「更多操作」同理：菜单项按打开那一刻的图标草稿
+  决定要不要出现。
 - 条目菜单始终有「插入空白」；菜单项不预先查磁盘，路径不存在时由 `App.reveal` /
   `App.updateIcon` 返回 `PathMissing` 再提示。
 - 单元单击即启动（文件夹条目例外，单击开 `src/view_folder.go` 的面板：逐层进入、文件用系统
   程序打开、右键弹系统原生菜单、点外面或 Escape 关闭；目录在 goroutine 上读，图标只对可见行
-  异步取，面板打开期间 `wheelInput` 直接返回）。
-- 对话框宽度用 `dialogWidth(c, preferred)` 按窗口宽度收缩，高度由 `dialogBodyMax` 控制，放不下
-  的字段在对话框内滚动。
-- `page` 始终挂 `HandleInput(wheelInput)`：开启「滚轮切换页面」时竖直滚轮被吃掉并切页，Shift
+  异步取，面板打开期间滚轮交给它）。面板锚在格子上：指针还在格子里就用它，不在就用
+  `cellRect` 算出的格子中间（`anchorOf`）。
+- 对话框宽度用 `dialogWidth(preferred)` 按窗口宽度收缩，高度由 `dialogBodyMax()` 控制，放不下
+  的字段在对话框内滚动。对话框的层是**建树时**做的，所以打开与关闭都要 `v.refresh()`
+  （`openRuntime`、`ask`、`openEdit`、`openCreate`、`openItemRename`、`openTabRename`、
+  `openSearch`、`openWindowPicker` 自己会）。
+- `page` 挂 `OnScroll(v.wheelScroll)`：开启「滚轮切换页面」时竖直滚轮被吃掉并切页，Shift
   则滚动网格；一次事件最多切一页。指针停在胶囊上滚轮切页时，用 `hoverIgnoredTab` 压掉它的
   200ms 悬停切换。
-- **手指不是滚轮**：`page.Touches()` 每帧记下 `touchHolds`，有手指时竖直的精确滚动留给网格，
-  不切页；精确滚动的切页要等下一帧（`turnPendingPage`）确认，因为平台先发手指的移动和它滚动、
-  帧后到（细节见 `docs/TOUCH.md`）。手指停住时胶囊不按悬停切页。测试里别用 `Tester.FingerDown`
-  （会为整个测试进程打开 MyGo 的移动端触摸路径），用 `TouchDown/Move/Up` 加 `Scroll`。
+- **手指不是滚轮**：手指一落地就记进 `touchIDs`，`wheelScroll` 交给 `onFingerScroll`——平台把
+  手指的移动只发成精确滚动，所以有手指时竖直滚动留给网格、不切页；精确滚动的切页要等下一帧
+  （`turnPendingPage`）确认，因为平台先发手指的移动和它滚动、帧后到（细节见 `docs/TOUCH.md`）。
+  手指停住时胶囊不按悬停切页（`restOnChip` 看 `touchHolds`）。测试里别用 `Tester.FingerDown`
+  （会为整个测试进程打开 MyGo 的移动端触摸路径），用 `Tester.Touch(id, ui.TouchBegan/Moved/
+  Ended, p)` 加 `Scroll`；手指被系统带走用 `tt.Touch(id, ui.TouchCanceled, p)`，
+  `Tester.FingerCancel()` 发的那次到底层收不到。
 - **触屏拖拽**（`src/view_touch.go`）：平台把手指的移动只发成滚动，`Drag`/`Dragged` 收不到指针
   移动，所以条目和页面胶囊由启动器自己的手势拖（`touchGrab` 的 kind 分两者）：跟上一根手指 →
-  按住 500ms 武装并记下源格或源胶囊 → 移动满 8 DIP 开始拖（`pageInput` 吃掉 `InputScroll`，网格
-  和胶囊条都不滚）→ 抬手走 `dropDragged`/`moveItemToTab`（条目）或 `moveTab`（胶囊）。武装的阈值
-  和 MyGo 补右键的相同，所以按住松手仍是平台开的菜单，按住移动才是拖。格子和网格的位置只在跟随
-  手指时记进 `touchCells`/`touchGrid`（`Bounds()` 是上一帧的框，拖动期间布局不动）；胶囊的落点按
-  `tabRects` 的中线算，条末尾的空白放到最后。拖动副本是自绘的 `ui.Overlay`，不是框架
-  `Dragging()` 那份。
+  按住 500ms 武装并记下源格或源胶囊 → 移动满 8 DIP 开始拖（`onFingerScroll` 吃掉滚动，网格和
+  胶囊条都不滚）→ 抬手走 `dropDragged`/`moveItemToTab`（条目）或 `moveTab`（胶囊）。武装的阈值
+  和 MyGo 补右键的相同，所以按住松手仍是平台开的菜单，按住移动才是拖。手势的状态全在 `touch`
+  信号里（`touchGrab`/`touchDrag`），拖动副本是绑信号的自绘 `ui.Overlay`；落点用 `cellRect` /
+  `tabRects` 算，不读 `Bounds()`。
 
 ### 键盘与 Tooltip
 
-按键由 `src/view_keyboard.go` 用 `Context.OnWindowShortcut` 声明，不依赖焦点；模态或浮层打开时
-根视图的快捷键不注册（`overlayOpen()` 兜底），只留 `Ctrl+F` 和 `Ctrl+,`。
+按键由 `src/view_keyboard.go` 用 `ui.Shortcut(mods, key, fn)` 在窗口级声明，不依赖焦点；模态
+或浮层打开时（`overlayOpen()` 兜底）根视图的快捷键不再注册，只留 `Ctrl+F` 和 `Ctrl+,`。
 
-- 选中项是槽位下标（`keySel` + `keySelTab`），空白不参与；方向键到边缘时 `switchPageKey` 翻页。
-- 悬停等同选中（`hoverSlot`），但指针不动时方向键仍可离开；键盘导航（`keyboardNav`）期间不画
-  悬停高亮，鼠标一动就 `pointerBack` 交还。
-- `keyboardFocus` 时选中格子里放一个 0×0 的 `key-focus` 盒子抢焦点，让回车落到选中条目而不是
-  之前点过的按钮。
+- 选中项是 `sel` 信号（`cellRef{tab, slot}`），空白不参与；`keySel`/`keySelTab` 是它的镜像，
+  只给「走格子」的代码读（它们只在 `choose` 里写）。方向键到边缘时 `switchPageKey` 翻页。
+- 悬停等同选中（`pointerOn` 在写 `hover` 的同时 `choose`），但键盘导航（`keyboardNav`）期间
+  不画悬停、指针也不夺选中，鼠标一动或一按就 `pointerBack` 交还给它停着的那个格子。
+- 键盘选中时，被选的格子里放一个 0×0 的 `key-focus` 盒子（`FocusBind(v.keyFocus, key)`）抢
+  焦点，让回车落到选中条目，而不是之前点过的按钮。
 - 回车等同单击。Tab / PgUp / PgDn / Home / End / 1~9 翻页，切页后选中第一个条目；Esc 按后台
   运行开关隐藏或最小化。
 - 条目字母按**槽位下标**分配（`itemKeyKeys` 依次 QWERTYUIOPASDFGHJKLZXCVBNM），空白也占字母，
   超过 26 个槽位没有字母；字母只选择、不启动。
-- Tooltip：搜索/设置显示 `搜索 (Ctrl+F)`、`设置 (Ctrl+,)`，加速键是字面量不进文案；条目只显示
-  名称。两个快捷键都由 `OnWindowShortcut` 注册，不能只靠 `c.Shortcut` 查询。
+- Tooltip：搜索/设置显示 `搜索 (Ctrl+F)`、`设置 (Ctrl+,)`，加速键是字面量（`searchAccelerator`、
+  `settingsAccelerator`）不进文案；条目只显示名称。
 
 ### 拖放
 
-- 一个元素只接收**一种**拖动值：`Drop`/`DragOver` 在元素状态上只存一个 `accepts`，后一次覆盖
-  前一次。页面内胶囊接收 `dragItem`，外层包装接收 `dragTab`，不要混在同一个元素上。
+- 一个元素只接收**一种**拖动值：`OnDrop`/`OnDragOver` 在元素状态上只存一个 `accepts`，后一次
+  覆盖前一次。页面内胶囊的里面收 `dragItem`，外面那层收 `dragTab`，不要混在同一个元素上。
 - **空白格自己也能拖**（把空位挪到别处），走的是同一个 `dragItem`，靠 `blank` 字段区分：它没有
   条目，`guid` 为空，落点只在自己的页面内换位（跨页、胶囊都忽略）。不给空白另起一个类型，是因为
-  一个格子只存一个 `accepts`，加了第二个类型就得再包一层。拖动时它画 `p.muted` 圆角描边作为副本
-  （空白本身什么都没画），源格 `Opacity(0.4)` 淡出；**指针还压在自己格上时不算落点**（`!dragging`），
-  否则会点亮自己并画出插到自己的线，看着像能落在原地。
-- 没有落点就落到当前页面末尾（整个 `page` 也接收 `dragItem`）；拖回原页面胶囊什么都不做。
-- 插入线统一用 `insertLine` / `DrawOver` 画 2 DIP 强调色短线，不设 border（不占空间、不随圆角
-  弯曲）；**正在拖动的元素自己不画线**，否则会带到跟着指针的预览上。
-- 拖动期间所有页面都保留构建并叠放（`v.itemDragging`），否则指针停到另一页胶囊上切页时源元素
-  被卸载，MyGo 会结束按下状态、留下陈旧拖动。**除了当前页，这些页面都挂 `Invisible()`**：它们
-  只为保住拖动，绝不能画出来——开了背景材质时当前页本身是透明的，盖不住下面的页面，别的页面的
-  条目就会从材质里透出来。跟着指针的那份预览由 MyGo 自己从被拖的格子画，不经页面，所以不受影响。
+  一个格子只存一个 `accepts`，加了第二个类型就得再包一层。拖动时空白画一个 `p.muted` 圆角描边
+  作副本（空白本身什么都没画），源格 `s.Opacity(func() … 0.4)` 淡出；**指针还压在自己格上时不
+  算落点**，否则会点亮自己并画出插到自己的线，看着像能落在原地。
+- 没有落点就落到当前页面末尾（整个 `page` 也收 `dragItem`）；拖回原页面胶囊什么都不做。
+- 插入线是格子/胶囊里的两个绝对定位细条（`dropLines`、`chipLines`），
+  `Hidden(func() bool { return !v.dropLineAt(key, after) })` 读 `dragMark`；原生的文件拖入
+  仍用 `insertLine` + `DrawOver` 画在半个格子上（`fileOver`）。线都不设 border，不占空间、不
+  随圆角弯曲；**正在拖动的元素自己不画线**，否则会带到跟着指针的预览上。
+- 页面全都常挂（见「布局」），所以指针停到另一页的胶囊上切页时，源元素不会被卸载，按下状态和
+  拖动都还在。跟着指针的那份预览由 MyGo 从被拖的格子画；手指的预览是自绘的 `ui.Overlay`。
 - 原生文件拖入：每个条目用左右两个透明绝对定位盒子（`fileDropHalf`，带固定 `Key`）区分插在前
-  还是后；卡片里子元素数量一变就会让两半的 ID 错位。调用 `DroppedFiles()` / `FileDragOver()`
-  才算注册成放置目标。
+  还是后；卡片里子元素数量一变就会让两半的 ID 错位。调 `OnFileDrop` / `OnFileDragOver` 才算
+  注册成放置目标，盒子自己报「文件是否在其上」，空白据此点亮。
 
 ### 图标
 
@@ -259,7 +295,8 @@ GPU 约 86MB。窗口离屏（关到托盘、自动隐藏）时 `releaseMemory` 
   640×420），`StateKey: "settings-sections"`，无最大/最小化，标题「设置 - <标题>」。
 - 左侧 180 DIP 导航 + 右侧内容页，当前页存在 `view.settingsPage`。`app.win` 为 nil 时
   `openSettings` 返回，测试用 `ui.NewTester(v.settingsView, 780, 640)` + `openSettingsPage`。
-- `App.refresh` 同时刷新主窗口和设置窗口。页面：外观（第一张卡不设小标题：语言、主题、强调色、
+- `App.refresh` 请主窗口的视图重建一次（`win.Update` 里 `v.refresh`），设置窗口跟着重画；
+  1.0 的 `Invalidate` 只重画、不跑视图。页面：外观（第一张卡不设小标题：语言、主题、强调色、
   背景材质、窗口透明度、背景与背景透明度；第二张小标题「自定义」：图标大小、程序图标、窗口标题）、
   行为（启动与窗口：开机自启动、快捷键、窗口位置、置顶；操作：启动条目后最小化、滚轮切页、
   计时器；后台与性能：GPU 绘制、关闭后在托盘运行、不在任务栏显示）、数据（路径与数据两组）、
@@ -374,9 +411,24 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
 
 `src/view_test.go` 用 `ui.NewTester` 无头驱动真实视图：
 
-- 先 `tt.SetFocused(true)`，否则第一次点击只聚焦。
+- 先 `tt.SetFocused(true)`，否则第一次点击只聚焦；测试结束时 `tt.Close()`——同一个 view 上
+  留下两棵树时，消息条会被先建的那棵取走。
 - 弹出菜单画在窗口内，按普通元素点击；`Tester.Menu()` 只用于原生系统菜单。
-- 拖动用 `Press` / `Move` / `Release`；`tt.Type` 是追加；`later` 排的动作需要一帧。
+- **`v.refresh()` 是同步重建**（Dynamic 的 effect 当场跑），但**布局要等一帧**：刚建出来的元素
+  没有框，`Click` 会点到别处。所以「重建 → Frame → 点」三步不能省；`Click`/`Key`/`Type`
+  自己结尾跑一帧，只重建不点的那种中间态则要显式 `tt.Frame()`。
+- **测试直接改 store/prefs 之后要 `v.refresh()`**：选图、加槽位、加页面、改更新状态都是结构
+  或 build 时才读的值，不 refresh 就不会出现在树上（`TestViewFolderPanelExplains`、
+  `TestWheelShiftSwapsPagesAndScroll`、`TestSettingsUpdates` 都守着这条）。
+- 状态已经是信号的（`v.editIcon`、`v.runtimeMinutes`、`v.searchQuery`、各 `*Open`）用
+  `.Set(…)` 写、`.Peek()` 读，不要再写普通字段。
+- `Tester` 的 1.0 写法：`Access`→`AccessNamed`、`Move`→`MoveTo`、`ClickAt`/`Press`/`Release`/
+  `Scroll`/`Wheel`/`Touch` 收 `ui.Point`、`SetSize`→`Resize`；手指用
+  `Touch(id, ui.TouchBegan/Moved/Ended, p)`，别用 `FingerDown`（会给整个测试进程打开移动端
+  触摸路径），手指被系统带走用 `Touch(id, ui.TouchCanceled, p)`（`FingerCancel()` 收不到）。
+- 输入框的 placeholder 不进 `Texts()`，要读无障碍树（`AccessByRole(ui.RoleTextField, "")` 的
+  `Placeholder`）；label 与控件同名时用 `AccessNamed`。
+- 拖动用 `PressButton` / `MoveTo` / `ReleaseButton`（或 `Drag`）；`tt.Type` 是追加。
 - 设置窗口单独测（`newTestSettings` + `openSettingsPage`）。不要在测试里点主题，`SetSource`
   会阻塞；强调色可以点色板上的成员名。
 - 更新插件、全局快捷键、`openEntryFile` 都要在测试里替换。
