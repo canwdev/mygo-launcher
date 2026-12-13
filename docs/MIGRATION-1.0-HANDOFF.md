@@ -51,6 +51,18 @@ go tool mygo generate               # 改了 locales/*.json 之后
 
 ## 还没做
 
+- **`cmd.exe` 启动后没有窗口**：启动 `%SystemRoot%\System32\cmd.exe` 不开控制台，输出反而落到应用
+  日志里（`app │ Microsoft Windows [版本 10.0.26300.9711]`、`app │ (c) Microsoft Corporation…`）。
+  `createProcessFreshEnv` 用的是空的 `StartupInfo`，子进程沿用父进程的标准句柄；`go tool mygo dev`
+  下启动器继承的是 CLI 的隐藏控制台与管道，于是 cmd 既不弹窗、输出还进了日志。待查：给控制台程序
+  加 `CREATE_NEW_CONSOLE` 是否就恢复「自己开一个窗口」，以及安装版（父进程没有控制台）是否本正常；
+  同类条目还有 `powershell.exe`、`.bat`。
+- **和 0.x 的性能对比**：`BenchmarkRefresh*`、`Select`、`Hover` 只有 1.0 自己的数，还没在**同机**
+  对比 0.2.10（`master`，用 worktree 一起跑）的帧耗时、重建分配与内存占用——AGENTS.md 里
+  「交互 0 重建」是相对 1.0 自己的建树而言，缺一个对 0.x 的横比结论。
+- **右键菜单的滚动条**：窗口放不下时现在是裁进面板并出现滚动条（MyGo 的做法），0.x 没有滚动条。
+  要么按可用空间排（次要项收进二级菜单、放不下就翻到指针上方），要么干脆用系统的原生右键菜单
+  （`showShellMenu` 那条路已经走通，只是当前只挂在「系统菜单…」一项上）。
 - `fileOver`（资源管理器拖入）、精确滚轮切页（`turnPendingPage`）各有一处 rebuild，都是时序需要。
 - `switchTo`/`switchFunc`/`sliderTo` 仍每次建树新建信号；`prefs`/`store` 仍是普通字段，改动走 `refresh`。
 - `CHANGELOG.md` 的 0.3.0 条目已按用户可见变化补齐；发版前还要打 `v*` tag。
