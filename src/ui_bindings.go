@@ -3,22 +3,11 @@ package main
 import "github.com/egoist/mygo/ui"
 
 // 1.0's widgets take a signal, where 0.x took a pointer to a field. A view's
-// long-lived state is a signal of its own now (a dialog's drafts, the chosen
-// cell), so a widget takes that signal directly. What is left here is how the
-// settings write the app's own state, which is kept in plain fields and in the
-// store: the widget edits a signal made for it, and the signal writes the field
-// back.
-
-// bindStr hands a widget a field's text.
-func bindStr(p *string) *ui.Signal[string] {
-	sig := ui.NewSignal(*p)
-	ui.Watch(sig.Get, func(v, _ string) {
-		if v != *p {
-			*p = v
-		}
-	})
-	return sig
-}
+// long-lived state is a signal of its own now (a dialog's drafts, the search's
+// query, the chosen cell), so a widget takes that signal directly. What is left
+// here is how the settings write the app's own state, which is kept in plain
+// fields and in the store: the widget edits a signal made for it, and the signal
+// writes the field back.
 
 // switchTo is a switch on a field: the user turns it, the field follows, and
 // onChange runs after it.

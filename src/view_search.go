@@ -20,8 +20,10 @@ type searchHit struct {
 
 func (v *view) openSearch() {
 	v.searchOpen.Set(true)
-	v.searchQuery = ""
+	v.searchQuery.Set("")
 	v.searchChosen = 0
+	// The overlay's layer is made while the view builds, so opening it asks
+	// for a build.
 	v.refresh()
 }
 
@@ -29,7 +31,7 @@ func (v *view) openSearch() {
 // matches exactly first, then a path that does, then those starting with it, and
 // finally those merely containing it.
 func (v *view) searchHits() []searchHit {
-	return v.searchHitsFor(v.searchQuery)
+	return v.searchHitsFor(v.searchQuery.Peek())
 }
 
 func (v *view) searchHitsFor(text string) []searchHit {
@@ -89,7 +91,7 @@ func (v *view) search() {
 		ui.Column().Style(s.Width(dialogWidth(560)), s.Gap(8)).Children(func() {
 			// The field's text is the query the results follow: the field keeps
 			// its own focus and caret, only what it found is built anew.
-			query := bindStr(&v.searchQuery)
+			query := v.searchQuery
 			// The field follows MyGo Music's search field: a rounded fill with
 			// the icon inside it, an accent edge and glow while it is focused,
 			// and the input filling the field so a click anywhere on it types.
@@ -121,22 +123,21 @@ func (v *view) search() {
 						return false
 					}).Ref(&v.searchInput).AutoFocus().
 					Style(s.FontSize(14), s.Grow(1), s.MinWidth(0), s.PaddingStart(34), s.PaddingEnd(func() float32 {
-						if v.searchQuery != "" {
+						if query.Get() != "" {
 							return 30
 						}
 						return 10
 					}()), s.Background(s.Transparent))
 
 				ui.Icon(iconSearch).Style(s.Width(14), s.Height(14), s.TextColor(p.muted), s.Position(s.Absolute), s.Left(11), s.Top(12)).IgnoreInput(true)
-				ui.Show(func() bool { return v.searchQuery != "" }, func() {
+				ui.Show(func() bool { return query.Get() != "" }, func() {
 					x := ui.ButtonBase().Style(
 						s.Width(22), s.Height(22), s.Align(s.Center), s.Justify(s.Center),
 						s.Position(s.Absolute), s.Right(5), s.Top(8),
 					).KeepFocus().FocusRing(false).Label(m.Clear())
 					x.OnClick(func() {
-						v.searchQuery = ""
+						v.searchQuery.Set("")
 						v.searchChosen = 0
-						v.refresh()
 					})
 					x.Children(func() {
 						ui.Box().Style(

@@ -145,8 +145,14 @@ func TestViewSearch(t *testing.T) {
 	if tt.HasText("Type to search") || tt.HasText("navigate") {
 		t.Fatalf("the search must not show hints, texts %q", tt.Texts())
 	}
-	if !tt.HasText("Search programs…") {
-		t.Fatalf("the field must show its placeholder, texts %q", tt.Texts())
+	// The placeholder is what an empty field shows, which assistive
+	// technology reads as the field's placeholder rather than its text.
+	field, ok := tt.AccessByRole(ui.RoleTextField, "")
+	if !ok {
+		t.Fatalf("the search must show its field, texts %q", tt.Texts())
+	}
+	if field.Placeholder != "Search programs…" {
+		t.Fatalf("the field must show its placeholder, got %q", field.Placeholder)
 	}
 	tt.Type("bet")
 	if !tt.HasText("Beta") {
@@ -161,8 +167,8 @@ func TestViewSearch(t *testing.T) {
 	if err := tt.Click("Clear"); err != nil {
 		t.Fatalf("clear the search: %v", err)
 	}
-	if v.searchQuery != "" {
-		t.Fatalf("clearing must empty the query, got %q", v.searchQuery)
+	if v.searchQuery.Peek() != "" {
+		t.Fatalf("clearing must empty the query, got %q", v.searchQuery.Peek())
 	}
 }
 

@@ -67,6 +67,15 @@ func cellRect(pv *pageView, slot int, m iconMetrics) ui.Rect {
 	return ui.Rect{X: x, Y: y, W: pv.track(m), H: m.cellHeight}
 }
 
+// anchorOf is the point something opened from a cell hangs off: the pointer,
+// while it is on the cell, and the cell's middle when it is not.
+func anchorOf(r ui.Rect, x, y float32) (float32, float32) {
+	if x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H {
+		return x, y
+	}
+	return r.X + r.W/2, r.Y + r.H/2
+}
+
 // gridBody shows the tab as a grid of cells, empty ones included: they are what
 // gives the tab its arrangement. The cells pack together with no gap, and the
 // page's padding belongs to the grid itself, so that the content scrolls under
@@ -197,7 +206,12 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 			name := item.Name
 			v.ask(v.msgs().StopConfirm(name), func() { v.stopItem(item.GUID) })
 		case dir != "":
-			v.openFolderMenu(item.GUID, dir, v.pointerX, v.pointerY)
+			// The panel hangs off the cell the click landed on: where the
+			// pointer is while it is on that cell, the cell's middle when it
+			// is not (a stale pointer, a finger's click that moved nothing).
+			r := cellRect(v.pageState(tab), index, m)
+			atX, atY := anchorOf(r, v.pointerX, v.pointerY)
+			v.openFolderMenu(item.GUID, dir, atX, atY)
 		default:
 			v.runItem(item.GUID)
 		}

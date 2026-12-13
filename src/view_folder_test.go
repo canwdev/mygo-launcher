@@ -296,3 +296,18 @@ func TestViewFolderPanelCloses(t *testing.T) {
 		t.Fatalf("a removed item must close the panel, texts %q", tt.Texts())
 	}
 }
+
+// TestAnchorOf 验证面板的锚点：指针在格子上就用它，不在（指针过期、手指合成的
+// 点击不产生移动）就用格子自己的矩形中间，而不是窗口左上角。
+func TestAnchorOf(t *testing.T) {
+	r := ui.Rect{X: 100, Y: 50, W: 80, H: 90}
+	if x, y := anchorOf(r, 120, 70); x != 120 || y != 70 {
+		t.Fatalf("a pointer on the cell is the anchor, got %v,%v", x, y)
+	}
+	if x, y := anchorOf(r, 140, 95); x != 140 || y != 95 {
+		t.Fatalf("an edge of the cell still anchors, got %v,%v", x, y)
+	}
+	if x, y := anchorOf(r, 0, 0); x != 140 || y != 95 {
+		t.Fatalf("a pointer off the cell falls back to its middle, got %v,%v", x, y)
+	}
+}
