@@ -302,23 +302,23 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 				ui.Button(m.ChooseBackground()).OnClick(func() {
 					v.chooseBackground()
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if v.prefs.Background != "" {
+				// The clear button shows only with a picture; picking or
+				// clearing one refreshes the settings, so Show is enough.
+				ui.Show(func() bool { return v.prefs.Background != "" }, func() {
 					ui.Button(m.Clear()).OnClick(func() {
 						v.clearBackground()
 					})
-				}
+				})
 			})
 		})
 		// The picture's opacity only says something once there is a picture.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if v.prefs.Background != "" {
+		ui.Show(func() bool { return v.prefs.Background != "" }, func() {
 			row(m.BackgroundOpacity(), "", func() {
 				value := v.prefs.BackgroundOpacity
 				slider := sliderTo(&value, 0.05, 0.9, m.BackgroundOpacity(), v.setBackgroundOpacity)
 				slider.Key("background-opacity").Style(style.Width(150))
 			})
-		}
+		})
 	})
 	// The launcher's own marks: the grid's icons, the icon it shows in the
 	// system, and the title of its window.
@@ -358,12 +358,13 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 				ui.Button(m.ChooseIcon()).OnClick(func() {
 					v.chooseAppIcon()
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if v.prefs.AppIcon != "" {
+				// With an icon chosen the row offers to drop it; choosing or
+				// clearing refreshes the settings, so Show is enough.
+				ui.Show(func() bool { return v.prefs.AppIcon != "" }, func() {
 					ui.Button(m.Clear()).OnClick(func() {
 						v.clearAppIcon()
 					})
-				}
+				})
 			})
 		})
 		row(m.WindowTitle(), v.appTitle(), func() {
@@ -380,8 +381,10 @@ func (v *view) settingsBehavior(m locales.Messages, group settingsGroup, row set
 	s := &v.app.store.Settings
 	group(m.StartupAndWindow(), func() {
 		row(m.OpenAtLogin(), m.OpenAtLoginHint(), func() {
-			switchTo(&v.openAtLogin, m.ToggleOpenAtLogin(), func() {
-				v.changeOpenAtLogin(v.openAtLogin)
+			// The switch reads the view's signal, which refreshOpenAtLogin
+			// fills and a refused change puts back.
+			ui.Switch(v.openAtLoginOn, m.ToggleOpenAtLogin()).OnChange(func() {
+				v.changeOpenAtLogin(v.openAtLoginOn.Peek())
 			})
 		})
 		row(m.GlobalShortcut(), "", func() {
@@ -579,9 +582,11 @@ func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settin
 // openTitleDialog shows the window title dialog, starting from the title in
 // use: none keeps the app's name.
 func (v *view) openTitleDialog() {
-	v.titleDraft = v.prefs.Title
+	v.titleDraft.Set(v.prefs.Title)
 	v.titleOpen.Set(true)
-	v.app.refresh()
+	// The dialog's layer is made while the view builds, so opening it asks for
+	// a build.
+	v.refresh()
 }
 
 // titleDialog edits the title the windows and the tray icon show. An empty
@@ -596,8 +601,7 @@ func (v *view) titleDialog() {
 	v.modal(v.titleOpen, func() {
 		ui.Column().Style(style.Width(dialogWidth(380)), style.Gap(12)).Children(func() {
 			ui.Text(m.WindowTitle()).Style(style.FontSize(17), style.FontWeight(700))
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.titleDraft in a *ui.Signal and pass it
-			ui.TextInput(bindStr(&v.titleDraft)).Placeholder(appName).OnSubmit(func() {
+			ui.TextInput(v.titleDraft).Placeholder(appName).OnSubmit(func() {
 				v.applyTitle()
 			}).AutoFocus().Label(m.WindowTitle())
 
@@ -612,7 +616,7 @@ func (v *view) titleDialog() {
 // applyTitle saves the typed title and puts it on the main window, the
 // settings window and the tray icon.
 func (v *view) applyTitle() {
-	v.prefs.Title = strings.TrimSpace(v.titleDraft)
+	v.prefs.Title = strings.TrimSpace(v.titleDraft.Peek())
 	v.titleOpen.Set(false)
 	savePrefs(v.prefs)
 	title := v.appTitle()

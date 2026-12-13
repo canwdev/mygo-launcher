@@ -27,14 +27,14 @@ func (v *view) labeled(label string, fn func()) {
 }
 
 // browseButton asks for something on a goroutine, since a system dialog blocks,
-// and puts the answer in set.
+// and puts the answer in the draft signal set writes: the field showing it
+// follows the signal, so the dialog is not built again.
 func (v *view) browseButton(label string, pick func() string, set func(string)) {
 	ui.Button(label).OnClick(func() {
 		go func() {
 			if picked := pick(); picked != "" {
 				v.app.dispatch(func() {
 					set(picked)
-					v.refresh()
 				})
 			}
 		}()
@@ -47,14 +47,13 @@ func (v *view) browseButton(label string, pick func() string, set func(string)) 
 // window (tests) it runs at once.
 func (v *view) pickIconWithShell() {
 	start, index := "", 0
-	if iconTakesIndex(v.editIcon) {
-		start = absPath(v.editIcon)
-		index = iconIndex(v.editIconIndex)
+	if iconTakesIndex(v.editIcon.Peek()) {
+		start = absPath(v.editIcon.Peek())
+		index = iconIndex(v.editIconIndex.Peek())
 	}
 	apply := func(path string, i int) {
-		v.editIcon = v.app.storedPick(path)
-		v.editIconIndex = strconv.Itoa(i)
-		v.refresh()
+		v.editIcon.Set(v.app.storedPick(path))
+		v.editIconIndex.Set(strconv.Itoa(i))
 	}
 	if v.app.win == nil {
 		if path, i, ok := showIconPicker(nil, start, index); ok {
@@ -119,20 +118,18 @@ func (v *view) itemDialog() {
 }
 
 // itemActionsButton is the icon button at the start of the dialog's button
-// row: its menu holds the actions that change the stored item.
+// row: its menu holds the actions that change the stored item. The menu is
+// built when it opens, so what it offers follows the icon draft as it is then:
+// an icon the launcher drew can be redrawn, one the user chose cannot, and the
+// entry is left out rather than offered and refused.
 func (v *view) itemActionsButton() {
 	m := v.msgs()
-	item := v.app.item(v.editGUID)
-	autoIcon := item != nil && (isAutoIcon(item.Icon) || !allowedIcon(item.Icon))
 	b := iconButton(iconMenu, 16, v.pal.muted, m.MoreActions())
 	b.Tooltip(m.MoreActions())
 	b.PopoverMenuButton(func(menu *ui.Menu) {
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		menu.Item(m.UpdateIcon()).OnClick(func() {
-			if autoIcon {
-				v.updateIconFromDialog()
-			}
-		})
+		if icon := v.editIcon.Peek(); isAutoIcon(icon) || !allowedIcon(icon) {
+			menu.Item(m.UpdateIcon()).OnClick(v.updateIconFromDialog)
+		}
 		menu.Item(m.ConvertToAbsolute()).OnClick(func() {
 			v.convertFromDialog(true)
 		})
@@ -168,70 +165,63 @@ func (v *view) itemDialogFields() {
 	m := v.msgs()
 
 	v.labeled(m.Name(), func() {
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.editName in a *ui.Signal and pass it
-		ui.TextInput(bindStr(&v.editName)).Placeholder(m.NameHint()).OnSubmit(func() {
+		ui.TextInput(v.editName).Placeholder(m.NameHint()).OnSubmit(func() {
 			v.saveItemDialog()
 		}).Label(m.Name())
 	})
 
 	v.labeled(m.Path(), func() {
 		ui.Row().Style(s.Gap(6)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.editPath in a *ui.Signal and pass it
-			ui.TextInput(bindStr(&v.editPath)).Label(m.Path()).Style(s.Grow(1))
+			ui.TextInput(v.editPath).Label(m.Path()).Style(s.Grow(1))
 			v.browseButton(m.Browse(), func() string {
-				return v.app.pickFile(dirname(v.editPath))
-			}, func(p string) { v.editPath = p })
+				return v.app.pickFile(dirname(v.editPath.Peek()))
+			}, func(p string) { v.editPath.Set(p) })
 		})
 	})
 
 	v.labeled(m.Args(), func() {
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.editArgs in a *ui.Signal and pass it
-		ui.TextInput(bindStr(&v.editArgs)).Placeholder(m.Optional()).Label(m.Args())
+		ui.TextInput(v.editArgs).Placeholder(m.Optional()).Label(m.Args())
 	})
 
 	v.labeled(m.WorkingDirectory(), func() {
 		ui.Row().Style(s.Gap(6)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.editWorkDir in a *ui.Signal and pass it
-			ui.TextInput(bindStr(&v.editWorkDir)).Label(m.WorkingDirectory()).Style(s.Grow(1))
+			ui.TextInput(v.editWorkDir).Label(m.WorkingDirectory()).Style(s.Grow(1))
 			v.browseButton(m.Browse(), func() string {
-				start := v.editWorkDir
+				start := v.editWorkDir.Peek()
 				if start == "" {
-					start = dirname(v.editPath)
+					start = dirname(v.editPath.Peek())
 				}
 				return v.app.pickDirectory(start)
-			}, func(p string) { v.editWorkDir = p })
+			}, func(p string) { v.editWorkDir.Set(p) })
 		})
 	})
 
-	// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep v.editAdmin in a *ui.Signal and pass it
-	ui.Checkbox(bindBool(&v.editAdmin), m.RunAsAdministrator())
+	ui.Checkbox(v.editAdmin, m.RunAsAdministrator())
 
 	v.labeled(m.Icon(), func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.editIcon in a *ui.Signal and pass it
-			ui.TextInput(bindStr(&v.editIcon)).Placeholder(m.IconAuto()).Label(m.Icon()).Style(s.Grow(1))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if iconTakesIndex(v.editIcon) {
-				// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.TextInput(v.editIcon).Placeholder(m.IconAuto()).Label(m.Icon()).Style(s.Grow(1))
+			// The index says which icon a program or a DLL holds, so it shows
+			// only while the draft names one: the row follows the draft signal,
+			// not a rebuild, so typing a .dll shows the field as it is typed.
+			ui.Show(func() bool { return iconTakesIndex(v.editIcon.Get()) }, func() {
 				ui.Text(m.IconIndex()).Style(s.FontSize(11), s.TextColor(p.muted))
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.editIconIndex in a *ui.Signal and pass it
-				ui.TextInput(bindStr(&v.editIconIndex)).Label(m.IconIndex()).Style(s.Width(44)).Tooltip(m.IconIndexHint())
-			}
+				ui.TextInput(v.editIconIndex).Label(m.IconIndex()).Style(s.Width(44)).Tooltip(m.IconIndexHint())
+			})
 			iconButton(iconGrid, 16, p.muted, m.SystemIcon()).
 				Tooltip(m.SystemIcon()).OnClick(func() {
 				v.pickIconWithShell()
 			})
 			v.browseButton(m.Browse(), func() string {
-				start := dirname(absPath(v.editIcon))
+				start := dirname(absPath(v.editIcon.Peek()))
 				if start == "" {
-					start = dirname(v.editPath)
+					start = dirname(v.editPath.Peek())
 				}
 				return v.app.pickIcon(start)
-			}, func(p string) { v.editIcon = p; v.editIconIndex = "0" })
+			}, func(p string) { v.editIcon.Set(p); v.editIconIndex.Set("0") })
 			ui.Button(m.Clear()).OnClick(func() {
-				v.editIcon = ""
-				v.editIconIndex = "0"
-				v.refresh()
+				v.editIcon.Set("")
+				v.editIconIndex.Set("0")
 			})
 		})
 	})
@@ -268,26 +258,22 @@ func (v *view) runtimeDialog() {
 	current := v.baseline(guid)
 	m := v.msgs()
 
-	minutes := 0
-	if n, err := strconv.Atoi(strings.TrimSpace(v.runtimeMinutes)); err == nil {
-		minutes = max(0, n)
-	}
-	preview := formatRuntime(int64(minutes) * 60000)
-
 	v.modal(v.runtimeOpen, func() {
 		// TODO(mygo 1.0): .Width(dialogWidth(460)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(dialogWidth(460)), s.Gap(10)).Children(func() {
 			ui.Text(m.EditRuntime()).Style(s.FontSize(17), s.FontWeight(700))
 
 			v.labeled(m.RuntimeMinutes(), func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.runtimeMinutes in a *ui.Signal and pass it
-				ui.TextInput(bindStr(&v.runtimeMinutes)).OnSubmit(func() {
+				ui.TextInput(v.runtimeMinutes).OnSubmit(func() {
 					v.saveRuntime()
 				}).Label(m.RuntimeMinutes())
 			})
-			// TODO(mygo 1.0): .TextColor(p.muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(m.RuntimeCurrent(formatRuntime(current), preview)).
-				Style(s.FontSize(11), s.TextColor(p.muted))
+			// The preview follows the draft as the buttons change it: it is
+			// bound to the signal rather than read at a build, so the dialog
+			// keeps its place while the minutes move.
+			ui.Text(func() string {
+				return m.RuntimeCurrent(formatRuntime(current), formatRuntime(minutesOf(v.runtimeMinutes.Get())*60000))
+			}).Style(s.FontSize(11), s.TextColor(p.muted))
 
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Button("-1h").Tooltip(m.SubtractHour()).
@@ -308,25 +294,32 @@ func (v *view) runtimeDialog() {
 	})
 }
 
+// minutesOf reads a runtime draft as the milliseconds it stands for: the
+// minutes it says, never below zero, and none at all for what is not a number.
+func minutesOf(text string) int64 {
+	n, err := strconv.Atoi(strings.TrimSpace(text))
+	if err != nil {
+		return 0
+	}
+	return int64(max(0, n)) * 60000
+}
+
 // adjustRuntime moves the minutes waiting to be saved by delta, never below
 // zero. The dialog stays open, so the buttons can be pressed repeatedly, and
-// nothing is written until Save.
+// nothing is written until Save. The draft is a signal, so the field and the
+// preview follow it without the dialog being built again.
 func (v *view) adjustRuntime(delta int) {
-	minutes := 0
-	if n, err := strconv.Atoi(strings.TrimSpace(v.runtimeMinutes)); err == nil {
-		minutes = max(0, n)
-	}
-	v.runtimeMinutes = strconv.Itoa(max(0, minutes+delta))
-	v.refresh()
+	minutes := int(minutesOf(v.runtimeMinutes.Peek()) / 60000)
+	v.runtimeMinutes.Set(strconv.Itoa(max(0, minutes+delta)))
 }
 
 func (v *view) saveRuntime() {
-	minutes, err := strconv.Atoi(strings.TrimSpace(v.runtimeMinutes))
-	if err != nil {
+	text := strings.TrimSpace(v.runtimeMinutes.Peek())
+	if _, err := strconv.Atoi(text); err != nil {
 		v.app.notify(v.msgs().RuntimeInvalid())
 		return
 	}
-	if err := v.app.setRuntimeMs(v.runtimeGUID, int64(max(0, minutes))*60000); err != nil {
+	if err := v.app.setRuntimeMs(v.runtimeGUID, minutesOf(text)); err != nil {
 		v.app.notify(err.Error())
 		return
 	}
@@ -342,8 +335,7 @@ func (v *view) renameDialog() {
 		// TODO(mygo 1.0): .Width(dialogWidth(380)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(dialogWidth(380)), s.Gap(12)).Children(func() {
 			ui.Text(v.renameTitle).Style(s.FontSize(17), s.FontWeight(700))
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.renameName in a *ui.Signal and pass it
-			ui.TextInput(bindStr(&v.renameName)).OnSubmit(func() {
+			ui.TextInput(v.renameName).OnSubmit(func() {
 				v.applyRename()
 			}).AutoFocus().Label(v.renameTitle)
 

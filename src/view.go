@@ -26,7 +26,11 @@ type view struct {
 
 	// openAtLogin is what the user's Run entry says about starting the
 	// launcher at login, read when the settings open and after each change.
-	openAtLogin bool
+	// openAtLoginOn is the settings switch on it: the system may refuse a
+	// change, and the switch then goes back to what the entry says
+	// (open_at_login.go).
+	openAtLogin   bool
+	openAtLoginOn *ui.Signal[bool]
 
 	// pal is the palette the frame draws with, from the theme's appearance.
 	pal palette
@@ -222,32 +226,38 @@ type view struct {
 	// launchAt throttles launches per item, so a double click runs once.
 	launchAt map[string]time.Time
 
-	// dialogs
+	// dialogs: editOpen says the item dialog shows, editNew that it creates one
+	// rather than edits the one editGUID names. The drafts it edits are
+	// signals, made once with the view: the dialog builds once per opening, and
+	// a field, a caption or a row that appears with a draft reads the signal
+	// rather than being made anew (view_dialogs.go).
 	editOpen      *ui.Signal[bool]
 	editNew       bool
 	editGUID      string
-	editName      string
-	editPath      string
-	editArgs      string
-	editWorkDir   string
-	editIcon      string
-	editIconIndex string
-	editAdmin     bool
+	editName      *ui.Signal[string]
+	editPath      *ui.Signal[string]
+	editArgs      *ui.Signal[string]
+	editWorkDir   *ui.Signal[string]
+	editIcon      *ui.Signal[string]
+	editIconIndex *ui.Signal[string]
+	editAdmin     *ui.Signal[bool]
 
+	// runtimeMinutes is the runtime dialog's draft, in minutes: its field, its
+	// preview and the buttons that change it all read this one signal.
 	runtimeOpen    *ui.Signal[bool]
 	runtimeGUID    string
-	runtimeMinutes string
+	runtimeMinutes *ui.Signal[string]
 
 	renameOpen    *ui.Signal[bool]
 	renameTitle   string
-	renameName    string
+	renameName    *ui.Signal[string]
 	renameGUID    string // an item, when set
 	renameTabGUID string // a tab, when set
 
 	// titleOpen says the settings' window title dialog shows, titleDraft the
 	// title being typed.
 	titleOpen  *ui.Signal[bool]
-	titleDraft string
+	titleDraft *ui.Signal[string]
 
 	confirmOpen   *ui.Signal[bool]
 	confirmMsg    string
@@ -269,7 +279,7 @@ type view struct {
 	// chord, the text input that takes it, and why the last change failed.
 	registeredShortcut string
 	shortcutRecording  *ui.Signal[bool]
-	shortcutDraft      string
+	shortcutDraft      *ui.Signal[string]
 	shortcutInput      ui.Element
 
 	// migrateStatus says how the last CLaunch import went, shown in the
@@ -302,6 +312,7 @@ func newView(app *App) *view {
 		searchOpen:        ui.NewSignal(false),
 		customAccentOpen:  ui.NewSignal(false),
 		shortcutRecording: ui.NewSignal(false),
+		shortcutDraft:     ui.NewSignal(""),
 		pickerScroll:      ui.NewScrollState(),
 		sel:               ui.NewSignal(cellRef{}),
 		hover:             ui.NewSignal(cellRef{}),
@@ -314,8 +325,17 @@ func newView(app *App) *view {
 		chipDragging:      ui.NewSignal(""),
 		launchAt:          map[string]time.Time{},
 		fileOver:          map[string]bool{},
-		runtimeMinutes:    "0",
-		editIconIndex:     "0",
+		editName:          ui.NewSignal(""),
+		editPath:          ui.NewSignal(""),
+		editArgs:          ui.NewSignal(""),
+		editWorkDir:       ui.NewSignal(""),
+		editIcon:          ui.NewSignal(""),
+		editIconIndex:     ui.NewSignal("0"),
+		editAdmin:         ui.NewSignal(false),
+		runtimeMinutes:    ui.NewSignal("0"),
+		renameName:        ui.NewSignal(""),
+		titleDraft:        ui.NewSignal(""),
+		openAtLoginOn:     ui.NewSignal(false),
 	}
 	// The page the window shows is the one the preferences kept, or the first
 	// when they kept none that is still there.

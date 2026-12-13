@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"slices"
 	"testing"
 )
 
@@ -57,7 +56,7 @@ func TestViewSettingsTogglesOpenAtLogin(t *testing.T) {
 
 // TestViewSettingsKeepsOpenAtLoginOnFailure 验证系统拒绝时开关保持原状并说明。
 func TestViewSettingsKeepsOpenAtLoginOnFailure(t *testing.T) {
-	app, v, _ := newTestView(t, 720, 460)
+	_, v, tt := newTestView(t, 720, 460)
 
 	oldSet, oldOpen := setOpenAtLogin, openAtLogin
 	t.Cleanup(func() { setOpenAtLogin, openAtLogin = oldSet, oldOpen })
@@ -73,11 +72,13 @@ func TestViewSettingsKeepsOpenAtLoginOnFailure(t *testing.T) {
 	}
 	settings.Frame()
 
-	if !v.openAtLogin {
+	if !v.openAtLogin || !v.openAtLoginOn.Peek() {
 		t.Fatal("a refused change must leave the switch on")
 	}
-	toasts, _ := app.takeMessages()
-	if !slices.Contains(toasts, "Cannot change the start-at-login setting") {
-		t.Fatalf("the toast must say why, toasts %q", toasts)
+	// The toast shows in the launcher's window, which is where messages are
+	// drawn: the settings' window only changes what the launcher holds.
+	tt.Frame()
+	if !tt.HasText("Cannot change the start-at-login setting") {
+		t.Fatalf("the toast must say why, texts %q", tt.Texts())
 	}
 }

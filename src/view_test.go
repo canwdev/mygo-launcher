@@ -260,6 +260,7 @@ func TestItemMenuReportsMissingFileActions(t *testing.T) {
 		t.Fatalf("a missing file must be reported, texts %q", tt.Texts())
 	}
 
+	tt.Close()
 	tt = ui.NewTester(v.view, 720, 460)
 	tt.SetFocused(true)
 	if err := tt.RightClick("Alpha"); err != nil {
@@ -450,7 +451,7 @@ func TestViewShowsIconIndexForPrograms(t *testing.T) {
 	if tt.HasText("Index") {
 		t.Fatalf("an image icon needs no index, texts %q", tt.Texts())
 	}
-	v.editIcon = `C:\Windows\System32\shell32.dll`
+	v.editIcon.Set(`C:\Windows\System32\shell32.dll`)
 	tt.Frame()
 	if !tt.HasText("Index") {
 		t.Fatalf("a DLL icon needs an index field, texts %q", tt.Texts())
@@ -482,19 +483,19 @@ func TestViewIconPickerFillsFileAndIndex(t *testing.T) {
 	if start.path != "" || start.index != 0 {
 		t.Fatalf("an icon without an index must start the picker empty, asked %+v", start)
 	}
-	if got := absPath(v.editIcon); got != `C:\Windows\System32\imageres.dll` {
-		t.Fatalf("the picked file must fill the icon field, got %q", v.editIcon)
+	if got := absPath(v.editIcon.Peek()); got != `C:\Windows\System32\imageres.dll` {
+		t.Fatalf("the picked file must fill the icon field, got %q", v.editIcon.Peek())
 	}
-	if v.editIconIndex != "-101" {
-		t.Fatalf("the picked index must fill the index field, got %q", v.editIconIndex)
+	if v.editIconIndex.Peek() != "-101" {
+		t.Fatalf("the picked index must fill the index field, got %q", v.editIconIndex.Peek())
 	}
 	tt.Frame()
 	if !tt.HasText("Index") {
 		t.Fatalf("an icon resource must show its index field, texts %q", tt.Texts())
 	}
 
-	v.editIcon = `C:\Windows\System32\shell32.dll`
-	v.editIconIndex = "3"
+	v.editIcon.Set(`C:\Windows\System32\shell32.dll`)
+	v.editIconIndex.Set("3")
 	tt.Frame()
 	showIconPicker = func(parent *mygo.Window, path string, index int) (string, int, bool) {
 		start = asked{path, index}
@@ -506,8 +507,8 @@ func TestViewIconPickerFillsFileAndIndex(t *testing.T) {
 	if start.index != 3 || !strings.EqualFold(filepath.Base(start.path), "shell32.dll") {
 		t.Fatalf("the picker must start at the icon's file and index, asked %+v", start)
 	}
-	if v.editIcon != `C:\Windows\System32\shell32.dll` || v.editIconIndex != "3" {
-		t.Fatalf("a cancelled picker must keep the fields, got %q %q", v.editIcon, v.editIconIndex)
+	if v.editIcon.Peek() != `C:\Windows\System32\shell32.dll` || v.editIconIndex.Peek() != "3" {
+		t.Fatalf("a cancelled picker must keep the fields, got %q %q", v.editIcon.Peek(), v.editIconIndex.Peek())
 	}
 }
 
@@ -798,6 +799,7 @@ func TestWheelShiftSwapsPagesAndScroll(t *testing.T) {
 		}
 		app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
 		v.prefs.WheelPages = true
+		v.refresh()
 		tt.Frame()
 		first := v.prefs.ActiveTab
 
@@ -961,35 +963,35 @@ func TestViewRuntimeDialogAdjustsByHour(t *testing.T) {
 	if got := app.store.Apps["a"].RuntimeMs; got != stored {
 		t.Fatalf("+1h must wait for Save, stored %dms", got)
 	}
-	if v.runtimeMinutes != "120" {
-		t.Fatalf("the minutes field must follow the buttons, got %q", v.runtimeMinutes)
+	if v.runtimeMinutes.Peek() != "120" {
+		t.Fatalf("the minutes field must follow the buttons, got %q", v.runtimeMinutes.Peek())
 	}
 	if err := tt.Click("-1h"); err != nil {
 		t.Fatalf("subtract an hour: %v", err)
 	}
-	if v.runtimeMinutes != "60" {
-		t.Fatalf("-1h must take an hour off the field, got %q", v.runtimeMinutes)
+	if v.runtimeMinutes.Peek() != "60" {
+		t.Fatalf("-1h must take an hour off the field, got %q", v.runtimeMinutes.Peek())
 	}
 	if err := tt.Click("+30m"); err != nil {
 		t.Fatalf("add half an hour: %v", err)
 	}
-	if v.runtimeMinutes != "90" {
-		t.Fatalf("+30m must add half an hour, got %q", v.runtimeMinutes)
+	if v.runtimeMinutes.Peek() != "90" {
+		t.Fatalf("+30m must add half an hour, got %q", v.runtimeMinutes.Peek())
 	}
 	if err := tt.Click("-30m"); err != nil {
 		t.Fatalf("subtract half an hour: %v", err)
 	}
-	if v.runtimeMinutes != "60" {
-		t.Fatalf("-30m must take half an hour off, got %q", v.runtimeMinutes)
+	if v.runtimeMinutes.Peek() != "60" {
+		t.Fatalf("-30m must take half an hour off, got %q", v.runtimeMinutes.Peek())
 	}
 
-	v.runtimeMinutes = "0"
+	v.runtimeMinutes.Set("0")
 	v.adjustRuntime(-60)
-	if v.runtimeMinutes != "0" {
-		t.Fatalf("the minutes must not go below zero, got %q", v.runtimeMinutes)
+	if v.runtimeMinutes.Peek() != "0" {
+		t.Fatalf("the minutes must not go below zero, got %q", v.runtimeMinutes.Peek())
 	}
 
-	v.runtimeMinutes = "120"
+	v.runtimeMinutes.Set("120")
 	if err := tt.Click("Save"); err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -1481,12 +1483,14 @@ func TestSettingsUpdates(t *testing.T) {
 	}
 
 	available = "0.3.0"
+	v.app.refresh()
 	tt.Frame()
 	if !tt.HasText("Version 0.3.0 is available") {
 		t.Fatalf("the about section must show the new version, texts %q", tt.Texts())
 	}
 	available = ""
 	last = time.Now()
+	v.app.refresh()
 	tt.Frame()
 	if !tt.HasText("Last checked") {
 		t.Fatalf("the about section must show the last check, texts %q", tt.Texts())

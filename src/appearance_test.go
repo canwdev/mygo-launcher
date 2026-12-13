@@ -338,6 +338,7 @@ func TestSettingsShowsAppearanceRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.prefs.Background = stored
+	v.refresh()
 	settings.Frame()
 	if !settings.HasText("Background opacity") {
 		t.Fatalf("a chosen picture must show its opacity, texts %q", settings.Texts())

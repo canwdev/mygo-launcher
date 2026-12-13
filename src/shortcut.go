@@ -95,27 +95,28 @@ func (v *view) toggleMainWindow() {
 // startShortcutRecording listens for the next chord in the settings.
 func (v *view) startShortcutRecording() {
 	v.shortcutRecording.Set(true)
-	v.shortcutDraft = ""
+	v.shortcutDraft.Set("")
 	v.refresh()
 }
 
 func (v *view) cancelShortcutRecording() {
 	v.shortcutRecording.Set(false)
-	v.shortcutDraft = ""
+	v.shortcutDraft.Set("")
 	v.refresh()
 }
 
 // captureShortcut takes the chord pressed in the recorder, and reports it as
 // taken: the text input must not type it. Escape cancels, and Backspace or
-// Delete with no modifier clears the shortcut.
-func (v *view) captureShortcut(k ui.TextKey) bool {
+// Delete with no modifier clears the shortcut. It is OnKey's, not OnTextKey's,
+// so a function key, which types nothing, is recorded too.
+func (v *view) captureShortcut(k ui.KeyEvent) bool {
 	switch {
 	case k.Key == ui.KeyEscape && k.Mods == 0:
 		v.cancelShortcutRecording()
 		return true
 	case (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete) && k.Mods == 0:
 		v.shortcutRecording.Set(false)
-		v.shortcutDraft = ""
+		v.shortcutDraft.Set("")
 		v.changeShortcut("")
 		return true
 	}
@@ -129,7 +130,7 @@ func (v *view) captureShortcut(k ui.TextKey) bool {
 		return true
 	}
 	v.shortcutRecording.Set(false)
-	v.shortcutDraft = ""
+	v.shortcutDraft.Set("")
 	v.changeShortcut(acc)
 	return true
 }
@@ -178,11 +179,12 @@ func shortcutFunctionKey(key ui.Key) bool {
 // takes the next chord and shows nothing of what it types.
 func (v *view) shortcutControl() {
 	m := v.msgs()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// The recorder replaces the row, so which one shows is structure: the
+	// recording signal asks for a build.
 	if v.shortcutRecording.Peek() {
-		ui.TextInput(bindStr(&v.shortcutDraft)).
+		ui.TextInput(v.shortcutDraft).
 			Placeholder(m.ShortcutRecording()).
-			OnTextKey(v.captureShortcut).Ref(&v.shortcutInput).AutoFocus().
+			OnKey(v.captureShortcut).Ref(&v.shortcutInput).AutoFocus().
 			ReadOnly(true).Style(s.Width(170))
 
 		return

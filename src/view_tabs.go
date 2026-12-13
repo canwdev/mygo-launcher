@@ -510,9 +510,10 @@ func (v *view) tabMenu(guid, name string) []menuEntry {
 func (v *view) openTabRename(guid, name string) {
 	v.renameOpen.Set(true)
 	v.renameTitle = v.msgs().RenameTab()
-	v.renameName = name
+	v.renameName.Set(name)
 	v.renameGUID = ""
 	v.renameTabGUID = guid
+	v.refresh()
 }
 
 // requestDeleteTab deletes an empty tab at once, and asks about one with items.

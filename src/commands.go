@@ -165,7 +165,7 @@ func (v *view) openRuntime(guid string) {
 		return
 	}
 	v.runtimeGUID = guid
-	v.runtimeMinutes = strconv.FormatInt(v.baseline(guid)/60000, 10)
+	v.runtimeMinutes.Set(strconv.FormatInt(v.baseline(guid)/60000, 10))
 	v.runtimeOpen.Set(true)
 	// A dialog is part of the structure the window shows: its layer is made
 	// while the view builds, so opening it asks for a build.
@@ -179,13 +179,16 @@ func (v *view) openEdit(guid string) {
 	}
 	v.editOpen.Set(true)
 	v.editNew, v.editGUID = false, guid
-	v.editName = item.Name
-	v.editPath = item.Path
-	v.editArgs = item.Args
-	v.editWorkDir = item.WorkingDir
-	v.editIcon = item.Icon
-	v.editIconIndex = "0"
-	v.editAdmin = item.RunAsAdmin
+	v.editName.Set(item.Name)
+	v.editPath.Set(item.Path)
+	v.editArgs.Set(item.Args)
+	v.editWorkDir.Set(item.WorkingDir)
+	v.editIcon.Set(item.Icon)
+	v.editIconIndex.Set("0")
+	v.editAdmin.Set(item.RunAsAdmin)
+	// A dialog is part of the structure the window shows: its layer is made
+	// while the view builds, so opening it asks for a build.
+	v.refresh()
 }
 
 // updateIconFromDialog redraws the edited item's icon and shows the stored
@@ -199,10 +202,9 @@ func (v *view) updateIconFromDialog() {
 		return
 	}
 	if item := v.app.item(v.editGUID); item != nil {
-		v.editIcon = item.Icon
-		v.editIconIndex = "0"
+		v.editIcon.Set(item.Icon)
+		v.editIconIndex.Set("0")
 	}
-	v.refresh()
 }
 
 // convertFromDialog stores the edited item's paths absolute or relative, and
@@ -216,11 +218,10 @@ func (v *view) convertFromDialog(absolute bool) {
 		return
 	}
 	if item := v.app.item(v.editGUID); item != nil {
-		v.editPath = item.Path
-		v.editWorkDir = item.WorkingDir
-		v.editIcon = item.Icon
+		v.editPath.Set(item.Path)
+		v.editWorkDir.Set(item.WorkingDir)
+		v.editIcon.Set(item.Icon)
 	}
-	v.refresh()
 }
 
 func (v *view) openCreate() {
@@ -229,24 +230,29 @@ func (v *view) openCreate() {
 	}
 	v.editOpen.Set(true)
 	v.editNew, v.editGUID = true, ""
-	v.editName, v.editPath, v.editArgs = "", "", ""
-	v.editWorkDir, v.editIcon, v.editAdmin = "", "", false
-	v.editIconIndex = "0"
+	v.editName.Set("")
+	v.editPath.Set("")
+	v.editArgs.Set("")
+	v.editWorkDir.Set("")
+	v.editIcon.Set("")
+	v.editAdmin.Set(false)
+	v.editIconIndex.Set("0")
+	v.refresh()
 }
 
 func (v *view) saveItemDialog() {
-	icon, err := v.app.customIcon(v.editIcon, iconIndex(v.editIconIndex))
+	icon, err := v.app.customIcon(v.editIcon.Peek(), iconIndex(v.editIconIndex.Peek()))
 	if err != nil {
 		v.app.notify(err.Error())
 		return // the dialog stays open, to choose another icon
 	}
 	fields := itemFields{
-		Name:       strings.TrimSpace(v.editName),
-		Path:       strings.TrimSpace(v.editPath),
-		Args:       strings.TrimSpace(v.editArgs),
-		WorkDir:    strings.TrimSpace(v.editWorkDir),
+		Name:       strings.TrimSpace(v.editName.Peek()),
+		Path:       strings.TrimSpace(v.editPath.Peek()),
+		Args:       strings.TrimSpace(v.editArgs.Peek()),
+		WorkDir:    strings.TrimSpace(v.editWorkDir.Peek()),
 		Icon:       icon,
-		RunAsAdmin: v.editAdmin,
+		RunAsAdmin: v.editAdmin.Peek(),
 	}
 	if v.editNew {
 		v.createItem(fields)
@@ -259,14 +265,17 @@ func (v *view) saveItemDialog() {
 func (v *view) openItemRename(guid, name string) {
 	v.renameOpen.Set(true)
 	v.renameTitle = v.msgs().Rename()
-	v.renameName = name
+	v.renameName.Set(name)
 	v.renameGUID = guid
 	v.renameTabGUID = ""
+	// The dialog's layer is made while the view builds, so opening it asks for
+	// a build.
+	v.refresh()
 }
 
 // applyRename saves the name the rename dialog holds.
 func (v *view) applyRename() {
-	name := strings.TrimSpace(v.renameName)
+	name := strings.TrimSpace(v.renameName.Peek())
 	if name == "" {
 		return
 	}

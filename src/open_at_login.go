@@ -16,15 +16,19 @@ var (
 // Task Manager can turn the entry off without the launcher knowing.
 func (v *view) refreshOpenAtLogin() {
 	v.openAtLogin = openAtLogin()
+	v.openAtLoginOn.Set(v.openAtLogin)
 }
 
 // changeOpenAtLogin adds or removes the launcher's Run entry. A failed change
-// leaves the switch as it was.
+// leaves the switch as it was: the entry is unchanged, so the switch goes back
+// to it rather than keeping what the user asked for.
 func (v *view) changeOpenAtLogin(on bool) {
 	if err := setOpenAtLogin(on); err != nil {
+		v.openAtLoginOn.Set(v.openAtLogin)
 		v.app.notify(locales.OpenAtLoginFailed())
 		return
 	}
 	v.openAtLogin = on
+	v.openAtLoginOn.Set(on)
 	v.app.refresh()
 }

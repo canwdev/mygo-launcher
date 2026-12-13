@@ -180,6 +180,7 @@ func TestViewFolderPanelExplains(t *testing.T) {
 		}
 		app.store.Apps["empty"] = &AppItem{GUID: "empty", Name: "Empty", Path: empty}
 		app.store.Categories[0].Slots = []*string{ptrString("empty")}
+		app.view.refresh()
 		tt.Frame()
 		if err := tt.Click("Empty"); err != nil {
 			t.Fatalf("open the empty folder: %v", err)
@@ -193,6 +194,7 @@ func TestViewFolderPanelExplains(t *testing.T) {
 		root, _ := folderFixture(t)
 		app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
 		app.store.Categories[0].Slots = []*string{ptrString("stuff")}
+		app.view.refresh()
 		tt.Frame()
 		if err := tt.Click("Stuff"); err != nil {
 			t.Fatalf("open the folder: %v", err)

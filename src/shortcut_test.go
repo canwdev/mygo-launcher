@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -115,7 +114,7 @@ func TestViewSettingsRecordsFunctionKey(t *testing.T) {
 
 // TestViewSettingsRejectsTakenShortcut 验证注册失败时保留旧值并在设置里说明。
 func TestViewSettingsRejectsTakenShortcut(t *testing.T) {
-	app, v, _ := newTestView(t, 720, 460)
+	_, v, tt := newTestView(t, 720, 460)
 	oldRegister, oldUnregister := registerShortcut, unregisterShortcut
 	registerShortcut = func(acc string, fn func()) error {
 		if acc == "Ctrl+Shift+X" {
@@ -139,8 +138,10 @@ func TestViewSettingsRejectsTakenShortcut(t *testing.T) {
 	if v.prefs.Shortcut != "" || loadPrefs().Shortcut != "" {
 		t.Fatalf("a refused shortcut must not be kept, got %q", v.prefs.Shortcut)
 	}
-	toasts, _ := app.takeMessages()
-	if !slices.Contains(toasts, "Cannot register Ctrl+Shift+X") {
-		t.Fatalf("the toast must say why, toasts %q", toasts)
+	// The toast shows in the launcher's window, which is where messages are
+	// drawn: the settings' window only changes what the launcher holds.
+	tt.Frame()
+	if !tt.HasText("Cannot register Ctrl+Shift+X") {
+		t.Fatalf("the toast must say why, texts %q", tt.Texts())
 	}
 }
