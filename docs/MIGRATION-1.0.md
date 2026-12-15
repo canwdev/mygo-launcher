@@ -1,6 +1,6 @@
 # MyGo 1.0 迁移
 
-本分支（`mygo-1.0`）已完成 **应用 0.3.1 + MyGo 1.0（`v1.0.0-beta.13`）** 的界面重写。
+本分支（`mygo-1.0`）已完成 **应用 0.3.0-beta.2 + MyGo 1.0（`v1.0.0-beta.13`）** 的界面重写。
 `master` 停在 **0.2.10 + MyGo `v0.11.1`**，不要在 master 上做 1.0 的改动。
 
 界面与项目的完整规则见 [`AGENTS.md`](../AGENTS.md)，触摸细节见 [`docs/TOUCH.md`](TOUCH.md)，
