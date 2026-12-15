@@ -346,6 +346,43 @@ func TestSettingsShowsAppearanceRows(t *testing.T) {
 	}
 }
 
+// TestSettingsClearsBackground 验证设置页清除背景会更新偏好、隐藏透明度行，并在
+// 重建之后删掉不再被设置的背景文件；清除走单次重建和帧后清理，不在设置窗口的
+// 事件处理里同步触发主窗口重建。
+func TestSettingsClearsBackground(t *testing.T) {
+	app, v, _ := newTestView(t, 720, 460)
+	src := filepath.Join(absBase, "wall.png")
+	writePNG(t, src, 40, 20, color.NRGBA{R: 255, A: 255})
+	stored, err := app.customBackground(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.setBackground(stored)
+	if loadPrefs().Background != stored {
+		t.Fatalf("the background must be saved, got %q", loadPrefs().Background)
+	}
+
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Appearance")
+	if !settings.HasText("Background opacity") {
+		t.Fatalf("a chosen picture must show its opacity, texts %q", settings.Texts())
+	}
+	if err := settings.Click("Clear"); err != nil {
+		t.Fatalf("clear the background: %v", err)
+	}
+	settings.Frame()
+
+	if v.prefs.Background != "" || loadPrefs().Background != "" {
+		t.Fatalf("clearing must drop the background, prefs %+v saved %+v", v.prefs, loadPrefs())
+	}
+	if settings.HasText("Background opacity") {
+		t.Fatalf("the opacity row must go with the picture, texts %q", settings.Texts())
+	}
+	if _, err := os.Stat(dataPath(stored)); !os.IsNotExist(err) {
+		t.Fatalf("the unused background file must be pruned, err=%v", err)
+	}
+}
+
 // TestViewFollowsTheAppearance 验证选定的明暗真的换到两个窗口上：主窗口的内容
 // 底色随偏好变深变浅，设置窗口也是同一套主题（它自己的窗口，自己的 Theme）。
 func TestViewFollowsTheAppearance(t *testing.T) {

@@ -8,7 +8,7 @@
 
 ## 现状
 
-- `go test ./src` = **224 通过 / 1 跳过**（勾选 `MYGO_WINDOW_STRESS=1` 才跑压力用例）。
+- `go test ./src` = **225 通过 / 1 跳过**（勾选 `MYGO_WINDOW_STRESS=1` 才跑压力用例）。
 - `gofmt`、`go vet`、`go tool mygo i18n check`、`go mod tidy -diff`、Linux 桩编译全绿。
 - 交互路径（选中、悬停、搜索方向键）0 次重建、0 分配；手指拖动 0 次重建（每帧 2 次分配，来自
   平台滚动事件与拖动副本）。

@@ -46,10 +46,8 @@ func (v *view) chooseAppIconFromShell() {
 
 func (v *view) setAppIcon(icon string) {
 	v.prefs.AppIcon = icon
-	v.savePrefs()
 	v.updateAppIcons()
-	v.app.pruneIcons()
-	v.app.refresh()
+	v.saveAppearancePrefs()
 }
 
 // clearAppIcon goes back to the icon drawn from the accent color, and drops
@@ -59,10 +57,8 @@ func (v *view) clearAppIcon() {
 		return
 	}
 	v.prefs.AppIcon = ""
-	v.savePrefs()
 	v.updateAppIcons()
-	v.app.pruneIcons()
-	v.app.refresh()
+	v.saveAppearancePrefs()
 }
 
 // chooseBackground asks for a picture, keeps a normalized copy in the custom
@@ -87,9 +83,7 @@ func (v *view) chooseBackground() {
 func (v *view) setBackground(stored string) {
 	v.prefs.Background = stored
 	v.bgImageKey, v.bgImage = "", nil
-	v.savePrefs()
-	v.app.pruneIcons()
-	v.app.refresh()
+	v.saveAppearancePrefs()
 }
 
 func (v *view) clearBackground() {
@@ -98,7 +92,16 @@ func (v *view) clearBackground() {
 	}
 	v.prefs.Background = ""
 	v.bgImageKey, v.bgImage = "", nil
-	v.savePrefs()
-	v.app.pruneIcons()
+	v.saveAppearancePrefs()
+}
+
+// saveAppearancePrefs writes the preferences and asks for one rebuild of both
+// windows through App.refresh. Writing structRev directly from the settings
+// window's handler would rebuild the main window inside that handler's
+// reactive flush, and pruning the old picture before the rebuild could delete
+// a file the frame still holds. Pruning follows on a later main-thread turn.
+func (v *view) saveAppearancePrefs() {
+	savePrefs(v.prefs)
 	v.app.refresh()
+	v.app.dispatch(v.app.pruneIcons)
 }
