@@ -77,7 +77,7 @@ func (v *view) escapeMain() {
 // gotoPage shows the page at index; -1 is the last. The page's first item is
 // chosen, as a page turned by the keyboard should have somewhere to start.
 func (v *view) gotoPage(index int) {
-	v.keyboardNav = true
+	v.keyboardNav.Set(true)
 	tabs := v.app.store.Categories
 	if index < 0 {
 		index = len(tabs) - 1
@@ -125,7 +125,7 @@ func (v *view) selectedSlot(tab *CategoryNode) int {
 // selectSlot chooses a slot by its index, blanks included: a blank keeps the
 // index but has nothing to choose.
 func (v *view) selectSlot(index int) {
-	v.keyboardNav = true
+	v.keyboardNav.Set(true)
 	tab := v.tab()
 	if tab == nil || index < 0 || index >= len(tab.Slots) || tab.Slots[index] == nil {
 		return
@@ -158,7 +158,7 @@ func (v *view) setSelection(tab *CategoryNode, index int) {
 // or down. Leaving the first or last row, or the first or last item, turns the
 // page instead.
 func (v *view) moveSelection(axis, dir int) {
-	v.keyboardNav = true
+	v.keyboardNav.Set(true)
 	tab := v.tab()
 	if tab == nil || len(tab.Slots) == 0 {
 		return

@@ -1550,6 +1550,41 @@ func TestViewChosenCellIsFilled(t *testing.T) {
 	}
 }
 
+// TestViewKeyboardChoiceDiffersFromHover 验证键盘选中的条目用主题色底加描边，
+// 指针悬停只用中性底色：两者能一眼分开，指针停在别处时键盘选中也不会跟着变。
+func TestViewKeyboardChoiceDiffersFromHover(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha cell")
+	}
+	ax, ay := int(alpha.X-20), int(alpha.Y+alpha.H/2)
+	tt.Frame()
+	resting := tt.Image().At(ax, ay)
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	tt.Frame()
+	hover := tt.Image().At(ax, ay)
+	if hover == resting {
+		t.Fatalf("a hovered cell must be filled, both %v", hover)
+	}
+
+	tt.Key(0, ui.KeyQ) // the keys choose Alpha while the pointer still rests on it
+	tt.Frame()
+	if !v.keyboardNav.Peek() || v.sel.Peek().slot != 0 {
+		t.Fatalf("the keys must choose Alpha, nav %v sel %+v", v.keyboardNav.Peek(), v.sel.Peek())
+	}
+	chosen := tt.Image().At(ax, ay)
+	if chosen == hover {
+		t.Fatalf("the keyboard choice must read apart from a hover, both %v", chosen)
+	}
+
+	tt.Key(0, ui.KeyW) // choose Beta; the pointer still rests on Alpha
+	tt.Frame()
+	if got := tt.Image().At(ax, ay); got != resting {
+		t.Fatalf("a hovered cell must not stay lit while the keys choose another, %v not %v", got, resting)
+	}
+}
+
 // TestViewHoverLightsOneItem 验证指针从一个条目移到相邻条目时只亮一个：走到的格子
 // 当帧就画上悬停底色，走开的格子当帧必须让出，否则会同时看到两个条目被选中。
 func TestViewHoverLightsOneItem(t *testing.T) {
@@ -2385,6 +2420,31 @@ func TestViewTabDragReorders(t *testing.T) {
 	if app.store.Categories[0].Name != "Second" || app.store.Categories[1].Name != "Default" {
 		t.Fatalf("tabs = %q, %q, want the dragged tab first",
 			app.store.Categories[0].Name, app.store.Categories[1].Name)
+	}
+}
+
+// TestViewDraggingTabDoesNotSwitchPage 验证拖动页面标签经过别的标签时，悬停不会自动
+// 激活被经过的页面。
+func TestViewDraggingTabDoesNotSwitchPage(t *testing.T) {
+	app, v, tt := newTestView(t, 900, 520)
+	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
+	v.refresh()
+	tt.Frame()
+	first := app.store.Categories[0].GUID
+	source, target := v.tabRects[first], v.tabRects["second"]
+	x1, y1 := source.X+source.W/2, source.Y+source.H/2
+	x2, y2 := target.X+target.W/2, target.Y+target.H/2
+	tt.Press(ui.Point{X: x1, Y: y1}, 0)
+	glide(tt, x1, y1, x2, y2)
+	tt.Advance(2 * tabHoverDelay)
+	tt.Frame()
+	if v.prefs.ActiveTab != first {
+		t.Fatalf("dragging a page over another must not show it, active %q want %q", v.prefs.ActiveTab, first)
+	}
+	tt.Release(ui.Point{X: x2, Y: y2})
+	tt.Frame()
+	if v.prefs.ActiveTab != first {
+		t.Fatalf("the dragged-from page must stay shown after the drop, active %q", v.prefs.ActiveTab)
 	}
 }
 

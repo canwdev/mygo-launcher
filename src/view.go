@@ -133,8 +133,10 @@ type view struct {
 	chipDragging *ui.Signal[string]
 
 	// keyboardNav is set while the keys choose items or pages: the pointer's
-	// hover no longer paints or chooses until it moves again.
-	keyboardNav bool
+	// hover no longer paints or chooses until it moves again. It is a signal
+	// so that the chosen cell's accent fill and neutral hover switch without
+	// a build.
+	keyboardNav *ui.Signal[bool]
 
 	// bgImage is the custom background decoded once, bgImageKey the path it
 	// came from, and bgWindowW/H the window it covers, so the header and the
@@ -315,6 +317,7 @@ func newView(app *App) *view {
 		folderIconRev:     ui.NewSignal(0),
 		sel:               ui.NewSignal(cellRef{}),
 		hover:             ui.NewSignal(cellRef{}),
+		keyboardNav:       ui.NewSignal(false),
 		keyFocus:          ui.NewSignal(cellRef{}),
 		dragMark:          ui.NewSignal(dropMark{}),
 		dragSource:        ui.NewSignal(cellRef{}),
@@ -670,6 +673,21 @@ func (v *view) fileDropHalf(parent, half ui.Element, key string, tabGUID string,
 	}
 	return over
 }
+
+// The insertion line a drag shows is a single round accent bar centered between
+// the two things it would land between: on the boundary between two cells, or in
+// the middle of the gap between two page chips. Its thickness and height are the
+// same everywhere, so dragging a tab or an item reads alike.
+const (
+	dropLineWidth  float32 = 2.5
+	dropLineRadius float32 = 1.25
+	dropLineHeight float32 = 20
+)
+
+// dropLineInset is how far past the edge it marks the bar reaches: half the gap
+// between neighbors and half its own width, so it is centered in the gap and
+// either neighbor shows it at the same place.
+func dropLineInset(gap float32) float32 { return gap/2 + dropLineWidth/2 }
 
 // insertLine shows where a drop lands: a vertical line at the left or right
 // edge of side-by-side items, as between a grid's cells, or a horizontal line

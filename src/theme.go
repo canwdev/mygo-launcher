@@ -91,6 +91,15 @@ func paletteFor(t *ui.Theme, accent string) palette {
 	return p
 }
 
+// selection is the fill the keys' chosen cell wears: the accent tinted by the
+// appearance, strong enough to read apart from a neutral hover.
+func (p palette) selection() style.Color {
+	if p.dark {
+		return p.accent.Alpha(0.28)
+	}
+	return p.accent.Alpha(0.20)
+}
+
 // accentColor is the accent the preference asks for: a preset's color for that
 // appearance, a custom #rrggbb, or the default --bang-1.
 func accentColor(pref string, dark bool) style.Color {

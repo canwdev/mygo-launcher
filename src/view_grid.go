@@ -142,7 +142,6 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		s.Height(m.cellHeight), s.Radius(8), s.Gap(cellGap),
 		s.Align(s.Center), s.Justify(s.Start),
 		s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(p.hover)),
 	).Role(ui.RoleListItem)
 	card.Tooltip(item.Name)
 	// The search result's moment's highlight, and a running process' tint,
@@ -242,11 +241,23 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 	})
 
 	card.Children(func() {
-		// The chosen cell's fill sits under everything the cell shows.
+		// The pointer's hover sits under everything the cell shows, and the
+		// keys' choice wears the accent with an edge, so the two read apart.
+		// Neither is the card's own background: a change of hover or choice
+		// then paints a layer instead of touching every cell's base fill.
 		ui.Box().Style(
 			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 			s.Radius(8), s.Background(p.hover),
-		).Hidden(func() bool { return v.sel.Get() != key })
+		).IgnoreInput(true).Hidden(func() bool {
+			return v.hover.Get() != key || v.keyboardNav.Get()
+		})
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+			s.Radius(8), s.Background(p.selection()),
+			s.BorderWidth(1.5), s.BorderColor(p.accent),
+		).IgnoreInput(true).Hidden(func() bool {
+			return !v.keyboardNav.Get() || v.sel.Get() != key
+		})
 		// While the keys choose items, the focus sits in the chosen cell
 		// rather than on a button clicked earlier: Enter then reaches the
 		// item's own action through the window shortcut, not that button's.
@@ -287,7 +298,7 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 // cell does as the pointer comes onto it.
 func (v *view) pointerOn(key cellRef) {
 	v.hover.Set(key)
-	if !v.keyboardNav {
+	if !v.keyboardNav.Peek() {
 		v.choose(key, false)
 	}
 }
@@ -308,22 +319,28 @@ func (v *view) showsRuntime(key cellRef, item *AppItem, st ItemState) bool {
 	if !timeableItem(item) || !v.app.store.Settings.AutoTime {
 		return false
 	}
-	return st.Running || v.hover.Get() == key && !v.keyboardNav
+	return st.Running || v.hover.Get() == key && !v.keyboardNav.Get()
 }
 
-// dropLines makes a cell show where a drop lands: a line at its left edge when
-// what is dragged goes before it, at its right edge when after. The lines are
-// part of the cell, bound to the mark, rather than a paint over it, so that a
-// drag over the cell changes a binding and nothing else.
+// dropLines makes a cell show where a drop lands: one round accent bar centered
+// on the boundary with the cell before or after it. Being centered on the edge,
+// the bar lands in the same place whichever of the two cells the pointer is
+// over. The bars are part of the cell, bound to the mark, rather than a paint
+// over it, so that a drag over the cell changes a binding and nothing else.
 func (v *view) dropLines(key cellRef, p palette) {
-	ui.Box().Style(
-		s.Position(s.Absolute), s.Top(6), s.Bottom(6), s.Left(0), s.Width(2), s.Radius(1),
-		s.Background(p.accent),
-	).IgnoreInput(true).Hidden(func() bool { return !v.dropLineAt(key, false) })
-	ui.Box().Style(
-		s.Position(s.Absolute), s.Top(6), s.Bottom(6), s.Right(0), s.Width(2), s.Radius(1),
-		s.Background(p.accent),
-	).IgnoreInput(true).Hidden(func() bool { return !v.dropLineAt(key, true) })
+	inset := dropLineInset(0) // cells sit side by side with no gap: straddle the edge
+	for _, after := range [2]bool{false, true} {
+		e := ui.Box().Style(
+			s.Position(s.Absolute), s.Top(10), s.Bottom(10), s.Width(dropLineWidth),
+			s.Radius(dropLineRadius), s.Background(p.accent),
+		)
+		if after {
+			e.Style(s.Right(-inset))
+		} else {
+			e.Style(s.Left(-inset))
+		}
+		e.IgnoreInput(true).Hidden(func() bool { return !v.dropLineAt(key, after) })
+	}
 }
 
 // dropLineAt reports whether the cell shows the insertion line on its side: the
@@ -331,7 +348,7 @@ func (v *view) dropLines(key cellRef, p palette) {
 // would carry the line with it.
 func (v *view) dropLineAt(key cellRef, after bool) bool {
 	m := v.dragMark.Get()
-	return m.cell == key && m.after == after && v.dragSource.Get() != key
+	return m.cell == key && m.after == after && !v.lifted(key)
 }
 
 // lifted reports whether a cell is being carried, by the pointer or by a finger:
@@ -372,7 +389,7 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 		// does not keep clearing.
 		had := v.sel.Peek().ok()
 		v.hover.Set(key)
-		if v.keyboardNav {
+		if v.keyboardNav.Peek() {
 			return
 		}
 		if had {
@@ -392,6 +409,12 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 			v.dragSource.Set(cellRef{})
 		}
 	})
+	box.Style(s.Opacity(func() float64 {
+		if v.lifted(key) {
+			return 0.4
+		}
+		return 1
+	}))
 	box.OnDragMove(func(_ dragItem, at ui.Point) {
 		r := cellRect(v.pageState(tab), index, m)
 		v.dragMark.Set(dropMark{cell: key, after: at.X > r.X+r.W/2})
@@ -416,6 +439,13 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 		v.fileDropHalf(box, left, name+"<", tab.GUID, index, true, false, p)
 		v.fileDropHalf(box, right, name+">", tab.GUID, index+1, true, true, p)
 		v.dropLines(key, p)
+		// A blank draws nothing of its own, so while it is carried an outline
+		// stands for it: the ghost under the pointer shows the cell, and the
+		// cell it leaves keeps the same outline faded, as an item's does.
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+			s.Radius(8), s.BorderWidth(2), s.BorderColor(p.muted),
+		).IgnoreInput(true).Hidden(func() bool { return !v.lifted(key) })
 	})
 	// A blank lights when something is over it to be dropped, an item or files
 	// from another app: that is what says it would take them. Its own floating

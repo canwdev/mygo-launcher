@@ -100,8 +100,11 @@ func (v *view) tabChip(tab *CategoryNode) {
 			// Resting the pointer on a page shows it after a moment. A finger
 			// has no hover: it shows a page by tapping it, and a finger resting
 			// on a chip is how a hold's menu begins, so it must not turn the
-			// page under it while it rests.
-			v.restOnChip(guid)
+			// page under it while it rests. While a page is being dragged,
+			// passing over the other chips must not turn them either.
+			if v.chipDragging.Peek() == "" {
+				v.restOnChip(guid)
+			}
 		})
 
 		// Files from Explorer dropped on a tab are added to it, rather than
@@ -141,7 +144,7 @@ func (v *view) tabChip(tab *CategoryNode) {
 				return
 			}
 			c.After(dragTabHoverDelay, func() {
-				if v.dragHoverTab != guid || v.keyboardNav {
+				if v.dragHoverTab != guid || v.keyboardNav.Peek() {
 					return
 				}
 				if c.Now().Sub(v.dragHoverSince) < dragTabHoverDelay {
@@ -169,6 +172,9 @@ func (v *view) tabChip(tab *CategoryNode) {
 			lifted := ""
 			if dragging {
 				lifted = guid
+				// Cancel the hover timer armed when the pointer landed on the
+				// chip: carrying the page is not resting on it.
+				v.hoverTab = ""
 			}
 			if v.chipDragging.Peek() != lifted {
 				v.chipDragging.Set(lifted)
@@ -220,7 +226,7 @@ func (v *view) restOnChip(guid string) {
 	c := ui.Current()
 	v.hoverTab, v.hoverSince = guid, c.Now()
 	c.After(tabHoverDelay, func() {
-		if v.hoverTab != guid || v.keyboardNav || v.touchHolds || v.hoverIgnoredTab == guid {
+		if v.hoverTab != guid || v.keyboardNav.Peek() || v.touchHolds || v.hoverIgnoredTab == guid || v.chipDragging.Peek() != "" {
 			return
 		}
 		if c.Now().Sub(v.hoverSince) < tabHoverDelay {
@@ -269,19 +275,26 @@ func (v *view) chipLifted(guid string) bool {
 	return touch.held && touch.grab.kind == touchGrabChip && touch.grab.tab == guid
 }
 
-// chipLines makes a chip show where a dragged page lands, either side of it.
+// chipLines makes a chip show where a dragged page lands: one accent bar in the
+// middle of the gap before or after it, the same bar whichever of the two chips
+// the pointer is over.
 func (v *view) chipLines(guid string, beside cellRef, p palette) {
+	inset := dropLineInset(chipGap)
+	lineY := (chipHeight - dropLineHeight) / 2
 	for _, after := range [2]bool{false, true} {
 		e := ui.Box().Style(
-			s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(1),
-			s.Background(p.accent),
+			s.Position(s.Absolute), s.Top(lineY), s.Bottom(lineY), s.Width(dropLineWidth),
+			s.Radius(dropLineRadius), s.Background(p.accent),
 		)
 		if after {
-			e.Style(s.Right(0))
+			e.Style(s.Right(-inset))
 		} else {
-			e.Style(s.Left(0))
+			e.Style(s.Left(-inset))
 		}
 		e.IgnoreInput(true).Hidden(func() bool {
+			if v.chipLifted(guid) {
+				return true
+			}
 			m := v.dragMark.Get()
 			return m.cell != beside || m.after != after
 		})
@@ -391,10 +404,10 @@ func (v *view) onFingerScroll(ev ui.ScrollEvent) bool {
 // it, as it did while a build read where the pointer was. A pointer that rests
 // where it was sends no move, so the keys keep their choice.
 func (v *view) pointerBack() {
-	if !v.keyboardNav {
+	if !v.keyboardNav.Peek() {
 		return
 	}
-	v.keyboardNav = false
+	v.keyboardNav.Set(false)
 	if key := v.hover.Peek(); key.ok() {
 		v.choose(key, false)
 	}

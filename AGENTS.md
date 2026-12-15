@@ -176,10 +176,11 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   收到最小字号仍放不下就按两行排。这一手由设置 → 外观 → 自定义的「名称适应宽度」控制
   （`ui-state.json` 的 `item_name_fit`，**默认关闭**，关着时就是格子字号＋两行）。量过的名字缓存
   在 `view.titles`（字号＋字距），一次建树不重复量。
-- **选中的底色是一个绝对定位的子层**：`Hidden(func() bool { return v.sel.Get() != key })`。
-  别把选中画在卡片自己的 `s.Background` 上——那样每个格子的底色都跟着 `sel` 重算，而悬停的
-  底色已经由 `s.Hover` 管着，两者会互相盖。指针停到一个格子上时由它的 `OnHover` 写 `hover`
-  并 `choose`（键盘与搜索也走同一处写 `sel`），所以跨格的旧选中、旧悬停都是绑定，不是重建。
+- **悬停与键盘选中各是一个绝对定位的子层**：悬停层读 `hover`/`keyboardNav`，只在指针停着且不是
+  键盘导航时画 `p.hover`；键盘选中层读 `keyboardNav`/`sel`，画 `p.selection()`（强调色按明暗取
+  0.20 / 0.28）加 1.5 DIP 强调色描边，两者一眼分开。别把它们画在卡片自己的 `s.Background` 上
+  ——那样每个格子的底色都会跟着重算。指针停到一个格子上时由它的 `OnHover` 写 `hover` 并
+  `choose`（键盘与搜索也走同一处写 `sel`），所以跨格的旧选中、旧悬停都是绑定，不是重建。
 - **空白格不参与选中**：指针停在空白上不清任何东西，也不画底色——和键盘一致（方向键与字母键
   都跳过空白，永远停不到空白上）；只有当它有东西可落（条目拖动、手指拖动、资源管理器拖进来的
   文件压在 `fileDropHalf` 上）时，才把 `dragMark`/`fileOver` 画成 `p.hover`，否则拖动时看不出
@@ -253,9 +254,11 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   算落点**，否则会点亮自己并画出插到自己的线，看着像能落在原地。
 - 没有落点就落到当前页面末尾（整个 `page` 也收 `dragItem`）；拖回原页面胶囊什么都不做。
 - 插入线是格子/胶囊里的两个绝对定位细条（`dropLines`、`chipLines`），
-  `Hidden(func() bool { return !v.dropLineAt(key, after) })` 读 `dragMark`；原生的文件拖入
-  仍用 `insertLine` + `DrawOver` 画在半个格子上（`fileOver`）。线都不设 border，不占空间、不
-  随圆角弯曲；**正在拖动的元素自己不画线**，否则会带到跟着指针的预览上。
+  `Hidden(func() bool { return !v.dropLineAt(key, after) })` 读 `dragMark`；两半用
+  `dropLineInset` 把线摆在两个格或两个胶囊的正中间：格子无间距，线骑在边界上；胶囊的线落在
+  `chipGap` 的中央。线统一 2.5 DIP 宽、圆头，格子上下各留 10 DIP，胶囊高 20 DIP。原生的文件
+  拖入仍用 `insertLine` + `DrawOver` 画在半个格子上（`fileOver`）。线都不设 border，不占空间、
+  不随圆角弯曲；**正在拖动的元素自己不画线**，否则会带到跟着指针的预览上。
 - 页面全都常挂（见「布局」），所以指针停到另一页的胶囊上切页时，源元素不会被卸载，按下状态和
   拖动都还在。跟着指针的那份预览由 MyGo 从被拖的格子画；手指的预览是自绘的 `ui.Overlay`。
 - 原生文件拖入：每个条目用左右两个透明绝对定位盒子（`fileDropHalf`，带固定 `Key`）区分插在前
