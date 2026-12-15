@@ -57,12 +57,11 @@ func TestItemMenuShellActions(t *testing.T) {
 		t.Fatalf("open the item menu: %v", err)
 	}
 	for _, want := range []string{"Properties", "System menu…"} {
-		if !tt.HasText(want) {
-			t.Fatalf("the menu must offer %q, texts %q", want, tt.Texts())
+		if !menuHas(tt, want) {
+			t.Fatalf("the menu must offer %q, menu %q", want, tt.Menu())
 		}
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
+	tt.CloseMenu()
 
 	app.store.Apps["b"].Path = `shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`
 	app.view.refresh()
@@ -70,8 +69,8 @@ func TestItemMenuShellActions(t *testing.T) {
 	if err := tt.RightClick("Beta"); err != nil {
 		t.Fatalf("open the UWP item menu: %v", err)
 	}
-	if tt.HasText("Properties") || tt.HasText("System menu…") {
-		t.Fatalf("a packaged app must not offer shell actions, texts %q", tt.Texts())
+	if menuHas(tt, "Properties") || menuHas(tt, "System menu…") {
+		t.Fatalf("a packaged app must not offer shell actions, menu %q", tt.Menu())
 	}
 }
 
@@ -94,12 +93,10 @@ func TestRecycleBinMenu(t *testing.T) {
 	if err := tt.RightClick("Recycle Bin"); err != nil {
 		t.Fatalf("open the Recycle Bin menu: %v", err)
 	}
-	if !tt.HasText("Empty Recycle Bin") {
-		t.Fatalf("a bin with items must offer emptying, texts %q", tt.Texts())
+	if !menuHas(tt, "Empty Recycle Bin") {
+		t.Fatalf("a bin with items must offer emptying, menu %q", tt.Menu())
 	}
-	if err := tt.Click("Empty Recycle Bin"); err != nil {
-		t.Fatalf("choose emptying: %v", err)
-	}
+	chooseMenu(t, tt, "Empty Recycle Bin")
 	if !tt.HasText("Empty the Recycle Bin? This cannot be undone.") {
 		t.Fatalf("emptying must ask first, texts %q", tt.Texts())
 	}
@@ -111,8 +108,8 @@ func TestRecycleBinMenu(t *testing.T) {
 	if err := tt.RightClick("Recycle Bin"); err != nil {
 		t.Fatalf("open the empty bin's menu: %v", err)
 	}
-	if tt.HasText("Empty Recycle Bin") {
-		t.Fatalf("an empty bin must not offer emptying, texts %q", tt.Texts())
+	if menuHas(tt, "Empty Recycle Bin") {
+		t.Fatalf("an empty bin must not offer emptying, menu %q", tt.Menu())
 	}
 }
 

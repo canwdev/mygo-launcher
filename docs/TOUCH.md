@@ -1,7 +1,7 @@
 # 触摸与滚动支持
 
 本文记录鼠标滚轮、触摸板和触摸屏在 MyGo Launcher 里的行为，以及它们来自 MyGo 的哪一层。
-结论按 `go.mod` 的 MyGo 发布版（`v1.0.0-beta.9`）整理，发布平台是 Windows。平台层的那几条
+结论按 `go.mod` 的 MyGo 发布版（`v1.0.0-beta.13`）整理，发布平台是 Windows。平台层的那几条
 结论（下面「MyGo 的 Windows 触摸」一节）与 0.x 时相同，视图这一侧在 1.0 改成了事件回调加信号
 （见「启动器里怎么用」）。
 
@@ -44,13 +44,12 @@
 - `wheelScroll` 挂在整页的 `OnScroll` 上，只把「没有手指按着」的精确滚动当触摸板：有手指时
   竖直滚动原样留给网格（`onFingerScroll` 交给滚动），并清掉 `wheelSum`。滚轮的一格不是精确
   滚动，所以鼠标永远切页。
-- 精确滚动的切页要等到下一帧（`turnPage` → `view.go` 的 `turnPendingPage`）才执行：平台在一条
-  消息里先发手指的移动、再发它滚动，而帧要等 `WM_PAINT`，手指可能已经动了很远。等帧里看过
-  `touchHolds` 之后，是手指就丢掉这一页，只当滚动。滚轮的一格不经过这一步。
+- 精确滚动在 `turnPage` 里看 `touchHolds` / `touchIDs` 决定：手指的 `TouchDown` 先于它的滚动事件
+  到达 `onTouch`，有手指就丢掉这一页，只当滚动（网格自己滚）。滚轮的一格不经过这一步。
 - 页面胶囊的 200ms 悬停切页要求 `!v.touchHolds`：手指没有悬停，停在那里是长按的开始。
 
 `src/view_menu.go` 不需要改：按住松手就是普通右键（`ui.menuPress` → Windows 上等抬起再
-`menuRelease`），条目、空白格和页面胶囊的 `ContextMenuBase` 照常打开。
+`menuRelease`），条目、空白格和页面胶囊的 `ui.Element.ContextMenu` 照常打开系统原生菜单。
 
 ## 触屏拖拽（`src/view_touch.go`）
 
@@ -92,7 +91,7 @@
 `ui/touch.go` 一旦在桌面启用，滚动、长按和拖动都由它接管：手指拖 `Drag` 元素会直接拖起来
 （`draggableAlong`），长按优先给 `drags()` 的元素进入拖动，滚动带惯性。届时：
 
-- 删掉启动器的 `view_touch.go`、`trackTouches`/`turnPendingPage` 和 `gridBody`/`gridCell` 里的
+- 删掉启动器的 `view_touch.go`、`trackTouches` 和 `gridBody`/`gridCell` 里的
   触屏钩子，改回框架的 `Drag`；
 - 注意它的 `longPress` 对可拖动元素是「按住 → 拖动」优先，按住再松手会当成点击（在 `Tester`
   的移动端路径上实测过），和现在 Windows 平台松手弹菜单不一样。

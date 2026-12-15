@@ -15,13 +15,8 @@ var itemKeyKeys = []ui.Key{
 // or a dialog takes the keys itself, and the page's keyboard must wait.
 func (v *view) overlayOpen() bool {
 	if v.editOpen.Peek() || v.runtimeOpen.Peek() || v.renameOpen.Peek() || v.confirmOpen.Peek() ||
-		v.searchOpen.Peek() || v.pickerOpen.Peek() || v.folderGUID != "" {
+		v.searchOpen.Peek() || v.folderGUID != "" {
 		return true
-	}
-	for _, open := range v.menus {
-		if open != nil && open.Peek() {
-			return true
-		}
 	}
 	return false
 }

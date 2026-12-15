@@ -68,7 +68,7 @@ func BenchmarkFrame600(b *testing.B)   { benchFrame(b, 600) }
 // benchRefresh measures what an action that asks for a rebuild spends with n
 // items: view.refresh() and the frame that follows. Under 1.0 only what a
 // signal changed costs anything, so this number is what the rewrite of the
-// grid and the chips must bring down (docs/MIGRATION-1.0-HANDOFF.md): a
+// grid and the chips must bring down (docs/MIGRATION-1.0.md): a
 // chosen cell, a hover, a runtime appearing must not rebuild the tree.
 func benchRefresh(b *testing.B, n int) {
 	_, v, tt := benchView(b, n)

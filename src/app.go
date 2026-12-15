@@ -280,12 +280,16 @@ func releaseMemory() {
 	debug.FreeOSMemory()
 }
 
-// notify queues a toast for the next frame; safe from any goroutine.
+// notify queues a toast; safe from any goroutine. The view shows it from a
+// posted handler, since a body must only read signals; a caller that changed
+// structure asks for the build itself.
 func (a *App) notify(msg string) {
 	a.msgMu.Lock()
 	a.toasts = append(a.toasts, msg)
 	a.msgMu.Unlock()
-	a.refresh()
+	if v := a.view; v != nil && v.ctx != nil {
+		v.ctx.Post(v.flushToasts)
+	}
 }
 
 func (a *App) notifyErr(err error) {
@@ -302,12 +306,20 @@ func (a *App) setBusy(msg string) {
 	a.refresh()
 }
 
-func (a *App) takeMessages() (toasts []string, busy string) {
+// takeToasts returns the toasts queued since the last call, and busyMessage
+// returns the line to show while a long task runs.
+func (a *App) takeToasts() []string {
 	a.msgMu.Lock()
-	toasts, busy = a.toasts, a.busy
+	toasts := a.toasts
 	a.toasts = nil
 	a.msgMu.Unlock()
-	return toasts, busy
+	return toasts
+}
+
+func (a *App) busyMessage() string {
+	a.msgMu.Lock()
+	defer a.msgMu.Unlock()
+	return a.busy
 }
 
 // openPath opens a file, a folder or a URL with the system's default handler.
@@ -424,6 +436,7 @@ func (a *App) runLaunch(plan launchPlan) {
 			} else {
 				p.timed = false
 			}
+			a.refresh()
 			if plan.hide {
 				a.minimize()
 			}

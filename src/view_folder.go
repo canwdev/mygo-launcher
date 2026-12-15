@@ -146,6 +146,7 @@ func (v *view) loadFolder(dir string) {
 	if v.app.win == nil {
 		v.folderItems, v.folderErr = readFolder(dir)
 		v.folderLoading = false
+		v.refresh()
 		return
 	}
 	go func() {

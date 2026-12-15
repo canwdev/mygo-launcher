@@ -2,14 +2,59 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// TestWindowPickerAddsProgram 打开添加入口，选择运行中的窗口后，程序被追加到
-// 当前页面。
+// submenuLabels returns the labels of the submenu labeled label in the system
+// menu showing.
+func submenuLabels(t *testing.T, tt *ui.Tester, label string) []string {
+	t.Helper()
+	menu := tt.SystemMenu()
+	if menu == nil {
+		t.Fatalf("no menu shows, want %q", label)
+	}
+	for _, it := range menu.Items {
+		if it.Label == label {
+			if it.Submenu == nil {
+				t.Fatalf("menu item %q has no submenu", label)
+			}
+			labels := make([]string, 0, len(it.Submenu.Items))
+			for _, sub := range it.Submenu.Items {
+				labels = append(labels, sub.Label)
+			}
+			return labels
+		}
+	}
+	t.Fatalf("no menu item %q, menu %v", label, tt.Menu())
+	return nil
+}
+
+// submenuItem returns the item labeled want of the submenu labeled label.
+func submenuItem(t *testing.T, tt *ui.Tester, label, want string) {
+	t.Helper()
+	menu := tt.SystemMenu()
+	if menu == nil {
+		t.Fatalf("no menu shows, want %q", label)
+	}
+	for _, it := range menu.Items {
+		if it.Label != label || it.Submenu == nil {
+			continue
+		}
+		for _, sub := range it.Submenu.Items {
+			if sub.Label == want {
+				return
+			}
+		}
+	}
+	t.Fatalf("submenu %q has no item %q, labels %v", label, want, submenuLabels(t, tt, label))
+}
+
+// TestWindowPickerAddsProgram 打开添加按钮的原生菜单，选择运行中的窗口后，
+// 程序被追加到当前页面。
 func TestWindowPickerAddsProgram(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 	old := listWindows
@@ -24,15 +69,29 @@ func TestWindowPickerAddsProgram(t *testing.T) {
 	t.Cleanup(func() { listWindows = old })
 
 	if err := tt.Click("Add"); err != nil {
-		t.Fatalf("open the window picker: %v", err)
+		t.Fatalf("open the add menu: %v", err)
 	}
-	if err := tt.Click("Running windows"); err != nil {
-		t.Fatalf("open the running windows list: %v", err)
+	for _, want := range []string{"Running windows", "System locations", "Pick files…", "Create…"} {
+		if !slices.Contains(tt.Menu(), want) {
+			t.Fatalf("the add menu must offer %q, menu %v", want, tt.Menu())
+		}
 	}
-	if !tt.HasText("Notepad") || !tt.HasText("Untitled - Notepad") {
-		t.Fatalf("the picker must list the running window, texts %q", tt.Texts())
+	submenuItem(t, tt, "Running windows", "Notepad")
+	if _, ok := tt.AccessNamed("Notepad"); ok {
+		t.Fatal("the menu must not be drawn in the window")
 	}
-	if err := tt.Click("Notepad"); err != nil {
+	menu := tt.SystemMenu()
+	for _, it := range menu.Items {
+		if it.Label != "Running windows" || it.Submenu == nil {
+			continue
+		}
+		for _, sub := range it.Submenu.Items {
+			if sub.Label == "Notepad" && sub.Subtitle != "Untitled - Notepad" {
+				t.Fatalf("the window item's subtitle = %q, want its title", sub.Subtitle)
+			}
+		}
+	}
+	if err := tt.ChooseMenuItem("Running windows", "Notepad"); err != nil {
 		t.Fatalf("choose the window: %v", err)
 	}
 	tt.Frame()
@@ -45,12 +104,12 @@ func TestWindowPickerAddsProgram(t *testing.T) {
 	if item == nil || item.Name != "Notepad" || !strings.Contains(item.Path, "notepad.exe") {
 		t.Fatalf("the item must be the window's program, got %+v", item)
 	}
-	if tt.HasText("Running windows") {
-		t.Fatalf("the picker must close after choosing, texts %q", tt.Texts())
+	if tt.Menu() != nil {
+		t.Fatalf("the menu must close after choosing, menu %v", tt.Menu())
 	}
 }
 
-// TestWindowPickerAddsSystemLocation 切到系统位置并选择回收站后，它作为 shell
+// TestWindowPickerAddsSystemLocation 在系统位置二级菜单里选择回收站后，它作为 shell
 // 目标条目加入当前页面，路径原样保存、不填工作目录。
 func TestWindowPickerAddsSystemLocation(t *testing.T) {
 	if len(systemLocations) == 0 {
@@ -62,21 +121,19 @@ func TestWindowPickerAddsSystemLocation(t *testing.T) {
 	t.Cleanup(func() { listWindows = old })
 
 	if err := tt.Click("Add"); err != nil {
-		t.Fatalf("open the window picker: %v", err)
+		t.Fatalf("open the add menu: %v", err)
 	}
-	if err := tt.Click("System locations"); err != nil {
-		t.Fatalf("show the system locations: %v", err)
-	}
+	locations := submenuLabels(t, tt, "System locations")
 	for _, name := range []string{
 		"Recycle Bin", "This PC", "Control Panel", "User folder", "Network",
 		"Startup", "Recent", "Desktop", "Downloads", "Documents", "Pictures",
 		"Music", "Videos",
 	} {
-		if !tt.HasText(name) {
-			t.Fatalf("the picker must list %q, texts %q", name, tt.Texts())
+		if !slices.Contains(locations, name) {
+			t.Fatalf("the location menu must list %q, labels %v", name, locations)
 		}
 	}
-	if err := tt.Click("Recycle Bin"); err != nil {
+	if err := tt.ChooseMenuItem("System locations", "Recycle Bin"); err != nil {
 		t.Fatalf("choose the location: %v", err)
 	}
 	tt.Frame()
@@ -92,7 +149,7 @@ func TestWindowPickerAddsSystemLocation(t *testing.T) {
 	}
 }
 
-// TestWindowPickerMarksAddedLocation 验证已在页面上的系统位置被标记，再选它只会定位
+// TestWindowPickerMarksAddedLocation 验证已在页面上的系统位置被勾选，再选它只会定位
 // 到已有条目，不再重复添加。
 func TestWindowPickerMarksAddedLocation(t *testing.T) {
 	if len(systemLocations) == 0 {
@@ -106,10 +163,7 @@ func TestWindowPickerMarksAddedLocation(t *testing.T) {
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("open the add menu: %v", err)
 	}
-	if err := tt.Click("System locations"); err != nil {
-		t.Fatalf("open the system locations list: %v", err)
-	}
-	if err := tt.Click("Recycle Bin"); err != nil {
+	if err := tt.ChooseMenuItem("System locations", "Recycle Bin"); err != nil {
 		t.Fatalf("add the Recycle Bin: %v", err)
 	}
 	tt.Frame()
@@ -117,8 +171,6 @@ func TestWindowPickerMarksAddedLocation(t *testing.T) {
 	if len(tab.Slots) != 3 {
 		t.Fatalf("the Recycle Bin must be added, slots %d", len(tab.Slots))
 	}
-	// The cell and the picker row would share a label; rename the cell so the
-	// test clicks the picker row.
 	app.store.Apps[*tab.Slots[2]].Name = "My Bin"
 	app.view.refresh()
 	tt.Frame()
@@ -126,10 +178,25 @@ func TestWindowPickerMarksAddedLocation(t *testing.T) {
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("open the add menu again: %v", err)
 	}
-	if err := tt.Click("System locations"); err != nil {
-		t.Fatalf("open the system locations list again: %v", err)
+	menu := tt.SystemMenu()
+	if menu == nil {
+		t.Fatal("the add menu must open")
 	}
-	if err := tt.Click("Recycle Bin"); err != nil {
+	checked := false
+	for _, it := range menu.Items {
+		if it.Label != "System locations" || it.Submenu == nil {
+			continue
+		}
+		for _, sub := range it.Submenu.Items {
+			if sub.Label == "Recycle Bin" {
+				checked = sub.Checked
+			}
+		}
+	}
+	if !checked {
+		t.Fatal("an added location must be marked checked")
+	}
+	if err := tt.ChooseMenuItem("System locations", "Recycle Bin"); err != nil {
 		t.Fatalf("choose the added location: %v", err)
 	}
 	tt.Frame()
@@ -138,8 +205,7 @@ func TestWindowPickerMarksAddedLocation(t *testing.T) {
 	}
 }
 
-// TestWindowPickerReloadsRunningWindows 验证每次打开「运行中的窗口」都重新枚举：
-// 切换列表后和关闭菜单后再打开。
+// TestWindowPickerReloadsRunningWindows 验证每次打开添加菜单都会重新枚举运行中的窗口。
 func TestWindowPickerReloadsRunningWindows(t *testing.T) {
 	calls := 0
 	old := listWindows
@@ -155,31 +221,22 @@ func TestWindowPickerReloadsRunningWindows(t *testing.T) {
 	t.Cleanup(func() { listWindows = old })
 
 	_, _, tt := newTestView(t, 720, 460)
-	openWindows := func() {
-		if err := tt.Click("Add"); err != nil {
-			t.Fatalf("open the add menu: %v", err)
-		}
-		if err := tt.Click("Running windows"); err != nil {
-			t.Fatalf("open the running windows list: %v", err)
-		}
+	if err := tt.Click("Add"); err != nil {
+		t.Fatalf("open the add menu: %v", err)
 	}
-	openWindows()
-	if calls != 1 || !tt.HasText("App1") {
-		t.Fatalf("the first open must load, calls %d, texts %q", calls, tt.Texts())
+	if calls != 1 || !slices.Contains(submenuLabels(t, tt, "Running windows"), "App1") {
+		t.Fatalf("the first open must load, calls %d, labels %v", calls, submenuLabels(t, tt, "Running windows"))
 	}
-	if err := tt.Click("System locations"); err != nil {
-		t.Fatalf("open the system locations list: %v", err)
+	tt.CloseMenu()
+	if err := tt.Click("Add"); err != nil {
+		t.Fatalf("open the add menu again: %v", err)
 	}
-	if err := tt.Click("Running windows"); err != nil {
-		t.Fatalf("switch back to the running windows list: %v", err)
+	if calls != 2 || !slices.Contains(submenuLabels(t, tt, "Running windows"), "App2") {
+		t.Fatalf("reopening must reload, calls %d, labels %v", calls, submenuLabels(t, tt, "Running windows"))
 	}
-	if calls != 2 || !tt.HasText("App2") {
-		t.Fatalf("switching back must reload, calls %d, texts %q", calls, tt.Texts())
-	}
-	tt.Key(0, ui.KeyEscape)
-	openWindows()
-	if calls != 3 || !tt.HasText("App3") {
-		t.Fatalf("reopening must reload, calls %d, texts %q", calls, tt.Texts())
+	tt.CloseMenu()
+	if tt.Menu() != nil {
+		t.Fatalf("closing must dismiss the menu, menu %v", tt.Menu())
 	}
 }
 
@@ -202,7 +259,8 @@ func TestBuildRunningItemKeepsPackageTarget(t *testing.T) {
 	}
 }
 
-// TestWindowPickerEmpty 没有可添加的窗口时，面板保留入口并说明为空。
+// TestWindowPickerEmpty 没有可添加的窗口时，菜单保留两个添加入口，并在运行中的窗口
+// 二级菜单里说明为空。
 func TestWindowPickerEmpty(t *testing.T) {
 	_, _, tt := newTestView(t, 720, 460)
 	old := listWindows
@@ -210,26 +268,24 @@ func TestWindowPickerEmpty(t *testing.T) {
 	t.Cleanup(func() { listWindows = old })
 
 	if err := tt.Click("Add"); err != nil {
-		t.Fatalf("open the window picker: %v", err)
+		t.Fatalf("open the add menu: %v", err)
 	}
-	if !tt.HasText("Pick files…") || !tt.HasText("Create…") {
-		t.Fatalf("the picker must keep both add actions, texts %q", tt.Texts())
+	for _, want := range []string{"Pick files…", "Create…"} {
+		if !slices.Contains(tt.Menu(), want) {
+			t.Fatalf("the add menu must keep %q, menu %v", want, tt.Menu())
+		}
 	}
-	if err := tt.Click("Running windows"); err != nil {
-		t.Fatalf("open the running windows list: %v", err)
+	if labels := submenuLabels(t, tt, "Running windows"); !slices.Contains(labels, "No windows to add") {
+		t.Fatalf("the menu must say it is empty, labels %v", labels)
 	}
-	if !tt.HasText("No windows to add") {
-		t.Fatalf("the picker must say it is empty, texts %q", tt.Texts())
-	}
-	tt.Key(0, ui.KeyEscape)
-	if tt.HasText("Running windows") {
-		t.Fatalf("Escape must close the picker, texts %q", tt.Texts())
+	tt.CloseMenu()
+	if tt.Menu() != nil {
+		t.Fatalf("closing must dismiss the add menu, menu %v", tt.Menu())
 	}
 }
 
-// TestWindowPickerSwitchesSubmenu 验证两个二级列表共用同一块面板：打开系统位置
-// 后再点运行中的窗口，列表随之切换。
-func TestWindowPickerSwitchesSubmenu(t *testing.T) {
+// TestWindowPickerListsBothSubmenus 验证两个二级菜单同时可用，各自列出自己的条目。
+func TestWindowPickerListsBothSubmenus(t *testing.T) {
 	if len(systemLocations) == 0 {
 		t.Skip("no system locations on this platform")
 	}
@@ -239,18 +295,13 @@ func TestWindowPickerSwitchesSubmenu(t *testing.T) {
 	t.Cleanup(func() { listWindows = old })
 
 	if err := tt.Click("Add"); err != nil {
-		t.Fatalf("open the window picker: %v", err)
+		t.Fatalf("open the add menu: %v", err)
 	}
-	if err := tt.Click("System locations"); err != nil {
-		t.Fatalf("open the system locations list: %v", err)
+	if labels := submenuLabels(t, tt, "Running windows"); !slices.Contains(labels, "No windows to add") {
+		t.Fatalf("running windows must show its empty entry, labels %v", labels)
 	}
-	if !tt.HasText("Recycle Bin") {
-		t.Fatalf("the system locations must show, texts %q", tt.Texts())
+	if labels := submenuLabels(t, tt, "System locations"); !slices.Contains(labels, "Recycle Bin") {
+		t.Fatalf("system locations must list Recycle Bin, labels %v", labels)
 	}
-	if err := tt.Click("Running windows"); err != nil {
-		t.Fatalf("switch to the running windows list: %v", err)
-	}
-	if !tt.HasText("No windows to add") || tt.HasText("Recycle Bin") {
-		t.Fatalf("the list must switch, texts %q", tt.Texts())
-	}
+	tt.CloseMenu()
 }

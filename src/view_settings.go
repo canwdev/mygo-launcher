@@ -552,19 +552,13 @@ func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settin
 func (v *view) openTitleDialog() {
 	v.titleDraft.Set(v.prefs.Title)
 	v.titleOpen.Set(true)
-	// The dialog's layer is made while the view builds, so opening it asks for
-	// a build.
-	v.refresh()
 }
 
 // titleDialog edits the title the windows and the tray icon show. An empty
 // title puts the app's name back.
 func (v *view) titleDialog() {
-	if !v.titleOpen.Peek() {
-		return
-	}
-	m := v.msgs()
 	v.modal(v.titleOpen, func() {
+		m := v.msgs()
 		ui.Column().Style(style.Width(dialogWidth(380)), style.Gap(12)).Children(func() {
 			ui.Text(m.WindowTitle()).Style(style.FontSize(17), style.FontWeight(700))
 			ui.TextInput(v.titleDraft).Placeholder(appName).OnSubmit(func() {
@@ -572,7 +566,7 @@ func (v *view) titleDialog() {
 			}).AutoFocus().Label(m.WindowTitle())
 
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-				ui.Button(m.Cancel()).OnClick(func() { v.titleOpen.Set(false); v.app.refresh() })
+				ui.Button(m.Cancel()).OnClick(func() { v.titleOpen.Set(false) })
 				ui.PrimaryButton(m.Ok()).OnClick(v.applyTitle)
 			})
 		})

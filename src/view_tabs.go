@@ -177,7 +177,7 @@ func (v *view) tabChip(tab *CategoryNode) {
 		b.OnClick(func() {
 			v.setActiveTab(guid)
 		})
-		v.contextMenu(b, tabMenuKey(guid), func() []menuEntry {
+		v.contextMenu(b, func() []menuEntry {
 			return v.tabMenu(guid, name)
 		})
 
@@ -400,34 +400,15 @@ func (v *view) pointerBack() {
 	}
 }
 
-// turnPage turns to the next or previous page. A precise scroll's turn waits for
-// the next build, which knows whether a finger sent it: the platform sends a
-// finger's move and the scroll it makes of it before the build that would see
-// the finger, and that scroll pans the grid rather than turning the page
-// (build's turnPendingPage).
+// turnPage turns to the next or previous page. A precise scroll is the
+// touchpad's or a finger's: with a finger down it is the grid's to pan (the
+// scroll event itself pans it), so no page turns. The fingers are known from
+// the touch handler, before the scroll it moves arrives.
 func (v *view) turnPage(delta int, precise bool) {
-	if precise {
-		v.wheelTurn = delta
-		v.refresh()
+	if precise && (v.touchHolds || len(v.touchIDs) > 0) {
 		return
 	}
 	v.switchPage(delta)
-}
-
-// turnPendingPage turns the page a precise scroll asked for, unless a finger on
-// the page sent that scroll. A finger still down is what decides, not the flag
-// the last frame set: the platform sends a finger's move and the scroll it makes
-// of it before the frame that would see the finger.
-func (v *view) turnPendingPage() {
-	if v.wheelTurn == 0 {
-		return
-	}
-	turn := v.wheelTurn
-	v.wheelTurn = 0
-	if v.touchHolds || len(v.touchIDs) > 0 {
-		return // a finger's scroll pans the grid instead
-	}
-	v.switchPage(turn)
 }
 
 // scrollPage scrolls the page's grid by dy, for Shift+wheel while the wheel
@@ -513,7 +494,6 @@ func (v *view) openTabRename(guid, name string) {
 	v.renameName.Set(name)
 	v.renameGUID = ""
 	v.renameTabGUID = guid
-	v.refresh()
 }
 
 // requestDeleteTab deletes an empty tab at once, and asks about one with items.
@@ -534,10 +514,7 @@ func (v *view) requestDeleteTab(guid, name string) {
 
 // ask opens the confirmation alert, which runs action when it is accepted.
 func (v *view) ask(message string, action func()) {
-	v.confirmMsg = message
+	v.confirmMsg.Set(message)
 	v.confirmAction = action
 	v.confirmOpen.Set(true)
-	// The alert's layer is made while the view builds, so opening it asks for
-	// a build.
-	v.refresh()
 }

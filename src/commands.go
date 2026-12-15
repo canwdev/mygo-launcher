@@ -61,11 +61,9 @@ func (v *view) itemMenu(item *AppItem, tabGUID string, slot int) []menuEntry {
 		}})
 	}
 	// A special object's own entries, as emptying the Recycle Bin. They read
-	// the shell, so they are built only while the menu shows.
-	if isOpen := v.menus[itemMenuKey(tabGUID, guid, slot)]; isOpen != nil && isOpen.Peek() {
-		if sp := specialItemFor(item.Path); sp != nil && sp.Menu != nil {
-			entries = append(entries, sp.Menu(v, item)...)
-		}
+	// the shell, and this runs only while the menu opens.
+	if sp := specialItemFor(item.Path); sp != nil && sp.Menu != nil {
+		entries = append(entries, sp.Menu(v, item)...)
 	}
 	// The shell's properties page is the last entry, as in Explorer's menu.
 	if shellActions {
@@ -167,9 +165,6 @@ func (v *view) openRuntime(guid string) {
 	v.runtimeGUID = guid
 	v.runtimeMinutes.Set(strconv.FormatInt(v.baseline(guid)/60000, 10))
 	v.runtimeOpen.Set(true)
-	// A dialog is part of the structure the window shows: its layer is made
-	// while the view builds, so opening it asks for a build.
-	v.refresh()
 }
 
 func (v *view) openEdit(guid string) {
@@ -186,9 +181,6 @@ func (v *view) openEdit(guid string) {
 	v.editIcon.Set(item.Icon)
 	v.editIconIndex.Set("0")
 	v.editAdmin.Set(item.RunAsAdmin)
-	// A dialog is part of the structure the window shows: its layer is made
-	// while the view builds, so opening it asks for a build.
-	v.refresh()
 }
 
 // updateIconFromDialog redraws the edited item's icon and shows the stored
@@ -237,7 +229,6 @@ func (v *view) openCreate() {
 	v.editIcon.Set("")
 	v.editAdmin.Set(false)
 	v.editIconIndex.Set("0")
-	v.refresh()
 }
 
 func (v *view) saveItemDialog() {
@@ -268,9 +259,6 @@ func (v *view) openItemRename(guid, name string) {
 	v.renameName.Set(name)
 	v.renameGUID = guid
 	v.renameTabGUID = ""
-	// The dialog's layer is made while the view builds, so opening it asks for
-	// a build.
-	v.refresh()
 }
 
 // applyRename saves the name the rename dialog holds.
@@ -418,6 +406,7 @@ func (v *view) checkAvailability() {
 		v.app.dispatch(func() {
 			v.app.setBusy("")
 			v.app.missing = missing
+			v.app.refresh()
 			v.app.notify(v.msgs().AvailabilityChecked(len(missing)))
 		})
 	}

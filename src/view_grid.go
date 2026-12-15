@@ -145,11 +145,25 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		s.Hover(s.Background(p.hover)),
 	).Role(ui.RoleListItem)
 	card.Tooltip(item.Name)
+	// The search result's moment's highlight, and a running process' tint,
+	// are read by the card's background: locating an item changes no structure.
+	located := p.accent.Alpha(0.12)
+	running := p.accent.Alpha(0.07)
 	switch {
-	case v.isLocated(item.GUID):
-		card.Style(s.Background(p.accent.Alpha(0.12)))
 	case st.Running:
-		card.Style(s.Background(p.accent.Alpha(0.07)))
+		card.Style(s.Background(func() s.Color {
+			if v.locate.Get() == item.GUID {
+				return located
+			}
+			return running
+		}))
+	default:
+		card.Style(s.Background(func() s.Color {
+			if v.locate.Get() == item.GUID {
+				return located
+			}
+			return s.Color{}
+		}))
 	}
 	// An item being carried fades where it stands, by the pointer or by a
 	// finger, so the grid still says where it came from.
@@ -223,8 +237,7 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 	if item.GUID == v.folderGUID {
 		v.folderAnchored = true
 	}
-	menuKey := itemMenuKey(tab.GUID, item.GUID, index)
-	v.contextMenu(card, menuKey, func() []menuEntry {
+	v.contextMenu(card, func() []menuEntry {
 		return v.itemMenu(item, tab.GUID, index)
 	})
 
@@ -413,7 +426,7 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 		}
 		return s.Color{}
 	}))
-	v.contextMenu(box, emptyMenuKey(tab.GUID, index), func() []menuEntry {
+	v.contextMenu(box, func() []menuEntry {
 		return v.emptyMenu(index)
 	})
 }

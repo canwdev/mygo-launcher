@@ -41,7 +41,7 @@ type view struct {
 	// and the body reads it, so bumping it builds the body anew. It does not
 	// stand for a chosen cell, a hover, a runtime appearing or a drag: those
 	// are attributes of elements already there, and a binding's job
-	// (docs/MIGRATION-1.0-HANDOFF.md, the five rules).
+	// (AGENTS.md, the five rules).
 	ctx       *ui.Context
 	structRev *ui.Signal[int]
 
@@ -53,10 +53,12 @@ type view struct {
 	// measures a name once (see view.titleFit).
 	titles map[titleKey]title
 
-	// pending holds state changes asked for while the view was building, which
-	// run before the next build pass, so a collection is never changed in the
-	// loop that builds it.
-	pending []func()
+	// pending holds state changes asked for by an action that ran between
+	// frames, run as posted event handlers before the build that shows them,
+	// so a collection is never changed in the loop that builds it and no signal
+	// is written while the body runs.
+	pending          []func()
+	pendingScheduled bool
 
 	// busy is the line shown while a long task runs.
 	busy string
@@ -148,13 +150,11 @@ type view struct {
 	wheelSum        float32
 	hoverIgnoredTab string
 
-	// touchHolds says a finger rests on the page this frame, and wheelTurn the
-	// page a precise scroll asked for, which the next frame turns unless the
-	// finger was the scroll's. A finger's scroll pans the grid where the wheel
-	// and the touchpad turn pages, and MyGo gives both as precise scrolls, so
-	// the fingers are what tells them apart (view_tabs.go).
+	// touchHolds says a finger rests on the page, and touchIDs which fingers
+	// are down now. A finger's scroll pans the grid where the wheel and the
+	// touchpad turn pages, and MyGo gives both as precise scrolls, so the
+	// fingers are what tells them apart (view_tabs.go).
 	touchHolds bool
-	wheelTurn  int
 
 	// touchState is what the view makes of the finger it follows: the hold that
 	// picks an item up, the drag that moves it, or the scroll it gives up to.
@@ -182,10 +182,6 @@ type view struct {
 	// many cells its grid row holds.
 	pages map[string]*pageView
 
-	// menus keeps whether each context menu shows, by the element it belongs
-	// to, as MyGo's ContextMenuBase asks for.
-	menus map[menuKey]*ui.Signal[bool]
-
 	// folderGUID is the folder item whose contents the panel lists, "" while
 	// it is closed; folderDir is the folder listed and folderRoot the folder of
 	// the item, which going up never passes. folderItems is what the last read
@@ -210,9 +206,9 @@ type view struct {
 	folderIconBusy   bool
 
 	// locate is the item a search result brought into view, highlighted for a
-	// moment.
-	locate     string
-	locateTill time.Time
+	// moment; locateCancel stops the timer that clears it.
+	locate       *ui.Signal[string]
+	locateCancel func()
 
 	// keySel is the slot the keyboard chose, -1 while it chose none, and
 	// keySelTab the page it belongs to, both as sel says. keySelX/Y is its
@@ -259,19 +255,8 @@ type view struct {
 	titleDraft *ui.Signal[string]
 
 	confirmOpen   *ui.Signal[bool]
-	confirmMsg    string
+	confirmMsg    *ui.Signal[string]
 	confirmAction func()
-
-	// windowPicker lists the programs with a window open, to add one as an
-	// item; pickerIcons keeps their icons by executable, and pickerLoading
-	// says a goroutine still reads them.
-	pickerOpen       *ui.Signal[bool]
-	pickerMenu       pickerMenuKind // the second-level list the picker shows
-	pickerWindows    []runningWindow
-	pickerIcons      map[string]ui.ImageSource
-	pickerScroll     *ui.ScrollState
-	pickerLoading    bool
-	pickerIconReload bool // a list opened while the icons still load
 
 	// registeredShortcut is the accelerator the app has bound at the system,
 	// and the rest is the settings' shortcut record: whether it listens for a
@@ -314,14 +299,13 @@ func newView(app *App) *view {
 		renameOpen:        ui.NewSignal(false),
 		titleOpen:         ui.NewSignal(false),
 		confirmOpen:       ui.NewSignal(false),
-		pickerOpen:        ui.NewSignal(false),
+		confirmMsg:        ui.NewSignal(""),
 		searchOpen:        ui.NewSignal(false),
 		searchQuery:       ui.NewSignal(""),
 		searchChosen:      ui.NewSignal(0),
 		customAccentOpen:  ui.NewSignal(false),
 		shortcutRecording: ui.NewSignal(false),
 		shortcutDraft:     ui.NewSignal(""),
-		pickerScroll:      ui.NewScrollState(),
 		searchScroll:      ui.NewScrollState(),
 		sel:               ui.NewSignal(cellRef{}),
 		hover:             ui.NewSignal(cellRef{}),
@@ -346,6 +330,7 @@ func newView(app *App) *view {
 		renameName:        ui.NewSignal(""),
 		titleDraft:        ui.NewSignal(""),
 		openAtLoginOn:     ui.NewSignal(false),
+		locate:            ui.NewSignal(""),
 	}
 	// The page the window shows is the one the preferences kept, or the first
 	// when they kept none that is still there.
@@ -364,11 +349,40 @@ func newView(app *App) *view {
 	return v
 }
 
-// later runs fn before the next build pass: actions that change the collection
-// being built go through it.
+// later runs fn as a posted event handler before the next build pass: actions
+// that change the collection being built go through it, so a collection is
+// never changed in the loop that builds it and signals are written outside the
+// body. Posting runs them untracked, as a handler runs, and the refresh after
+// them is batched into one build.
 func (v *view) later(fn func()) {
 	v.pending = append(v.pending, fn)
-	v.refresh()
+	v.schedulePending()
+}
+
+// schedulePending posts the run of what later queued, once until it runs.
+func (v *view) schedulePending() {
+	if v.pendingScheduled || v.ctx == nil {
+		return
+	}
+	v.pendingScheduled = true
+	v.ctx.Post(v.runPending)
+}
+
+// runPending runs what later queued, as an event handler outside the body.
+// What changes structure asks for the build itself (through app.save or
+// refresh); opening a dialog or choosing a cell only writes its signal.
+func (v *view) runPending() {
+	v.pendingScheduled = false
+	for len(v.pending) > 0 {
+		fns := v.pending
+		v.pending = nil
+		for _, fn := range fns {
+			fn()
+		}
+	}
+	if len(v.pending) > 0 {
+		v.schedulePending()
+	}
 }
 
 // refresh asks for another build, because the structure of what the window
@@ -391,21 +405,6 @@ func (v *view) refresh() {
 	v.structRev.Update(func(n int) int { return n + 1 })
 }
 
-// drain runs the actions queued for this build pass, and reports whether any
-// ran: the frame they change needs another one.
-func (v *view) drain() bool {
-	ran := false
-	for len(v.pending) > 0 {
-		fns := v.pending
-		v.pending = nil
-		for _, fn := range fns {
-			fn()
-			ran = true
-		}
-	}
-	return ran
-}
-
 // view is the window's component: it runs once, when the window opens, and
 // makes the body a ui.Dynamic, which builds it again whenever structRev changes.
 // The body still looks like 0.x's view—a function of the app's state—but it is
@@ -418,6 +417,14 @@ func (v *view) view() {
 		v.structRev = ui.NewSignal(0)
 	}
 	ui.Dynamic(func() { v.build() })
+	// Anything queued before the view was made, as a toast read before the
+	// window opened, is delivered as an event handler on the first turn.
+	c.Post(func() {
+		v.flushToasts()
+		if len(v.pending) > 0 {
+			v.schedulePending()
+		}
+	})
 }
 
 // build makes the body as the state is now. It runs once per structural change
@@ -436,12 +443,11 @@ func (v *view) build() {
 	// The body follows the revision the actions set.
 	v.structRev.Get()
 	v.lang = c.Locale()
-	deferred := v.drain()
 	v.states = v.app.state()
 	// The folder panel anchors to the cell of the item it lists, which must be
 	// built this frame: a page switch takes it away.
 	v.folderAnchored = false
-	v.showMessages()
+	v.showBusy()
 
 	// A runtime display that counts up needs a frame now and then; the clock
 	// goroutine redraws while this says so.
@@ -489,7 +495,6 @@ func (v *view) build() {
 		v.pointerBack()
 	})
 	page.OnTouch(v.onTouch)
-	v.turnPendingPage()
 	// The whole window takes files dragged from Explorer: those over a tab
 	// chip go to that tab (see tabChip), the rest to the active one.
 	page.OnFileDrop(func(files []string) {
@@ -537,11 +542,6 @@ func (v *view) build() {
 	// The chosen cell scrolled into view when it was chosen (choose); a build
 	// leaves the page where the user scrolled it.
 
-	if deferred {
-		// An action queued for this pass changed the state this build shows
-		// the old value of: build once more.
-		v.refresh()
-	}
 }
 
 // centerStrip scrolls the strip so that the chip of the page shown sits in the
@@ -577,15 +577,23 @@ func (v *view) applyTheme() {
 	}
 }
 
-// showMessages hands the toasts and the busy line that goroutines queued to
-// this frame.
-func (v *view) showMessages() {
+// showBusy reads the busy line that goroutines queued for this build. It is a
+// plain field read in the body; the toasts go through flushToasts, posted by
+// App.notify, since showing one writes a signal the body must not write.
+func (v *view) showBusy() {
+	v.busy = v.app.busyMessage()
+}
+
+// flushToasts shows the toasts goroutines queued, as a posted event handler.
+func (v *view) flushToasts() {
+	toasts := v.app.takeToasts()
+	if len(toasts) == 0 {
+		return
+	}
 	c := ui.Current()
-	toasts, busy := v.app.takeMessages()
 	for _, msg := range toasts {
 		c.Toast(msg)
 	}
-	v.busy = busy
 }
 
 // busyLine is the strip at the foot of the window shown while a long task
@@ -622,14 +630,7 @@ func (v *view) addFab() {
 	).Label(m.AddButton()).
 		Tooltip(m.AddButtonHint()).FocusRing(false)
 	b.Children(func() { ui.Icon(iconPlus).Style(s.Width(20), s.Height(20)) })
-	b.OnClick(func() {
-		if v.pickerOpen.Peek() {
-			v.closeWindowPicker()
-			return
-		}
-		v.openWindowPicker()
-	})
-	v.windowPicker(b)
+	b.Menu(func(menu *ui.Menu) { v.addMenu(menu) })
 }
 
 // tabGUID is the guid of the active tab, or "" when there is none.

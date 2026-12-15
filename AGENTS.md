@@ -62,13 +62,15 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
 - **几何自己算，不从元素反读**：格子矩形 `cellRect`（页边距＋列数＋列宽＋滚动位置）、胶囊
   矩形 `tabRects`（量过的名字宽度累加）、条的位置 `navStrip`。新造的元素 `Bounds()` 是零
   （跨帧的元素是上一帧的框），落点、锚点、滚动一律不用它。
-- **`refresh()` 只表示结构变了**：store 被换掉、页面或槽位增删、集合重排、对话框开合、主题
-  或强调色。选中、悬停、时长出现、拖拽指示、消息条、开关、查询一概不走它。写它之前先看
-  `BenchmarkRefresh*`：一次 75 项的重建是 10000 次分配、几毫秒，交互里一次都不该发生。
+- **`refresh()` 只表示结构变了**：store 被换掉、页面或槽位增删、集合重排、主题或强调色、
+  顶栏尺码变化等。选中、悬停、时长出现、拖拽指示、消息条、开关、查询以及主窗口对话框/搜索层的
+  开合一概不走它（对话框层跟着 `*Open` 信号）。写它之前先看 `BenchmarkRefresh*`：一次 75 项的
+  重建是 10000 次分配、几毫秒，交互里一次都不该发生。
 - **`build()` 里只有这几处允许订阅**：`structRev`、窗口尺寸、材质、locale，以及 `applyPalette`
   读的主题与桌面偏好（明暗、字号变了要重画）。别的 `.Get()` 会让每一次交互都重建整棵树（要值就
   `.Peek()` 进字段）。
-- **帧之间执行的动作不能改正在建的集合**：增删、重排、开对话框都走 `v.later(fn)`。
+- **帧之间执行的动作不能改正在建的集合**：增删、重排走 `v.later(fn)`，它把动作作为 posted
+  事件处理器运行（不在 build 的只读作用域里）；打开对话框只写 `*Open` 信号。
 - **`mygo.Theme.SetSource` 不能在帧内运行**：它向主线程投递任务，无头 `ui.Tester` 里会死锁。
   主题先存偏好，再交给 `app.dispatch` 在帧后执行；无窗口（测试）时不改主题。
 - **系统对话框会阻塞**：`mygo.Dialog.Open`、`PickIconDlg`、CLaunch 迁移都在 goroutine 上跑，
@@ -76,7 +78,8 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
   （`src/open_dialog_windows.go`）：MyGo 的会解引用 `.lnk`，让快捷方式变成目标程序并丢参数。
 - `app.win` 在 `WhenReady` 之前和测试里都是 nil，窗口操作统一走 `app.dispatch` /
   `App.refresh` / `minimize` / `restore`。`App.refresh` 会请窗口重建一次视图（`win.Update`
-  里 `view.refresh`）——`Invalidate` 在 1.0 只重画、不再跑视图，消息条与运行状态都靠这一次重建。
+  里 `view.refresh`）——`Invalidate` 在 1.0 只重画、不再跑视图，运行状态、忙碌条等结构变化靠
+  这一次重建；消息条走 posted 的 `flushToasts`（body 里不能写信号）。
 - **测试的 Tester 打开了就是一个窗口**：同一个 view 上同时有两棵在跑的树时，消息条只被先建的
   那棵取走。换 Tester 前先 `tt.Close()`（`view_test.go` 的 `TestItemMenuReportsMissingFileActions`）。
 - **样式状态只能是常量**：`s.Hover(...)`、`s.Pressed(...)`、`s.Enter(...)` 里的属性必须是常量，
@@ -156,8 +159,8 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   `chooseHit` 写选择并把选中的行 `ScrollIntoView`——只画前 8 行时，第 9 个命中按方向键永远够
   不着。**行不带悬停底色**：指针停在行上就把它选中（`OnHover` 写 `searchChosen`），键盘与指针
   因此只有一行带强调色；以前另加一层 `s.Hover(p.hover)`，指针停着的行和键盘选中的行会同时亮。
-- 内容区是网格，右下角有圆形 `+` FAB，点击在它上方开紧凑菜单（「运行中的窗口」「系统位置」
-  带二级面板，「选择文件 / 手动创建」）。FAB 绝对定位悬浮在内容之上：网格是
+- 内容区是网格，右下角有圆形 `+` FAB，点击弹系统原生菜单（「运行中的窗口」「系统位置」各有
+  二级菜单，带图标与已添加位置的勾选；「选择文件 / 手动创建」）。FAB 绝对定位悬浮在内容之上：网格是
   `ui.ScrollView` + `TrackScroll(pv.gridScroll)`，**滚动内容末尾留 68 DIP**、网格边距
   `8, 8, 68, 8`，这样最后一行不会被 FAB 盖住；这段留白不能放回滚动容器，否则内容提前被裁掉。
 - 网格单元之间没有间隙也不画卡片底色：`gridBody` 按窗口宽度算列数（`pv.gridCols`、
@@ -185,17 +188,15 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   悬停该单元或进程运行中才出现。计时字段必须在文件拖放的两个半区**之后**构建（否则点击落在
   半区），它自己也注册成文件放置区，并始终构建以保证元素 ID 稳定。
 - 图标与单元格大小由 `icon_size`（`small` / `medium` / `large`）决定，见 `src/icon_size.go`。
-- **菜单只通过右键打开**，没有 ⋯ 按钮：网格单元、空白和页面胶囊各自用 `src/view_menu.go` 的
-  `contextMenu` 挂 `ui.ContextMenuBase` 自绘菜单，打开状态按元素键（`menuKey`，值类型）存在
-  `view.menus`。菜单面板必须带 `s.Overflow(s.Scroll)`（`menuPanel`，MyGo 自己的菜单也这么写）：
-  窗口留给它的地方不够时，MyGo 把面板的高度切成那段，行本身还会按原样往下画，最后几行就画在
-  面板底色外面、甚至窗口外面（截图里「属性」一行掉在白底之外）。有了它，超出部分被裁进面板，
-  方向键与指针滚轮把它滚出来。例外是文件夹条目的面板——那是「打开文件夹」，所以单击展开。触屏上按住半秒松手
-  就是右键（MyGo 的触摸手势在抬起时补右键），菜单在手指下也能开。
-- **菜单项惰性构建**：`contextMenu` 收的是返回 `[]menuEntry` 的函数，`Popup` 只在菜单打开时才调它
-  （MyGo 的 `Popup` 关闭时连回调都不进）。别改回先建好再传——那会给每个格子每次建树都建一套菜单和
-  闭包，实测占一帧 50% 的分配量。条目对话框的「更多操作」同理：菜单项按打开那一刻的图标草稿
-  决定要不要出现。
+- **右键菜单只通过右键打开**，没有 ⋯ 按钮：网格单元、空白和页面胶囊各自用 `src/view_menu.go` 的
+  `contextMenu` 挂 `ui.Element.ContextMenu`，由 MyGo 交给系统的原生菜单（弹出位置、屏幕边缘的
+  翻转与滚动都由系统处理，不再在窗口里自绘滚动面板）；菜单项图标用 `mygo.NewMenuIconSVG` 从现有
+  SVG 做一次并缓存。FAB 的添加菜单同走系统的原生菜单（`Element.Menu` + `Submenu`）。例外是文件夹
+  条目的面板——那是「打开文件夹」，所以单击展开。触屏上按住半秒
+  松手就是右键（MyGo 的触摸手势在抬起时补右键），菜单在手指下也能开。
+- **菜单项惰性构建**：`contextMenu` 收的是返回 `[]menuEntry` 的函数，`ContextMenu` 的构建回调只在
+  菜单打开时才跑。别改回先建好再传——那会给每个格子每次建树都建一套菜单和闭包。条目对话框的
+  「更多操作」是 MyGo 自绘的 `PopoverMenuButton`，同样按打开那一刻的图标草稿决定要不要出现。
 - 条目菜单始终有「插入空白」；菜单项不预先查磁盘，路径不存在时由 `App.reveal` /
   `App.updateIcon` 返回 `PathMissing` 再提示。
 - 单元单击即启动（文件夹条目例外，单击开 `src/view_folder.go` 的面板：逐层进入、文件用系统
@@ -203,15 +204,14 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   异步取，面板打开期间滚轮交给它）。面板锚在格子上：指针还在格子里就用它，不在就用
   `cellRect` 算出的格子中间（`anchorOf`）。
 - 对话框宽度用 `dialogWidth(preferred)` 按窗口宽度收缩，高度由 `dialogBodyMax()` 控制，放不下
-  的字段在对话框内滚动。对话框的层是**建树时**做的，所以打开与关闭都要 `v.refresh()`
-  （`openRuntime`、`ask`、`openEdit`、`openCreate`、`openItemRename`、`openTabRename`、
-  `openSearch`、`openWindowPicker` 自己会）。
+  的字段在对话框内滚动。对话框和搜索的层在 build 里无条件注册，由各自的 `*Open` 信号开关，打开
+  与关闭都**不**走 `v.refresh()`；回调里的字段在打开时才读。
 - `page` 挂 `OnScroll(v.wheelScroll)`：开启「滚轮切换页面」时竖直滚轮被吃掉并切页，Shift
   则滚动网格；一次事件最多切一页。指针停在胶囊上滚轮切页时，用 `hoverIgnoredTab` 压掉它的
   200ms 悬停切换。
 - **手指不是滚轮**：手指一落地就记进 `touchIDs`，`wheelScroll` 交给 `onFingerScroll`——平台把
-  手指的移动只发成精确滚动，所以有手指时竖直滚动留给网格、不切页；精确滚动的切页要等下一帧
-  （`turnPendingPage`）确认，因为平台先发手指的移动和它滚动、帧后到（细节见 `docs/TOUCH.md`）。
+  手指的移动只发成精确滚动，所以有手指时竖直滚动留给网格、不切页；`turnPage` 直接看 `touchIDs` /
+  `touchHolds` 决定不切页（触摸事件先到，细节见 `docs/TOUCH.md`）。
   手指停住时胶囊不按悬停切页（`restOnChip` 看 `touchHolds`）。测试里别用 `Tester.FingerDown`
   （会为整个测试进程打开 MyGo 的移动端触摸路径），用 `Tester.Touch(id, ui.TouchBegan/Moved/
   Ended, p)` 加 `Scroll`；手指被系统带走用 `tt.Touch(id, ui.TouchCanceled, p)`，

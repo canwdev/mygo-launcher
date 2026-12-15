@@ -32,9 +32,6 @@ func (v *view) openSearch() {
 	v.searchQuery.Set("")
 	v.searchChosen.Set(0)
 	v.searchScroll.ScrollTo(0, 0)
-	// The overlay's layer is made while the view builds, so opening it asks
-	// for a build.
-	v.refresh()
 }
 
 // searchHits lists every item of every tab, ranked for the query: a name that
@@ -91,13 +88,9 @@ func (v *view) searchHitsFor(text string) []searchHit {
 // search is the search overlay: type to filter, Up and Down to choose, Enter to
 // run the item, and the crosshair to jump to it in its tab.
 func (v *view) search() {
-	if !v.searchOpen.Peek() {
-		return
-	}
-	p := v.pal
-	m := v.msgs()
-
 	v.modal(v.searchOpen, func() {
+		p := v.pal
+		m := v.msgs()
 		ui.Column().Style(s.Width(dialogWidth(560)), s.Gap(8)).Children(func() {
 			// The field's text is the query the results follow: the field keeps
 			// its own focus and caret, only what it found is built anew.
@@ -297,27 +290,26 @@ func (v *view) launchHit(hits []searchHit, index int) {
 	hit := hits[index]
 	v.searchOpen.Set(false)
 	v.runItem(hit.guid)
-	v.refresh()
 }
 
 // locateItem shows an item in its tab, scrolled into view and highlighted for a
-// moment.
+// moment. The highlight is a signal the cell binds, and the scroll a pending
+// ScrollTo: locating changes no structure.
 func (v *view) locateItem(guid, tabGUID string) {
 	v.searchOpen.Set(false)
 	v.setActiveTab(tabGUID)
-	v.locate = guid
-	v.locateTill = time.Now().Add(1500 * time.Millisecond)
-	v.later(func() { v.scrollTo(guid) })
-	v.app.refresh()
-	go func() {
-		time.Sleep(1500 * time.Millisecond)
-		v.app.dispatch(func() {
-			if time.Now().After(v.locateTill) {
-				v.locate = ""
+	v.locate.Set(guid)
+	if v.locateCancel != nil {
+		v.locateCancel()
+	}
+	if c := v.ctx; c != nil {
+		v.locateCancel = c.After(1500*time.Millisecond, func() {
+			if v.locate.Peek() == guid {
+				v.locate.Set("")
 			}
-			v.refresh()
 		})
-	}()
+	}
+	v.later(func() { v.scrollTo(guid) })
 }
 
 // scrollTo brings an item's row, or cell, into the middle of the view.

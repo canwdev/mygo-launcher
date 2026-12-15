@@ -13,11 +13,11 @@ func TestItemMenuOpensShellTargets(t *testing.T) {
 	if err := tt.RightClick("Beta"); err != nil {
 		t.Fatalf("open the item menu: %v", err)
 	}
-	if !tt.HasText("Open") {
-		t.Fatalf("a shell target must offer Open, texts %q", tt.Texts())
+	if !menuHas(tt, "Open") {
+		t.Fatalf("a shell target must offer Open, menu %q", tt.Menu())
 	}
-	if tt.HasText("Open folder…") {
-		t.Fatalf("a shell target has no folder to show, texts %q", tt.Texts())
+	if menuHas(tt, "Open folder…") {
+		t.Fatalf("a shell target has no folder to show, menu %q", tt.Menu())
 	}
 }
 
@@ -27,8 +27,8 @@ func TestItemMenuKeepsRevealForFiles(t *testing.T) {
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("open the item menu: %v", err)
 	}
-	if !tt.HasText("Open folder…") {
-		t.Fatalf("a file must still be shown in its folder, texts %q", tt.Texts())
+	if !menuHas(tt, "Open folder…") {
+		t.Fatalf("a file must still be shown in its folder, menu %q", tt.Menu())
 	}
 }
 
@@ -51,9 +51,7 @@ func TestItemDialogActions(t *testing.T) {
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("open the item menu: %v", err)
 	}
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatalf("open the editor: %v", err)
-	}
+	chooseMenu(t, tt, "Edit")
 	for _, hidden := range []string{"Update icon", "Convert to absolute path", "Make portable"} {
 		if tt.HasText(hidden) {
 			t.Fatalf("%q belongs in the actions menu, texts %q", hidden, tt.Texts())
@@ -75,9 +73,7 @@ func TestItemDialogActions(t *testing.T) {
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("open the add menu: %v", err)
 	}
-	if err := tt.Click("Create…"); err != nil {
-		t.Fatalf("open the create dialog: %v", err)
-	}
+	chooseMenu(t, tt, "Create…")
 	for _, unwanted := range []string{"More actions", "Update icon", "Convert to absolute path", "Make portable"} {
 		if tt.HasText(unwanted) {
 			t.Fatalf("a new item has no stored icon or path to change, texts %q", tt.Texts())

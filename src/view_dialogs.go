@@ -67,18 +67,16 @@ func (v *view) pickIconWithShell() {
 	}()
 }
 
-// itemDialog creates an item or edits one.
+// itemDialog creates an item or edits one. Its layer is made when the signal
+// opens it, so opening and closing it is a signal write and not a rebuild.
 func (v *view) itemDialog() {
-	if !v.editOpen.Peek() {
-		return
-	}
-	p := v.pal
-	m := v.msgs()
-	title := m.EditItem()
-	if v.editNew {
-		title = m.CreateItem()
-	}
 	v.modal(v.editOpen, func() {
+		p := v.pal
+		m := v.msgs()
+		title := m.EditItem()
+		if v.editNew {
+			title = m.CreateItem()
+		}
 		ui.Column().Style(s.Width(dialogWidth(480)), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(title).Style(s.FontSize(17), s.FontWeight(700))
@@ -105,7 +103,7 @@ func (v *view) itemDialog() {
 					v.itemActionsButton()
 				}
 				ui.Box().Style(s.Grow(1))
-				ui.Button(m.Cancel()).OnClick(func() { v.editOpen.Set(false); v.refresh() })
+				ui.Button(m.Cancel()).OnClick(func() { v.editOpen.Set(false) })
 				ui.PrimaryButton(m.Save()).OnClick(v.saveItemDialog)
 			})
 		})
@@ -244,20 +242,14 @@ func dirname(p string) string {
 // runtimeDialog edits an item's accumulated runtime: exactly, in minutes, or an
 // hour at a time with the buttons under the field.
 func (v *view) runtimeDialog() {
-	if !v.runtimeOpen.Peek() {
-		return
-	}
-	p := v.pal
-	guid := v.runtimeGUID
-	item := v.app.item(guid)
-	if item == nil {
-		v.runtimeOpen.Set(false)
-		return
-	}
-	current := v.baseline(guid)
-	m := v.msgs()
-
 	v.modal(v.runtimeOpen, func() {
+		p := v.pal
+		guid := v.runtimeGUID
+		if v.app.item(guid) == nil {
+			return
+		}
+		current := v.baseline(guid)
+		m := v.msgs()
 		ui.Column().Style(s.Width(dialogWidth(460)), s.Gap(10)).Children(func() {
 			ui.Text(m.EditRuntime()).Style(s.FontSize(17), s.FontWeight(700))
 
@@ -285,7 +277,7 @@ func (v *view) runtimeDialog() {
 			})
 
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(m.Cancel()).OnClick(func() { v.runtimeOpen.Set(false); v.refresh() })
+				ui.Button(m.Cancel()).OnClick(func() { v.runtimeOpen.Set(false) })
 				ui.PrimaryButton(m.Save()).OnClick(v.saveRuntime)
 			})
 		})
@@ -326,19 +318,18 @@ func (v *view) saveRuntime() {
 
 // renameDialog renames an item or a tab.
 func (v *view) renameDialog() {
-	if !v.renameOpen.Peek() {
-		return
-	}
 	v.modal(v.renameOpen, func() {
+		m := v.msgs()
+		title := v.renameTitle
 		ui.Column().Style(s.Width(dialogWidth(380)), s.Gap(12)).Children(func() {
-			ui.Text(v.renameTitle).Style(s.FontSize(17), s.FontWeight(700))
+			ui.Text(title).Style(s.FontSize(17), s.FontWeight(700))
 			ui.TextInput(v.renameName).OnSubmit(func() {
 				v.applyRename()
-			}).AutoFocus().Label(v.renameTitle)
+			}).AutoFocus().Label(title)
 
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(v.msgs().Cancel()).OnClick(func() { v.renameOpen.Set(false); v.refresh() })
-				ui.PrimaryButton(v.msgs().Ok()).OnClick(v.applyRename)
+				ui.Button(m.Cancel()).OnClick(func() { v.renameOpen.Set(false) })
+				ui.PrimaryButton(m.Ok()).OnClick(v.applyRename)
 			})
 		})
 	})
@@ -346,9 +337,6 @@ func (v *view) renameDialog() {
 
 // confirmDialog asks before something that cannot be undone.
 func (v *view) confirmDialog() {
-	if !v.confirmOpen.Peek() {
-		return
-	}
 	m := v.msgs()
 	ui.AlertDialog(v.confirmOpen, m.Confirm(), v.confirmMsg,
 		ui.AlertButton{Label: m.Cancel()},
@@ -359,5 +347,4 @@ func (v *view) confirmDialog() {
 				v.later(action)
 			}
 		}})
-
 }

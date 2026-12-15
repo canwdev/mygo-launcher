@@ -2,7 +2,15 @@
 
 package main
 
-import "testing"
+import (
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/sys/windows"
+)
 
 // TestLaunchVerb 固定“以管理员身份启动”的动词选择。这里只验证动词，不实际启动
 // 进程——真实提权会在测试机上弹 UAC。
@@ -127,4 +135,59 @@ func equalFold(a, b string) bool {
 		}
 	}
 	return true
+}
+
+// writeSubsystemPE writes a minimal PE file naming its subsystem, for the
+// console-program checks.
+func writeSubsystemPE(t *testing.T, subsystem uint16) string {
+	t.Helper()
+	buf := make([]byte, 256)
+	copy(buf[0:2], "MZ")
+	const pe = 0x80
+	binary.LittleEndian.PutUint32(buf[0x3c:], pe)
+	copy(buf[pe:pe+4], "PE\x00\x00")
+	binary.LittleEndian.PutUint16(buf[pe+4+20+68:], subsystem)
+	path := filepath.Join(t.TempDir(), "probe.exe")
+	if err := os.WriteFile(path, buf, 0o644); err != nil {
+		t.Fatalf("write probe: %v", err)
+	}
+	return path
+}
+
+// TestConsoleProgramGetsNewConsole 验证控制台程序和批处理以 CREATE_NEW_CONSOLE
+// 启动：启动器带着隐藏控制台与被重定向的输出（go tool mygo dev）时，cmd.exe 与
+// powershell.exe 才不会沿用它们，既不弹窗又把输出写进应用日志。
+func TestConsoleProgramGetsNewConsole(t *testing.T) {
+	console := writeSubsystemPE(t, 3) // IMAGE_SUBSYSTEM_WINDOWS_CUI
+	gui := writeSubsystemPE(t, 2)     // IMAGE_SUBSYSTEM_WINDOWS_GUI
+	if flags := directCreateFlags(console); flags&windows.CREATE_NEW_CONSOLE == 0 {
+		t.Fatalf("a console program must get CREATE_NEW_CONSOLE, flags 0x%x", flags)
+	}
+	if flags := directCreateFlags(gui); flags&windows.CREATE_NEW_CONSOLE != 0 {
+		t.Fatalf("a GUI program must not get CREATE_NEW_CONSOLE, flags 0x%x", flags)
+	}
+	if flags := directCreateFlags(`C:\tools\run.bat`); flags&windows.CREATE_NEW_CONSOLE == 0 {
+		t.Fatalf("a batch file must get CREATE_NEW_CONSOLE, flags 0x%x", flags)
+	}
+	cmd := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	if _, err := os.Stat(cmd); err == nil && !consoleSubsystem(cmd) {
+		t.Fatalf("%s must be recognized as a console program", cmd)
+	}
+	if !strings.HasSuffix(strings.ToLower(filepath.Ext(`C:\tools\run.CMD`)), ".cmd") || !isBatchFile(`C:\tools\run.CMD`) {
+		t.Fatal("batch detection must ignore the extension's case")
+	}
+}
+
+// TestBatchCommandLine 验证批处理交给 cmd.exe /d /s /c 运行，路径带空格时保留引号。
+func TestBatchCommandLine(t *testing.T) {
+	got := batchCommandLine(`C:\Windows\System32\cmd.exe`, `C:\My Scripts\run me.bat`, []string{"one", "two words"})
+	if !strings.Contains(got, " /d /s /c \"") {
+		t.Fatalf("the batch must run through cmd /d /s /c, got %q", got)
+	}
+	if !strings.Contains(got, `"C:\My Scripts\run me.bat"`) {
+		t.Fatalf("the script path must keep its quotes, got %q", got)
+	}
+	if !strings.Contains(got, `"two words"`) {
+		t.Fatalf("an argument with a space must be quoted, got %q", got)
+	}
 }

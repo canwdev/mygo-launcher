@@ -46,6 +46,26 @@ func clickMenu(tt *ui.Tester, button, item string) error {
 	return tt.Click(item)
 }
 
+// menuHas reports whether the system menu showing has an item labeled label:
+// right-click menus are the platform's own now, which the tester records
+// instead of drawing them in the window.
+func menuHas(tt *ui.Tester, label string) bool {
+	for _, l := range tt.Menu() {
+		if l == label {
+			return true
+		}
+	}
+	return false
+}
+
+// chooseMenu chooses the item labeled label of the system menu showing.
+func chooseMenu(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.ChooseMenuItem(label); err != nil {
+		t.Fatalf("choose %s: %v", label, err)
+	}
+}
+
 // newTestSettings drives the settings window's content headlessly: openSettings
 // needs a real window, so the content is tested on its own.
 func newTestSettings(t *testing.T, v *view) *ui.Tester {
@@ -84,9 +104,7 @@ func TestViewOpensItemEditor(t *testing.T) {
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("right click on the row: %v", err)
 	}
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatalf("choose Edit: %v", err)
-	}
+	chooseMenu(t, tt, "Edit")
 	if !tt.HasText("Edit item") {
 		t.Fatalf("the item dialog must open, texts %q", tt.Texts())
 	}
@@ -327,9 +345,7 @@ func TestViewTabsAddRename(t *testing.T) {
 	if err := tt.RightClick("New Page"); err != nil {
 		t.Fatalf("open the page menu: %v", err)
 	}
-	if err := tt.Click("Rename"); err != nil {
-		t.Fatalf("choose Rename: %v", err)
-	}
+	chooseMenu(t, tt, "Rename")
 	if !tt.HasText("Rename Page") {
 		t.Fatalf("the rename dialog must open, texts %q", tt.Texts())
 	}
@@ -358,8 +374,8 @@ func TestViewLastPageCannotBeRemoved(t *testing.T) {
 		if err := tt.RightClick("Default"); err != nil {
 			t.Fatalf("open the page menu: %v", err)
 		}
-		if tt.HasText("Remove") {
-			t.Fatalf("the only page must not offer Remove, texts %q", tt.Texts())
+		if menuHas(tt, "Remove") {
+			t.Fatalf("the only page must not offer Remove, menu %q", tt.Menu())
 		}
 	})
 	t.Run("another page", func(t *testing.T) {
@@ -370,8 +386,8 @@ func TestViewLastPageCannotBeRemoved(t *testing.T) {
 		if err := tt.RightClick("Default"); err != nil {
 			t.Fatalf("open the page menu: %v", err)
 		}
-		if !tt.HasText("Remove") {
-			t.Fatalf("a page beside another must offer Remove, texts %q", tt.Texts())
+		if !menuHas(tt, "Remove") {
+			t.Fatalf("a page beside another must offer Remove, menu %q", tt.Menu())
 		}
 	})
 }
@@ -383,8 +399,8 @@ func TestItemMenuInsertsBlank(t *testing.T) {
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("open the item menu: %v", err)
 	}
-	if !tt.HasText("Insert blank") {
-		t.Fatalf("a cell must offer Insert blank, texts %q", tt.Texts())
+	if !menuHas(tt, "Insert blank") {
+		t.Fatalf("a cell must offer Insert blank, menu %q", tt.Menu())
 	}
 }
 
@@ -397,9 +413,7 @@ func TestItemMenuReportsMissingFileActions(t *testing.T) {
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("open the item menu: %v", err)
 	}
-	if err := tt.Click("Open folder…"); err != nil {
-		t.Fatalf("choose Open folder: %v", err)
-	}
+	chooseMenu(t, tt, "Open folder…")
 	if !tt.HasText(missing) {
 		t.Fatalf("a missing file must be reported, texts %q", tt.Texts())
 	}
@@ -410,9 +424,7 @@ func TestItemMenuReportsMissingFileActions(t *testing.T) {
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("open the item menu again: %v", err)
 	}
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatalf("open the editor: %v", err)
-	}
+	chooseMenu(t, tt, "Edit")
 	if err := clickMenu(tt, "More actions", "Update icon"); err != nil {
 		t.Fatalf("choose Update icon: %v", err)
 	}
@@ -558,9 +570,7 @@ func TestViewOffersUpdateIconOutsideFolders(t *testing.T) {
 		if err := tt.RightClick("Alpha"); err != nil {
 			t.Fatalf("open the item menu: %v", err)
 		}
-		if err := tt.Click("Edit"); err != nil {
-			t.Fatalf("open the editor: %v", err)
-		}
+		chooseMenu(t, tt, "Edit")
 		if err := tt.Click("More actions"); err != nil {
 			t.Fatalf("open the actions menu: %v", err)
 		}
@@ -575,9 +585,7 @@ func TestViewOffersUpdateIconOutsideFolders(t *testing.T) {
 		if err := tt.RightClick("Alpha"); err != nil {
 			t.Fatalf("open the item menu: %v", err)
 		}
-		if err := tt.Click("Edit"); err != nil {
-			t.Fatalf("open the editor: %v", err)
-		}
+		chooseMenu(t, tt, "Edit")
 		if err := tt.Click("More actions"); err != nil {
 			t.Fatalf("open the actions menu: %v", err)
 		}
@@ -1695,9 +1703,7 @@ func TestViewConfirmsRemove(t *testing.T) {
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("right click on the row: %v", err)
 	}
-	if err := tt.Click("Remove"); err != nil {
-		t.Fatalf("choose Remove: %v", err)
-	}
+	chooseMenu(t, tt, "Remove")
 	if !tt.HasText("Confirm") {
 		t.Fatalf("removing must ask first, texts %q", tt.Texts())
 	}
@@ -2348,42 +2354,106 @@ func TestViewTabDragReorders(t *testing.T) {
 	}
 }
 
-// TestViewMenuScrollsWhenTallerThanTheWindow 验证比窗口留给它的地方还高的右键
-// 菜单被切成那段高度并滚动：以前最后几行画在面板底色外面，还画到窗口外面去，
-// 菜单看着像被切断的半截。
-func TestViewMenuScrollsWhenTallerThanTheWindow(t *testing.T) {
-	app, v, tt := newTestView(t, 720, 460)
+// TestViewContextMenuIsNativeAndComplete 验证右键菜单走平台原生菜单，
+// 窗口再小也列出全部条目：原生菜单自己处理超出屏幕时的滚动与翻转，不会被裁成半截。
+func TestViewContextMenuIsNativeAndComplete(t *testing.T) {
+	app, v, tt := newTestView(t, 420, 260)
 	addFillerItems(t, app, 18) // enough cells that a press lands in the middle
 	v.refresh()
 	tt.Frame()
 
-	// A press around the middle: the menu has no room below it, and less
-	// above it.
-	tt.RightClickAt(ui.Point{X: 300, Y: 230})
+	tt.RightClickAt(ui.Point{X: 300, Y: 130})
 	tt.Frame()
-	first, ok := tt.Find("Edit")
-	if !ok {
-		t.Fatalf("the menu must open, texts %q", tt.Texts())
+	menu := tt.Menu()
+	if len(menu) == 0 {
+		t.Fatalf("the context menu must open, texts %q", tt.Texts())
 	}
-	last, ok := tt.Find("Properties")
-	if !ok {
-		t.Fatalf("the menu must hold every entry, texts %q", tt.Texts())
+	for _, want := range []string{"Edit", "Duplicate", "Insert blank", "Open folder…", "Rename", "Remove", "System menu…", "Properties"} {
+		if !menuHas(tt, want) {
+			t.Fatalf("the menu must hold %q, menu %q", want, menu)
+		}
 	}
-	if last.Y+last.H <= 460 {
-		t.Fatalf("the menu must be taller than the room it has, last %+v", last)
+	// A drawn menu would put its rows in the window's element tree.
+	if tt.HasText("Edit") {
+		t.Fatalf("the menu must be the platform's, not drawn in the window, texts %q", tt.Texts())
 	}
+	tt.CloseMenu()
+}
 
-	// The keys walk to the last entry, and the panel scrolls to show it: the
-	// menu keeps the room it was given rather than spilling out of it.
-	for range 8 {
-		tt.Key(0, ui.KeyDown)
+// TestViewActionsWriteNoSignalsInOwnedScopes 验证常见交互不在 build 的只读作用域里写信号，
+// 也不触发无谓的整树重建：对话框与搜索层随打开信号开关、消息条走 posted 回调、待执行动作
+// 作为事件处理器运行。MyGo 开发版会把这些写入报成警告，Tester 把它们记在 OwnedWrites 等处。
+func TestViewActionsWriteNoSignalsInOwnedScopes(t *testing.T) {
+	app, v, tt := newTestView(t, 900, 600)
+	addFillerItems(t, app, 75)
+	v.refresh()
+	tt.Frame()
+	before := len(tt.Remakes())
+
+	// Opening and closing the item dialog only toggles its signal and layer,
+	// not the body.
+	for range 3 {
+		if err := tt.RightClick("Alpha"); err != nil {
+			t.Fatalf("open the item menu: %v", err)
+		}
+		chooseMenu(t, tt, "Edit")
+		tt.Frame()
+		if !tt.HasText("Edit item") {
+			t.Fatalf("the dialog must open, texts %q", tt.Texts())
+		}
+		if err := tt.Click("Cancel"); err != nil {
+			t.Fatalf("close the dialog: %v", err)
+		}
 		tt.Frame()
 	}
-	last, _ = tt.Find("Properties")
-	if last.Y+last.H > 460 {
-		t.Fatalf("the last entry must scroll into the window, got %+v", last)
+	if got := len(tt.Remakes()); got != before {
+		t.Fatalf("opening and closing dialogs must not remake the body: %d -> %d", before, got)
 	}
-	if again, _ := tt.Find("Edit"); again.Y >= first.Y {
-		t.Fatalf("the first entry must scroll up, %+v to %+v", first, again)
+
+	// A toast is shown from a posted handler, not while the body builds.
+	if err := tt.RightClick("Alpha"); err != nil {
+		t.Fatalf("open the item menu: %v", err)
+	}
+	chooseMenu(t, tt, "Open folder…")
+	tt.Frame()
+	if !tt.HasText("This item's file or folder does not exist") {
+		t.Fatalf("the missing file must be reported, texts %q", tt.Texts())
+	}
+	if got := len(tt.Remakes()); got != before {
+		t.Fatalf("a toast must not remake the body: %d -> %d", before, got)
+	}
+
+	// Confirmation asks through a signal, and locating a search hit binds the
+	// cell's highlight instead of rebuilding.
+	if err := tt.RightClick("Beta"); err != nil {
+		t.Fatalf("open the item menu: %v", err)
+	}
+	chooseMenu(t, tt, "Remove")
+	tt.Frame()
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("cancel removing: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Search"); err != nil {
+		t.Fatalf("open search: %v", err)
+	}
+	tt.Type("bet")
+	if err := tt.Click("Locate in page"); err != nil {
+		t.Fatalf("locate the hit: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+
+	if got := tt.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("interactions wrote signals in owned scopes: %v", got)
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("the body read signals outside a binding: %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) != 0 {
+		t.Fatalf("static effects were made: %v", got)
+	}
+	if got := tt.StoreWrites(); len(got) != 0 {
+		t.Fatalf("the store was changed outside Update: %v", got)
 	}
 }

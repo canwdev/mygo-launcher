@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -104,10 +105,10 @@ func launchVerb(elevated bool) string {
 // startProcess launches path with args in workDir and returns the process
 // handle; the caller decides how to wait/cleanup.
 //
-// An .exe starts through CreateProcess with an environment block built fresh
-// from the registry, so item processes see the system's current variables
-// rather than the copy the launcher inherited when it started. Other files
-// (.bat/.cmd/.com) and an .exe CreateProcess cannot start still go through
+// An .exe, .com, .bat or .cmd starts through CreateProcess with an environment
+// block built fresh from the registry, so item processes see the system's
+// current variables rather than the copy the launcher inherited when it
+// started. Other files and one CreateProcess cannot start still go through
 // ShellExecuteEx, which takes no environment block.
 //
 // elevated=true（item 勾选了“Run as administrator”）时固定用 "runas" 动词，由系统
@@ -124,7 +125,7 @@ func startProcess(path string, args []string, workDir string, elevated bool) (wi
 		}
 		return h, nil
 	}
-	if strings.EqualFold(filepath.Ext(path), ".exe") {
+	if directLaunchExt(path) {
 		if h, err := createProcessFreshEnv(path, args, workDir); err == nil {
 			return h, nil
 		}
@@ -149,9 +150,35 @@ func startProcess(path string, args []string, workDir string, elevated bool) (wi
 // ModuleNotFoundError: No module named 'pwd').
 var sessionEnvNames = []string{"USERNAME", "USERDOMAIN"}
 
+// directLaunchExt reports whether path starts with CreateProcess rather than
+// through the shell: programs and batch files, which need the fresh
+// environment block.
+func directLaunchExt(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".exe", ".com", ".bat", ".cmd":
+		return true
+	}
+	return false
+}
+
+// isBatchFile reports whether path is a shell script run by cmd.exe.
+func isBatchFile(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".bat", ".cmd":
+		return true
+	}
+	return false
+}
+
 // createProcessFreshEnv starts path with an environment block read from the
 // registry now instead of the launcher's own environment: variables the user
 // changed after the launcher started apply to the new process.
+//
+// Console programs start with CREATE_NEW_CONSOLE, and batch files through
+// cmd.exe /d /s /c with it: a launcher that inherited a hidden console and
+// redirected pipes (go tool mygo dev) otherwise hands those to cmd.exe or
+// powershell.exe, which then opens no window and writes into the launcher's
+// log instead of a console of its own.
 func createProcessFreshEnv(path string, args []string, workDir string) (windows.Handle, error) {
 	entries, err := freshEnvironment()
 	if err != nil {
@@ -162,16 +189,34 @@ func createProcessFreshEnv(path string, args []string, workDir string) (windows.
 		return 0, err
 	}
 
-	app, err := windows.UTF16PtrFromString(path)
+	appPath := path
+	cmdText := commandLine(path, args)
+	if isBatchFile(path) {
+		comspec := envValue(entries, "ComSpec")
+		if comspec == "" {
+			comspec = os.Getenv("ComSpec")
+		}
+		if comspec == "" {
+			root := envValue(entries, "SystemRoot")
+			if root == "" {
+				root = os.Getenv("SystemRoot")
+			}
+			if root != "" {
+				comspec = filepath.Join(root, "System32", "cmd.exe")
+			}
+		}
+		if comspec == "" {
+			comspec = "cmd.exe"
+		}
+		appPath = comspec
+		cmdText = batchCommandLine(comspec, path, args)
+	}
+
+	app, err := windows.UTF16PtrFromString(appPath)
 	if err != nil {
 		return 0, err
 	}
-	line := make([]string, 0, len(args)+1)
-	line = append(line, syscall.EscapeArg(path))
-	for _, a := range args {
-		line = append(line, syscall.EscapeArg(a))
-	}
-	cmdLine, err := windows.UTF16PtrFromString(strings.Join(line, " "))
+	cmdLine, err := windows.UTF16PtrFromString(cmdText)
 	if err != nil {
 		return 0, err
 	}
@@ -186,11 +231,80 @@ func createProcessFreshEnv(path string, args []string, workDir string) (windows.
 	si.Cb = uint32(unsafe.Sizeof(*si))
 	var pi windows.ProcessInformation
 	if err := windows.CreateProcess(app, cmdLine, nil, nil, false,
-		windows.CREATE_UNICODE_ENVIRONMENT, env, dir, si, &pi); err != nil {
+		directCreateFlags(path), env, dir, si, &pi); err != nil {
 		return 0, err
 	}
 	_ = windows.CloseHandle(pi.Thread)
 	return pi.Process, nil
+}
+
+// commandLine joins a program path and its arguments as CreateProcess wants.
+func commandLine(path string, args []string) string {
+	line := make([]string, 0, len(args)+1)
+	line = append(line, syscall.EscapeArg(path))
+	for _, a := range args {
+		line = append(line, syscall.EscapeArg(a))
+	}
+	return strings.Join(line, " ")
+}
+
+// batchCommandLine builds the cmd.exe command running a batch file with args.
+// The outer quotes and /s make cmd strip them again, so the script path keeps
+// its own quoting when it has spaces.
+func batchCommandLine(comspec, path string, args []string) string {
+	inner := make([]string, 0, len(args)+1)
+	inner = append(inner, syscall.EscapeArg(path))
+	for _, a := range args {
+		inner = append(inner, syscall.EscapeArg(a))
+	}
+	return syscall.EscapeArg(comspec) + ` /d /s /c "` + strings.Join(inner, " ") + `"`
+}
+
+// directCreateFlags returns the CreateProcess flags for a direct launch: a new
+// console for console programs and batch files.
+func directCreateFlags(path string) uint32 {
+	flags := uint32(windows.CREATE_UNICODE_ENVIRONMENT)
+	if isBatchFile(path) || consoleSubsystem(path) {
+		flags |= windows.CREATE_NEW_CONSOLE
+	}
+	return flags
+}
+
+// consoleSubsystem reports whether path is a console program (PE subsystem
+// IMAGE_SUBSYSTEM_WINDOWS_CUI).
+func consoleSubsystem(path string) bool {
+	const peSubsystemWindowsCUI = 3
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var dos [64]byte
+	if _, err := f.ReadAt(dos[:], 0); err != nil || dos[0] != 'M' || dos[1] != 'Z' {
+		return false
+	}
+	pe := int64(binary.LittleEndian.Uint32(dos[0x3c:]))
+	// PE signature (4) + COFF header (20) + the optional header fields before
+	// Subsystem (68), which is at the same offset in PE32 and PE32+.
+	var hdr [4 + 20 + 70]byte
+	if _, err := f.ReadAt(hdr[:], pe); err != nil {
+		return false
+	}
+	if hdr[0] != 'P' || hdr[1] != 'E' || hdr[2] != 0 || hdr[3] != 0 {
+		return false
+	}
+	return binary.LittleEndian.Uint16(hdr[4+20+68:]) == peSubsystemWindowsCUI
+}
+
+// envValue returns a variable from an environment block, matching its name
+// without case.
+func envValue(entries []string, name string) string {
+	for _, entry := range entries {
+		if k, v, ok := strings.Cut(entry, "="); ok && strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
 }
 
 // freshEnvironment reads the environment from the registry now and adds the

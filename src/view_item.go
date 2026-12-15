@@ -3,7 +3,6 @@ package main
 import (
 	"math"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -224,10 +223,4 @@ func initial(name string) string {
 		return strings.ToUpper(string(r))
 	}
 	return "?"
-}
-
-// isLocated reports whether a search result brought this item into view a
-// moment ago.
-func (v *view) isLocated(guid string) bool {
-	return guid != "" && guid == v.locate && time.Now().Before(v.locateTill)
 }
