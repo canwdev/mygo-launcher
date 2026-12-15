@@ -9,12 +9,27 @@ MyGo Music 相同：MyGo 的 updater 插件负责检查、展示和安装，`myg
 - 应用启动约 10 秒后自动检查一次 GitHub Releases，之后每天一次；发现新版本时弹出
   原生更新窗口，显示 CHANGELOG 中对应版本的说明，可以安装、稍后提醒或跳过该版本。
 - 设置 → 关于 里可以：
+  - 选择「更新通道」：「正式版」（默认）或「测试版」；
   - 打开/关闭「自动检查更新」（默认开启）；
   - 打开/关闭「自动下载并安装」（仅在自动检查开启时可用）；
   - 查看当前版本、上次检查时间或发现的新版本，并手动「检查更新」。
 - 「自动下载并安装」开启后，后台检查到的新版本会直接下载，下次启动时生效。
 - 开发构建（`go tool mygo dev`）和无法写入安装目录的构建不会后台检查；手动检查时窗口会
   说明原因。
+
+## 测试版通道
+
+`ui-state.json` 的 `update_channel` 保存通道（`stable` 或 `beta`，缺省为 `stable`）。启动时在启用
+updater 插件之前调用 `mygo.Updater.SetPrereleases(channel == "beta")`，在设置里切换后立即生效。
+
+- 正式版检查 `releases/latest`，GitHub 不会把预发布版当成最新正式版；旧版本和没选测试版的
+  用户因此不会升级到测试版。
+- 测试版通过 GitHub API 查找版本号最高且不是 draft 的发布，既能收到后续测试版，也能收到之后
+  的正式版；关闭测试版不会降级，等出现比当前测试版更新的正式版时再更新。
+- 发布测试版时必须把 GitHub Release 标为预发布（`gh release edit v0.3.0 --draft=false --prerelease`，
+  或勾选「设为预发布版」），**不要**设为最新发布版；正式版才勾选「Set as the latest release」。
+- 版本号带预发布后缀（如 `0.4.0-beta.1`）时，CI 创建的 draft 会自动带上 `--prerelease`；没有后缀
+  的测试版（如本次的 `0.3.0`）需要在发布时手动标记。
 
 ## 签名密钥
 
@@ -43,14 +58,15 @@ MyGo Music 相同：MyGo 的 updater 插件负责检查、展示和安装，`myg
 3. `.github/workflows/release.yml` 会：
    - 校验 tag 与 `mygo.json` 的版本一致；
    - 从 CHANGELOG 取出该版本说明；
-   - 创建 **draft** Release；
+   - 创建 **draft** Release（版本号含 `-` 预发布后缀时带 `--prerelease`）；
    - 用 `MYGO_UPDATER_PRIVATE_KEY` 和 `GH_TOKEN` 执行
      `go tool mygo build -platform windows/amd64,windows/arm64 -upload`；
    - 为 x64 和 arm64 各生成安装包、应用归档、签名更新包和对应的
      `update-windows-<arch>.json`；
    - 把安装包、应用归档、`SHA256SUMS`、更新包和 `update-windows-*.json` 上传到 draft。
-4. 在 GitHub 上检查 draft 的附件，然后手动发布，并确保勾选 **Set as the latest
-   release**。安装后的应用通过 `releases/latest/download/` 读取清单。
+4. 在 GitHub 上检查 draft 的附件，然后手动发布：正式版勾选 **Set as the latest
+   release**；测试版标为预发布且不设为最新（`--prerelease`）。安装后的应用通过
+   `releases/latest/download/` 或（选择了测试版时）GitHub API 清单读取更新。
 
 ## UPX（已弃用）
 
@@ -72,9 +88,10 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat /path/to/mygo-update.key)" \
 
 ## 代码位置
 
-- `src/updates.go` — updater 插件、偏好和测试替换点。
-- `src/view_settings.go` — 关于分组里的更新设置与手动检查。
-- `src/main.go` — App.Run 前启用插件。
+- `src/updates.go` — updater 插件、偏好、更新通道和测试替换点。
+- `src/ui_state.go` — `ui-state.json` 里的 `update_channel`。
+- `src/view_settings.go` — 关于分组里的更新通道、更新设置与手动检查。
+- `src/main.go` — App.Run 前按通道设置预发布并启用插件。
 - `locales/*.json` — 更新相关文案，改完运行 `go tool mygo generate`。
 - `.github/workflows/release.yml` — tag 触发的 draft + `-upload` 发布，同时构建 x64 与
   arm64；Release notes 末尾附带按架构下载的表格。
@@ -90,3 +107,5 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat /path/to/mygo-update.key)" \
 ## 交接记录
 
 - 2026-11-05 — 设计与实现完成：原生更新插件、关于分组、签名密钥、tag 发布流程。
+- 2026-12-06 — 新增正式版 / 测试版更新通道，测试版 `0.3.0` 以预发布方式发布，旧版仍只读
+  `releases/latest`，不会自动升级到测试版。

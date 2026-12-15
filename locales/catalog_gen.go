@@ -2770,6 +2770,54 @@ func (msgs Messages) ToggleAutoDownloadUpdates() string {
 	return Catalog.Format(msgs.locale, "toggleAutoDownloadUpdates", nil)
 }
 
+// UpdateChannel says "Update channel"
+// in the language the app shows.
+func UpdateChannel() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannel() })
+}
+
+// UpdateChannel says "Update channel"
+// in the language of msgs.
+func (msgs Messages) UpdateChannel() string {
+	return Catalog.Format(msgs.locale, "updateChannel", nil)
+}
+
+// UpdateChannelHint says "Stable gets official releases; Beta also gets pre-releases"
+// in the language the app shows.
+func UpdateChannelHint() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateChannelHint() })
+}
+
+// UpdateChannelHint says "Stable gets official releases; Beta also gets pre-releases"
+// in the language of msgs.
+func (msgs Messages) UpdateChannelHint() string {
+	return Catalog.Format(msgs.locale, "updateChannelHint", nil)
+}
+
+// UpdateStable says "Stable"
+// in the language the app shows.
+func UpdateStable() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateStable() })
+}
+
+// UpdateStable says "Stable"
+// in the language of msgs.
+func (msgs Messages) UpdateStable() string {
+	return Catalog.Format(msgs.locale, "updateStable", nil)
+}
+
+// UpdateBeta says "Beta"
+// in the language the app shows.
+func UpdateBeta() string {
+	return i18n.Say(func(l string) string { return In(l).UpdateBeta() })
+}
+
+// UpdateBeta says "Beta"
+// in the language of msgs.
+func (msgs Messages) UpdateBeta() string {
+	return Catalog.Format(msgs.locale, "updateBeta", nil)
+}
+
 // Updates says "Updates"
 // in the language the app shows.
 func Updates() string {

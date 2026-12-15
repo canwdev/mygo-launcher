@@ -523,6 +523,16 @@ func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settin
 			})
 		})
 		if v.app.updates {
+			row(m.UpdateChannel(), m.UpdateChannelHint(), func() {
+				channels := []string{"stable", "beta"}
+				i := 0
+				if v.prefs.UpdateChannel == "beta" {
+					i = 1
+				}
+				segmented(i, func(k int) {
+					v.changeUpdateChannel(channels[k])
+				}, m.UpdateStable(), m.UpdateBeta())
+			})
 			row(m.AutoCheckUpdates(), m.AutoCheckUpdatesHint(), func() {
 				switchFunc(updateChecks, m.ToggleAutoCheckUpdates(), setUpdateChecks)
 			})

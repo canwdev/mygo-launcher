@@ -83,11 +83,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
+          $version = (Get-Content 'mygo.json' -Raw | ConvertFrom-Json).version
+          $pre = @()
+          if ($version -match '-') { $pre += '--prerelease' }
           gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY `
               --draft --verify-tag --title $env:GITHUB_REF_NAME `
-              --notes-file "$env:RUNNER_TEMP/notes.md"
+              --notes-file "$env:RUNNER_TEMP/notes.md" @pre
           }
 
       # 私钥来自 GitHub secret：丢失后已安装的旧版本无法再接受新更新，
@@ -115,11 +118,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# 发布：在 GitHub 上检查 draft 的附件，确认后发布，并勾选
-# "Set as the latest release"，安装后的应用才会读到新的 update 清单。
+# 发布：在 GitHub 上检查 draft 的附件，确认后手动发布：
+# - 正式版勾选 "Set as the latest release"，所有应用才会读到新的 update 清单；
+# - 测试版勾选 "Set as a pre-release"（不要设为最新），只有选择「测试版」通道的应用会更新，
+#   旧版本通过 releases/latest 读到的是正式版，不会升级到测试版。
 #
 # 备注：
 # - 版本号取自 mygo.json 的 version（发版前手动往上抬，同时改 src/version.go 的
-#   appVersion），tag 必须形如 v0.3.0。
+#   appVersion），tag 必须形如 v0.3.0；版本号含预发布后缀（如 0.4.0-beta.1）时 draft 自动带
+#   --prerelease，没有后缀的测试版（如 0.3.0）发布时手动标为预发布。
 # - 私钥在仓库 secret MYGO_UPDATER_PRIVATE_KEY；mygo.json 的
 #   updates.publicKey 是它的公钥，不要更换。

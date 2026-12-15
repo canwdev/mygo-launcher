@@ -59,6 +59,10 @@ type uiPrefs struct {
 	// where it was left. A second launch of a copy that is already running
 	// still brings its window to the pointer of that copy.
 	WindowPosition string `json:"window_position,omitempty"`
+	// UpdateChannel is the release channel updates come from: "stable" (the
+	// default) or "beta", which also takes prereleases. It is saved here and
+	// applied to the updater at launch.
+	UpdateChannel string `json:"update_channel,omitempty"`
 }
 
 func defaultPrefs() uiPrefs {
@@ -71,6 +75,7 @@ func defaultPrefs() uiPrefs {
 		BackgroundOpacity: 0.4,
 		WindowOpacity:     1,
 		WindowPosition:    "cursor",
+		UpdateChannel:     "stable",
 	}
 }
 
@@ -137,6 +142,11 @@ func readPrefs() (uiPrefs, bool) {
 	case "last", "cursor", "center":
 	default:
 		p.WindowPosition = "cursor"
+	}
+	switch p.UpdateChannel {
+	case "stable", "beta":
+	default:
+		p.UpdateChannel = "stable"
 	}
 	return p, true
 }

@@ -1646,20 +1646,23 @@ func TestViewHidesTimerWhenOff(t *testing.T) {
 
 // fakeUpdater swaps the updater plugin's preferences for ones in memory, until
 // the returned function puts them back: the plugin panics without useUpdater.
-func fakeUpdater(checks, downloads *bool, checked *int, last *time.Time, available *string) func() {
+func fakeUpdater(checks, downloads, beta *bool, checked *int, last *time.Time, available *string) func() {
 	check, getChecks, setChecks := checkForUpdates, updateChecks, setUpdateChecks
 	getDownloads, setDownloads := updateDownloads, setUpdateDownloads
 	lastFn, availableFn := lastUpdateCheck, availableUpdate
+	setChannel := setUpdateChannel
 	checkForUpdates = func() { *checked++ }
 	updateChecks = func() bool { return *checks }
 	setUpdateChecks = func(on bool) { *checks = on }
 	updateDownloads = func() bool { return *downloads }
 	setUpdateDownloads = func(on bool) { *downloads = on }
+	setUpdateChannel = func(on bool) { *beta = on }
 	lastUpdateCheck = func() time.Time { return *last }
 	availableUpdate = func() string { return *available }
 	return func() {
 		checkForUpdates, updateChecks, setUpdateChecks = check, getChecks, setChecks
 		updateDownloads, setUpdateDownloads = getDownloads, setDownloads
+		setUpdateChannel = setChannel
 		lastUpdateCheck, availableUpdate = lastFn, availableFn
 	}
 }
@@ -1668,15 +1671,30 @@ func fakeUpdater(checks, downloads *bool, checked *int, last *time.Time, availab
 func TestSettingsUpdates(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
 	app.updates = true
-	checks, downloads, checked := true, false, 0
+	checks, downloads, beta, checked := true, false, false, 0
 	var last time.Time
 	available := ""
-	defer fakeUpdater(&checks, &downloads, &checked, &last, &available)()
+	defer fakeUpdater(&checks, &downloads, &beta, &checked, &last, &available)()
 
 	tt := newTestSettings(t, v)
 	openSettingsPage(t, tt, "About")
 	if !tt.HasText("Not checked yet") {
 		t.Fatalf("the about section must say no check ran, texts %q", tt.Texts())
+	}
+	if !tt.HasText("Update channel") || beta {
+		t.Fatalf("the default channel must be stable, beta=%v texts %q", beta, tt.Texts())
+	}
+	if err := tt.Click("Beta"); err != nil {
+		t.Fatalf("choose beta channel: %v", err)
+	}
+	if !beta || v.prefs.UpdateChannel != "beta" || loadPrefs().UpdateChannel != "beta" {
+		t.Fatalf("beta channel must turn on prereleases and be saved, beta=%v prefs=%+v", beta, v.prefs)
+	}
+	if err := tt.Click("Stable"); err != nil {
+		t.Fatalf("choose stable channel: %v", err)
+	}
+	if beta || v.prefs.UpdateChannel != "stable" || loadPrefs().UpdateChannel != "stable" {
+		t.Fatalf("stable channel must turn prereleases off and be saved, beta=%v prefs=%+v", beta, v.prefs)
 	}
 	if err := tt.Click("Check for updates"); err != nil {
 		t.Fatalf("check for updates: %v", err)

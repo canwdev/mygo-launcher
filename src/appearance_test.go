@@ -466,6 +466,9 @@ func TestPrefsTolerateBOM(t *testing.T) {
 	if prefs.Theme != "dark" || prefs.Accent != "bang-4" || prefs.WindowMaterial != "mica" {
 		t.Fatalf("the preferences must read through the BOM, got %+v", prefs)
 	}
+	if prefs.UpdateChannel != "stable" {
+		t.Fatalf("a file before the setting must take the stable channel, got %q", prefs.UpdateChannel)
+	}
 }
 
 // TestSettingsSliderDragDoesNotRebuild 验证拖窗口透明度的滑块不会重建设置页：

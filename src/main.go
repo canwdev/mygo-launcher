@@ -63,7 +63,7 @@ func main() {
 	defer releaseSingleton()
 
 	app := NewApp()
-	app.useUpdater()
+	app.useUpdater(prefs.UpdateChannel)
 
 	mygo.App.SetName(appName)
 	mygo.App.SetVersion(appVersion)

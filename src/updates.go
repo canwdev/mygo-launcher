@@ -17,16 +17,27 @@ var (
 	setUpdateDownloads = updater.SetAutomaticDownloads
 	lastUpdateCheck    = updater.LastCheck
 	availableUpdate    = updater.AvailableVersion
+	setUpdateChannel   = mygo.Updater.SetPrereleases
 )
 
 // useUpdater checks GitHub's releases for a new version soon after launch and
 // then once a day, and adds the native update window. It must run before
-// App.Run.
-func (a *App) useUpdater() {
+// App.Run. channel is the saved update channel: only "beta" takes prereleases,
+// so an installation that never chose it stays on official releases.
+func (a *App) useUpdater(channel string) {
+	setUpdateChannel(channel == "beta")
 	mygo.Use(updater.New(updater.Options{}))
 	a.updates = true
 	// A check, or an answer in the update window, changes what Settings shows.
 	updater.OnChange(func() { a.refresh() })
+}
+
+// changeUpdateChannel keeps the chosen channel and applies it to the updater
+// right away, so the next check reads the releases of that channel.
+func (v *view) changeUpdateChannel(channel string) {
+	v.prefs.UpdateChannel = channel
+	setUpdateChannel(channel == "beta")
+	v.changedSettings()
 }
 
 // updateStatus says what the About row shows under Updates: the version found,
