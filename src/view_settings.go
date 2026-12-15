@@ -326,7 +326,7 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 	// The launcher's own marks: the grid's icons, the icon it shows in the
 	// system, and the title of its window.
 	group(m.Custom(), func() {
-		row(m.IconSize(), m.IconSizeHint(), func() {
+		row(m.IconSize(), "", func() {
 			sizes := []string{"small", "medium", "large"}
 			i := 1
 			for k, size := range sizes {
@@ -523,7 +523,7 @@ func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settin
 			})
 		})
 		if v.app.updates {
-			row(m.UpdateChannel(), m.UpdateChannelHint(), func() {
+			row(m.UpdateChannel(), "", func() {
 				channels := []string{"stable", "beta"}
 				i := 0
 				if v.prefs.UpdateChannel == "beta" {
@@ -536,7 +536,7 @@ func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settin
 			row(m.AutoCheckUpdates(), m.AutoCheckUpdatesHint(), func() {
 				switchFunc(updateChecks, m.ToggleAutoCheckUpdates(), setUpdateChecks)
 			})
-			row(m.AutoDownloadUpdates(), m.AutoDownloadUpdatesHint(), func() {
+			row(m.AutoDownloadUpdates(), "", func() {
 				sw := switchFunc(updateDownloads, m.ToggleAutoDownloadUpdates(), setUpdateDownloads)
 				sw.Disabled(!updateChecks())
 			})

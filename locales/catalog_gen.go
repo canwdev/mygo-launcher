@@ -1690,18 +1690,6 @@ func (msgs Messages) IconSize() string {
 	return Catalog.Format(msgs.locale, "iconSize", nil)
 }
 
-// IconSizeHint says "The size of icons and cells in the grid"
-// in the language the app shows.
-func IconSizeHint() string {
-	return i18n.Say(func(l string) string { return In(l).IconSizeHint() })
-}
-
-// IconSizeHint says "The size of icons and cells in the grid"
-// in the language of msgs.
-func (msgs Messages) IconSizeHint() string {
-	return Catalog.Format(msgs.locale, "iconSizeHint", nil)
-}
-
 // ItemNameFit says "Fit item names"
 // in the language the app shows.
 func ItemNameFit() string {
@@ -2734,18 +2722,6 @@ func (msgs Messages) AutoDownloadUpdates() string {
 	return Catalog.Format(msgs.locale, "autoDownloadUpdates", nil)
 }
 
-// AutoDownloadUpdatesHint says "Download a new version in the background and install it on the next launch"
-// in the language the app shows.
-func AutoDownloadUpdatesHint() string {
-	return i18n.Say(func(l string) string { return In(l).AutoDownloadUpdatesHint() })
-}
-
-// AutoDownloadUpdatesHint says "Download a new version in the background and install it on the next launch"
-// in the language of msgs.
-func (msgs Messages) AutoDownloadUpdatesHint() string {
-	return Catalog.Format(msgs.locale, "autoDownloadUpdatesHint", nil)
-}
-
 // ToggleAutoCheckUpdates says "Toggle automatic update checks"
 // in the language the app shows.
 func ToggleAutoCheckUpdates() string {
@@ -2780,18 +2756,6 @@ func UpdateChannel() string {
 // in the language of msgs.
 func (msgs Messages) UpdateChannel() string {
 	return Catalog.Format(msgs.locale, "updateChannel", nil)
-}
-
-// UpdateChannelHint says "Stable gets official releases; Beta also gets pre-releases"
-// in the language the app shows.
-func UpdateChannelHint() string {
-	return i18n.Say(func(l string) string { return In(l).UpdateChannelHint() })
-}
-
-// UpdateChannelHint says "Stable gets official releases; Beta also gets pre-releases"
-// in the language of msgs.
-func (msgs Messages) UpdateChannelHint() string {
-	return Catalog.Format(msgs.locale, "updateChannelHint", nil)
 }
 
 // UpdateStable says "Stable"
