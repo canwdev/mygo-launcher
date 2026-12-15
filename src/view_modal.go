@@ -9,15 +9,28 @@ import (
 )
 
 func (v *view) modal(open *ui.Signal[bool], fn func()) {
+	t := ui.Current().Theme()
+	v.modalWith(open, t.Space(5), t.Space(3), t.Space(2.5), fn)
+}
+
+// modalTight is modal with less padding and smaller gaps, for the item editor,
+// which holds many fields and needs the room.
+func (v *view) modalTight(open *ui.Signal[bool], fn func()) {
+	t := ui.Current().Theme()
+	v.modalWith(open, t.Space(3), t.Space(2), t.Space(2.5), fn)
+}
+
+func (v *view) modalWith(open *ui.Signal[bool], padding, gap, radius float32, fn func()) {
 	c := ui.Current()
 	t := c.Theme()
 	p := v.pal
 	size := c.Size().Get()
+	maxWidth, maxHeight := size.Width-t.Space(10), size.Height-t.Space(10)
 	ui.Dialog(open, func(panel ui.Element) {
 		panel.Style(
-			s.Padding(t.Space(5)), s.Gap(t.Space(3)), s.Radius(t.Space(2.5)),
+			s.Padding(padding), s.Gap(gap), s.Radius(radius),
 			s.Background(p.bg),
-			s.MaxWidth(size.Width-t.Space(10)), s.MaxHeight(size.Height-t.Space(10)),
+			s.MaxWidth(maxWidth), s.MaxHeight(maxHeight),
 			s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.3)}),
 		)
 		fn()

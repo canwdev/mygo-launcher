@@ -105,6 +105,44 @@ func TestViewFolderPanelListsContents(t *testing.T) {
 	}
 }
 
+// TestFolderPanelDoesNotRebuildWindow 验证打开、进入子目录、返回和关闭文件夹
+// 面板都只更新面板自己的层，不重建整窗（否则会触发 Dynamic 连续重建的告警）。
+func TestFolderPanelDoesNotRebuildWindow(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	root, _ := folderFixture(t)
+	app.store.Apps["stuff"] = &AppItem{GUID: "stuff", Name: "Stuff", Path: root}
+	app.store.Categories[0].Slots = []*string{ptrString("stuff")}
+	v.refresh()
+	tt.Frame()
+	rev := v.structRev.Peek()
+
+	if err := tt.Click("Stuff"); err != nil {
+		t.Fatalf("open the folder panel: %v", err)
+	}
+	if v.structRev.Peek() != rev {
+		t.Fatal("opening the folder panel must not rebuild the window")
+	}
+	if err := tt.Click("Sub"); err != nil {
+		t.Fatalf("enter the subfolder: %v", err)
+	}
+	if v.structRev.Peek() != rev {
+		t.Fatal("entering a folder must not rebuild the window")
+	}
+	if err := tt.Click("Parent folder"); err != nil {
+		t.Fatalf("go back up: %v", err)
+	}
+	if v.structRev.Peek() != rev {
+		t.Fatal("going back up must not rebuild the window")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if v.folderGUID != "" {
+		t.Fatalf("Escape must close the folder panel, folderGUID=%q", v.folderGUID)
+	}
+	if v.structRev.Peek() != rev {
+		t.Fatal("closing the folder panel must not rebuild the window")
+	}
+}
+
 // TestViewFolderPanelRightClickMenu 验证面板条目右键调用 shell 菜单，菜单关闭后
 // 面板保留并重新读取目录。
 func TestViewFolderPanelRightClickMenu(t *testing.T) {

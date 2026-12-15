@@ -391,6 +391,10 @@ F1–F12 可单独用。按下时主窗口可见且聚焦就隐藏，否则 `sho
 - 「不在任务栏显示」（`tray_only`）用 `SkipTaskbar` + `DisableMinimize`，依赖托盘存在，所以
   后台关闭时禁用；它只去掉任务栏按钮，**Alt+Tab 里仍有窗口**。
 - 托盘悬停提示只显示窗口标题，不带安装路径；`findMainWindow` 因此不按标题找窗口。
+- 托盘右键菜单在打开时现场生成（`OnRightClick` → `SetMenu` → `PopUpMenu` → `SetMenu(nil)`），
+  只在打开前按当前数据构建，不在启动/改名/数据变化时维护。托盘菜单把页面都放在「启动」一个
+  子菜单下（设置了窗口标题时用标题作子菜单名），页面是条目的子菜单，点击条目启动单个条目。MyGo 没有子菜单懒加载接口，所以打开时
+  仍会构建整棵树；Linux 的 AppIndicator 收不到点击，仍是在 `syncTray` 里直接 `SetMenu`。
 
 ## Win32 回调
 

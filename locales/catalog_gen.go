@@ -94,6 +94,18 @@ func (msgs Messages) Settings() string {
 	return Catalog.Format(msgs.locale, "settings", nil)
 }
 
+// TrayLaunchItems says "Launch"
+// in the language the app shows.
+func TrayLaunchItems() string {
+	return i18n.Say(func(l string) string { return In(l).TrayLaunchItems() })
+}
+
+// TrayLaunchItems says "Launch"
+// in the language of msgs.
+func (msgs Messages) TrayLaunchItems() string {
+	return Catalog.Format(msgs.locale, "trayLaunchItems", nil)
+}
+
 // OpenMain says "Open"
 // in the language the app shows.
 func OpenMain() string {
@@ -620,6 +632,30 @@ func Duplicate() string {
 // in the language of msgs.
 func (msgs Messages) Duplicate() string {
 	return Catalog.Format(msgs.locale, "duplicate", nil)
+}
+
+// LaunchAllItems says "Launch All Items"
+// in the language the app shows.
+func LaunchAllItems() string {
+	return i18n.Say(func(l string) string { return In(l).LaunchAllItems() })
+}
+
+// LaunchAllItems says "Launch All Items"
+// in the language of msgs.
+func (msgs Messages) LaunchAllItems() string {
+	return Catalog.Format(msgs.locale, "launchAllItems", nil)
+}
+
+// LaunchAllItemsConfirm says "Launch all items in page \"{name}\"?"
+// in the language the app shows.
+func LaunchAllItemsConfirm(name string) string {
+	return i18n.Say(func(l string) string { return In(l).LaunchAllItemsConfirm(name) })
+}
+
+// LaunchAllItemsConfirm says "Launch all items in page \"{name}\"?"
+// in the language of msgs.
+func (msgs Messages) LaunchAllItemsConfirm(name string) string {
+	return Catalog.Format(msgs.locale, "launchAllItemsConfirm", map[string]any{"name": name})
 }
 
 // Remove says "Remove"

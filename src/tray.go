@@ -1,6 +1,9 @@
 package main
 
 import (
+	"runtime"
+	"strings"
+
 	"github.com/egoist/mygo"
 
 	"go-launcher/locales"
@@ -16,27 +19,47 @@ func (v *view) syncTray() {
 		v.destroyTray()
 		return
 	}
-	menu := v.trayMenu()
 	tip := v.appTitle()
 	if v.tray == nil {
 		tray, err := mygo.NewTray(mygo.TrayOptions{
 			ID:      "main",
 			Icon:    v.trayIcon(),
 			ToolTip: tip,
-			Menu:    menu,
 		})
 		if err != nil {
 			v.app.notifyErr(err)
 			return
 		}
 		v.tray = tray
-		// A click brings the window back where the settings say; Windows
-		// opens the menu on a right click, as the app asks.
+		// A click brings the window back where the settings say; a right
+		// click builds the menu for that popup only, so it never goes stale
+		// and costs nothing until it is opened.
 		tray.OnClick(v.showMainAtPreference)
+		if runtime.GOOS == "linux" {
+			// AppIndicator only shows menus and tells nothing of clicks.
+			tray.SetMenu(v.trayMenu())
+		} else {
+			tray.OnRightClick(v.popupTrayMenu)
+		}
 		return
 	}
-	v.tray.SetMenu(menu)
 	v.tray.SetToolTip(tip)
+	if runtime.GOOS == "linux" {
+		v.tray.SetMenu(v.trayMenu())
+	}
+}
+
+// popupTrayMenu builds the tray menu from the current store and shows it for
+// the right click that asked for it. MyGo's menus have no lazy submenus, so
+// the menu is still built whole when opened, but it is not kept or rebuilt
+// between opens.
+func (v *view) popupTrayMenu() {
+	if v.tray == nil {
+		return
+	}
+	v.tray.SetMenu(v.trayMenu())
+	defer v.tray.SetMenu(nil)
+	v.tray.PopUpMenu()
 }
 
 // destroyTray removes the icon, if there is one.
@@ -48,15 +71,74 @@ func (v *view) destroyTray() {
 }
 
 // trayMenu is the menu of the tray icon: the main window, the settings window,
-// and quitting.
+// one "Launch" submenu holding every page with its items, and quitting.
 func (v *view) trayMenu() *mygo.Menu {
-	m := locales.In(mygo.App.Locale())
-	return mygo.NewMenu([]*mygo.MenuItem{
+	return v.trayMenuFor(locales.In(mygo.App.Locale()))
+}
+
+// trayMenuFor builds the tray menu in the given language.
+func (v *view) trayMenuFor(m locales.Messages) *mygo.Menu {
+	items := []*mygo.MenuItem{
 		{Label: m.OpenMain(), Accelerator: v.prefs.Shortcut, Click: func(*mygo.MenuItem, *mygo.Window) { v.showMainAtPreference() }},
 		{Label: m.Settings(), Click: func(*mygo.MenuItem, *mygo.Window) { v.openSettings() }},
-		{Type: mygo.MenuItemSeparator},
-		{Label: m.Exit(), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+	}
+	if launch := v.trayLaunchItemsMenu(m); launch != nil {
+		items = append(items, mygo.Separator(), launch)
+	}
+	items = append(items, mygo.Separator(), &mygo.MenuItem{
+		Label: m.Exit(), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() },
 	})
+	return mygo.NewMenu(items)
+}
+
+// trayLaunchItemsMenu is the one submenu that holds the pages: each page is a
+// submenu of its items, and choosing an item launches just that item. Empty
+// pages and the parent submenu when nothing is launchable are left out.
+func (v *view) trayLaunchItemsMenu(m locales.Messages) *mygo.MenuItem {
+	var tabs []*mygo.MenuItem
+	for i := range v.app.store.Categories {
+		tab := &v.app.store.Categories[i]
+		var entries []*mygo.MenuItem
+		for _, slot := range tab.Slots {
+			if slot == nil {
+				continue
+			}
+			item := v.app.item(*slot)
+			if item == nil {
+				continue
+			}
+			label := strings.TrimSpace(item.Name)
+			if label == "" && item.Path != "" && !isShellTarget(item.Path) {
+				label = defaultTitle(item.Path)
+			}
+			if label == "" {
+				continue
+			}
+			guid := item.GUID
+			entries = append(entries, &mygo.MenuItem{
+				Label: label,
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					v.later(func() { v.runItem(guid) })
+				},
+			})
+		}
+		if len(entries) == 0 {
+			continue
+		}
+		name := strings.TrimSpace(tab.Name)
+		if name == "" {
+			name = m.UntitledTabName()
+		}
+		tabs = append(tabs, &mygo.MenuItem{Label: name, Submenu: entries})
+	}
+	if len(tabs) == 0 {
+		return nil
+	}
+	label := m.TrayLaunchItems()
+	if title := strings.TrimSpace(v.prefs.Title); title != "" {
+		label = title
+	}
+	return &mygo.MenuItem{Label: label, Submenu: tabs}
 }
 
 // showMain shows the main window where it was left, for when the background

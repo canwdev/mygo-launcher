@@ -19,7 +19,7 @@ func (v *view) dialogs() {
 
 // labeled stacks a small label over a field.
 func (v *view) labeled(label string, fn func()) {
-	ui.Column().Style(s.Gap(4)).Children(func() {
+	ui.Column().Style(s.Gap(2)).Children(func() {
 		ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(v.pal.muted))
 		fn()
 	})
@@ -70,14 +70,14 @@ func (v *view) pickIconWithShell() {
 // itemDialog creates an item or edits one. Its layer is made when the signal
 // opens it, so opening and closing it is a signal write and not a rebuild.
 func (v *view) itemDialog() {
-	v.modal(v.editOpen, func() {
+	v.modalTight(v.editOpen, func() {
 		p := v.pal
 		m := v.msgs()
 		title := m.EditItem()
 		if v.editNew {
 			title = m.CreateItem()
 		}
-		ui.Column().Style(s.Width(dialogWidth(480)), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(dialogWidth(480)), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(title).Style(s.FontSize(17), s.FontWeight(700))
 				if !v.editNew {
@@ -90,7 +90,7 @@ func (v *view) itemDialog() {
 			// The fields scroll in a small window, so the buttons below stay
 			// reachable.
 			ui.ScrollView().Style(s.MaxHeight(dialogBodyMax())).Children(func() {
-				ui.Column().Style(s.Gap(6), s.Padding(0, 2, 6, 2)).Children(func() {
+				ui.Column().Style(s.Gap(4), s.Padding(0, 2, 4, 2)).Children(func() {
 					v.itemDialogFields()
 				})
 			})
@@ -141,7 +141,7 @@ func dialogBodyMax() float32 {
 	// build's read of the size is what rebuilds it on a resize, so this one
 	// only takes the value.
 	size := c.Size().Peek()
-	return max(140, size.Height-170)
+	return max(140, size.Height-154)
 }
 
 // dialogWidth is how wide a dialog's content may be: its preferred width, or

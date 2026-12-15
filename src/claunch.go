@@ -210,14 +210,22 @@ func readCLaunchIni(text string) []cLaunchPage {
 	var order []int
 
 	// buttonsFrom reads the [Btn###] sections at i and returns where they end.
+	// CLaunch 4.22 puts a [ScrollStat] section between a page and its buttons,
+	// so the scroll state is skipped rather than ending the list.
 	buttonsFrom := func(i int) ([]cLaunchButton, int) {
 		var out []cLaunchButton
 		for i < len(ini.sections) {
-			if _, ok := numbered(ini.sections[i].name, "Btn"); !ok {
-				break
+			name := ini.sections[i].name
+			if _, ok := numbered(name, "Btn"); ok {
+				out = append(out, readButton(ini.sections[i]))
+				i++
+				continue
 			}
-			out = append(out, readButton(ini.sections[i]))
-			i++
+			if strings.EqualFold(strings.TrimSpace(name), "ScrollStat") {
+				i++
+				continue
+			}
+			break
 		}
 		return out, i
 	}
@@ -312,16 +320,24 @@ func importCLaunchFile(path string, absolute, withIcon bool) (cLaunchImport, err
 }
 
 // cLaunchBase is the folder CLaunch resolves relative paths against: the one
-// holding CLaunch.exe. An ini in CLaunch's Data folder sits one level below it.
+// holding CLaunch.exe. CLaunch 4.20+ keeps its ini under Data\<user>, so the
+// search walks up a few levels, and a Data folder itself always means its
+// parent is the installation folder.
 func cLaunchBase(iniPath string) string {
 	dir := filepath.Dir(iniPath)
-	for _, d := range []string{dir, filepath.Dir(dir)} {
-		if info, err := os.Stat(filepath.Join(d, "CLaunch.exe")); err == nil && !info.IsDir() {
-			return d
+	cur := dir
+	for depth := 0; depth < 4; depth++ {
+		if info, err := os.Stat(filepath.Join(cur, "CLaunch.exe")); err == nil && !info.IsDir() {
+			return cur
 		}
-	}
-	if strings.EqualFold(filepath.Base(dir), "Data") {
-		return filepath.Dir(dir)
+		if strings.EqualFold(filepath.Base(cur), "Data") {
+			return filepath.Dir(cur)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
 	}
 	return dir
 }

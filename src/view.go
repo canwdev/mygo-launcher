@@ -200,6 +200,9 @@ type view struct {
 	folderAtY        float32
 	folderList       *ui.ScrollState
 	folderSel        *ui.Signal[string]
+	folderOpen       *ui.Signal[bool]
+	folderStateRev   *ui.Signal[int]
+	folderIconRev    *ui.Signal[int]
 	folderIcons      map[string]ui.ImageSource
 	folderIconWanted map[string]bool
 	folderIconQueue  []string
@@ -307,6 +310,9 @@ func newView(app *App) *view {
 		shortcutRecording: ui.NewSignal(false),
 		shortcutDraft:     ui.NewSignal(""),
 		searchScroll:      ui.NewScrollState(),
+		folderOpen:        ui.NewSignal(false),
+		folderStateRev:    ui.NewSignal(0),
+		folderIconRev:     ui.NewSignal(0),
 		sel:               ui.NewSignal(cellRef{}),
 		hover:             ui.NewSignal(cellRef{}),
 		keyFocus:          ui.NewSignal(cellRef{}),

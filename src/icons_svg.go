@@ -25,6 +25,7 @@ var (
 	iconArrowLeft    = svg(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`)
 	iconArrowUpRight = svg(`<path d="M7 7h10v10"/><path d="M7 17 17 7"/>`)
 	iconCopy         = svg(`<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>`)
+	iconPlay         = svg(`<path d="m6 3 14 9-14 9V3Z"/>`)
 	iconSquarePlus   = svg(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>`)
 	iconSquareMinus  = svg(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/>`)
 	iconFolderOpen   = svg(`<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>`)

@@ -392,6 +392,40 @@ func TestViewLastPageCannotBeRemoved(t *testing.T) {
 	})
 }
 
+// TestTabMenuLaunchesAllItems 验证页面右键菜单把一键启动整页放在创建副本下面、
+// 不分隔，点击后先确认，确认后按槽位尝试启动页面里的每个条目，跳过空白。
+func TestTabMenuLaunchesAllItems(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	app.store.Categories[0].Slots = []*string{ptrString("a"), nil, ptrString("b")}
+	v.refresh()
+	tt.Frame()
+
+	if err := tt.RightClick("Default"); err != nil {
+		t.Fatalf("open the page menu: %v", err)
+	}
+	menu := tt.Menu()
+	if len(menu) != 3 || menu[0] != "Rename" || menu[1] != "Duplicate" || menu[2] != "Launch All Items" {
+		t.Fatalf("the launch entry must follow Duplicate without a separator, menu %q", menu)
+	}
+	chooseMenu(t, tt, "Launch All Items")
+	if !tt.HasText("Launch all items in page \"Default\"?") {
+		t.Fatalf("launching the page must ask first, texts %q", tt.Texts())
+	}
+	if len(v.launchAt) != 0 {
+		t.Fatalf("nothing may launch before the confirmation, launchAt %+v", v.launchAt)
+	}
+	if err := tt.Click("OK"); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	tt.Frame()
+
+	for _, guid := range []string{"a", "b"} {
+		if _, ok := v.launchAt[guid]; !ok {
+			t.Fatalf("launching all items must attempt %q, launchAt %+v", guid, v.launchAt)
+		}
+	}
+}
+
 // TestItemMenuInsertsBlank 验证条目菜单提供「插入空白」。
 func TestItemMenuInsertsBlank(t *testing.T) {
 	_, _, tt := newTestView(t, 720, 460)

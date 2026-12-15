@@ -101,6 +101,22 @@ func (v *view) runItem(guid string) {
 	go v.app.runLaunch(plan)
 }
 
+// launchTabItems runs every item of a page, in slot order. Empty slots and
+// items that are missing from the store are skipped; each launch keeps the
+// same checks as a click, so missing paths and already-running programs are
+// reported or ignored as usual.
+func (v *view) launchTabItems(guid string) {
+	tab := v.app.tab(guid)
+	if tab == nil {
+		return
+	}
+	for _, slot := range tab.Slots {
+		if slot != nil {
+			v.runItem(*slot)
+		}
+	}
+}
+
 func (v *view) stopItem(guid string) {
 	if err := v.app.stop(guid); err != nil {
 		v.app.notify(err.Error())

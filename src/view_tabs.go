@@ -475,6 +475,11 @@ func (v *view) tabMenu(guid, name string) []menuEntry {
 		{icon: iconCopy, label: msgs.Duplicate(), action: func() {
 			v.later(func() { v.duplicateTab(guid) })
 		}},
+		{icon: iconPlay, label: msgs.LaunchAllItems(), action: func() {
+			v.later(func() {
+				v.ask(msgs.LaunchAllItemsConfirm(name), func() { v.launchTabItems(guid) })
+			})
+		}},
 	}
 	if removable {
 		entries = append(entries,

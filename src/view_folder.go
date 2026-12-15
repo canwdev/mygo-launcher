@@ -112,6 +112,7 @@ func (v *view) openFolderMenu(guid, dir string, atX, atY float32) {
 	v.folderGUID = guid
 	v.folderRoot = dir
 	v.folderAtX, v.folderAtY = atX, atY
+	v.folderAnchored = true
 	// The icons of the files browsed stay with the session: going back up
 	// shows them at once.
 	v.folderIcons = map[string]ui.ImageSource{}
@@ -119,11 +120,12 @@ func (v *view) openFolderMenu(guid, dir string, atX, atY float32) {
 	v.folderIconQueue, v.folderIconBusy = nil, false
 	v.folderList.ScrollTo(0, 0)
 	v.loadFolder(dir)
-	v.refresh()
+	v.folderOpen.Set(true)
 }
 
 // closeFolderMenu drops the panel, and what it read.
 func (v *view) closeFolderMenu() {
+	v.folderOpen.Set(false)
 	v.folderGUID, v.folderRoot, v.folderDir = "", "", ""
 	v.folderItems, v.folderErr = nil, nil
 	v.folderLoading = false
@@ -131,7 +133,6 @@ func (v *view) closeFolderMenu() {
 	v.folderGen++
 	v.folderIcons, v.folderIconWanted = nil, nil
 	v.folderIconQueue, v.folderIconBusy = nil, false
-	v.refresh()
 }
 
 // loadFolder lists dir for the panel: on a goroutine while there is a window,
@@ -143,10 +144,11 @@ func (v *view) loadFolder(dir string) {
 	v.folderDir, v.folderItems, v.folderErr = dir, nil, nil
 	v.folderLoading = true
 	v.folderList.ScrollTo(0, 0)
+	v.folderStateChanged()
 	if v.app.win == nil {
 		v.folderItems, v.folderErr = readFolder(dir)
 		v.folderLoading = false
-		v.refresh()
+		v.folderStateChanged()
 		return
 	}
 	go func() {
@@ -157,31 +159,55 @@ func (v *view) loadFolder(dir string) {
 			}
 			v.folderLoading = false
 			v.folderItems, v.folderErr = items, err
-			v.refresh()
+			v.folderStateChanged()
 		})
 	}()
 }
 
-// folderMenu shows the folder panel below the cell of the item it lists. It
-// leaves the window's edge room, and its list scrolls when the folder holds
-// more entries than it shows.
+// folderStateChanged tells the panel that its folder, status or list changed,
+// so only its own layer is built again, not the whole window.
+func (v *view) folderStateChanged() {
+	v.folderStateRev.Update(func(n int) int { return n + 1 })
+}
+
+// folderPanelKey is what decides the panel's own elements: its folder state
+// and the room it has. The icon set is bound per row, so an icon arriving does
+// not remake the panel.
+type folderPanelKey struct {
+	rev           int
+	width, height float32
+}
+
+// folderMenu shows the folder panel below the cell of the item it lists while
+// it is open. It is a signal layer like a dialog, so opening, closing, reading
+// the folder and loading icons do not rebuild the window behind it.
 func (v *view) folderMenu() {
-	c := ui.Current()
-	if v.folderGUID == "" {
-		return
-	}
-	if !v.folderAnchored {
-		// The item left the page, by another page or its removal: the panel
-		// goes with it.
-		v.closeFolderMenu()
-		return
-	}
+	ui.Show(v.folderOpen, func() {
+		c := ui.Current()
+		ui.DynamicOn(func() folderPanelKey {
+			size := c.Size().Get()
+			return folderPanelKey{v.folderStateRev.Get(), size.Width, size.Height}
+		}, func(key folderPanelKey) {
+			if v.folderGUID == "" {
+				return
+			}
+			if !v.folderAnchored {
+				// The item left the page, by another page or its removal: the
+				// panel goes with it, between frames.
+				v.later(v.closeFolderMenu)
+				return
+			}
+			v.folderPanel(key.width, key.height)
+		})
+	})
+}
+
+// folderPanel lays the panel out in the window room key names: it centers on
+// the pointer that opened it, stays inside the window, and its list scrolls
+// when the folder holds more entries than it shows.
+func (v *view) folderPanel(width, height float32) {
 	p := v.pal
 	m := v.msgs()
-	size := c.Size().Get()
-	width, height := size.Width, size.Height
-	// The panel is centered on the pointer that opened it, and kept inside the
-	// window: the room it finds decides how many entries it shows.
 	panelWidth := min(folderPanelWidth, width-2*folderPanelMargin)
 	rows := int((height - 2*folderPanelMargin - folderPanelChrome) / folderRowHeight)
 	rows = max(1, min(rows, len(v.folderItems), folderPanelRows))
@@ -350,19 +376,37 @@ func (v *view) openFolderInExplorer() {
 
 // folderEntryIcon shows an entry's icon: its shell icon, read a screenful at a
 // time, or the folder and file icons the window draws while it is on its way.
+// Both sit in the same 20×20 box and swap by binding when the shell icon lands,
+// so the row's text never moves a pixel.
 func (v *view) folderEntryIcon(entry folderEntry) {
 	p := v.pal
-	if src := v.folderIcons[entry.path]; src != nil {
-		ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(s.Width(20), s.Height(20))
-		return
-	}
-
-	v.ensureFolderIcon(entry.path)
 	icon := iconFile
 	if entry.dir {
 		icon = iconFolder
 	}
-	ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(p.muted))
+	box := ui.Box().Style(s.Width(20), s.Height(20))
+	box.Children(func() {
+		fallback := ui.Icon(icon).Style(
+			s.Width(18), s.Height(18), s.TextColor(p.muted),
+			s.Position(s.Absolute), s.Left(1), s.Top(1),
+		)
+		fallback.Hidden(func() bool {
+			v.folderIconRev.Get()
+			return v.folderIcons[entry.path] != nil
+		})
+		img := ui.Image(func() ui.ImageSource {
+			v.folderIconRev.Get()
+			return v.folderIcons[entry.path]
+		}).Fit(ui.Contain).Style(
+			s.Width(20), s.Height(20),
+			s.Position(s.Absolute), s.Left(0), s.Top(0),
+		)
+		img.Hidden(func() bool {
+			v.folderIconRev.Get()
+			return v.folderIcons[entry.path] == nil
+		})
+	})
+	v.ensureFolderIcon(entry.path)
 }
 
 // ensureFolderIcon asks for the shell icon of an entry the list shows, on a
@@ -416,7 +460,9 @@ func (v *view) startFolderIcons() {
 			for path, src := range icons {
 				v.folderIcons[path] = src
 			}
-			v.refresh()
+			if len(icons) > 0 {
+				v.folderIconRev.Update(func(n int) int { return n + 1 })
+			}
 			v.startFolderIcons()
 		})
 	}()

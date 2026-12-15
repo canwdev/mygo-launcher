@@ -23,8 +23,13 @@ CLaunch 页面转成一个新页面。本文先记计划，再记实现与兼容
 ## CLaunch.ini 的结构（实测）
 
 - 文件是 UTF-16LE，带 `FF FE` BOM；手工改过的文件可能是 UTF-8，读取时两种都接受。
-- 分节名会重复：`[Page000]` 后紧跟 `[Btn000]`、`[Btn001]`……，下一个 `[Page001]` 又重新
+- 分节名会重复：`[Page000]` 后跟着 `[Btn000]`、`[Btn001]`……，下一个 `[Page001]` 又重新
   从 `[Btn000]` 开始，因此解析必须按顺序保留，不能用 `map[string]section`。
+- CLaunch 4.22 在每个 `[Page###]` 与它的 `[Btn###]` 之间写一段 `[ScrollStat]`（两个视图模式的
+  滚动位置）；解析时要跳过它，不能把它当成按钮列表结束，否则整页按钮都会被丢掉。
+- 4.20 起数据目录可能是 `Data\<用户名>\CLaunch.ini`（或安装受限时的
+  `%APPDATA%\CLaunch`），相对路径的基准仍是 `CLaunch.exe` 所在目录；找不到 `CLaunch.exe` 时，
+  从 `Data` 的上一级取安装目录。
 - `[Pages]` 只有 `Count`；页面名、按钮数在各自的 `[Page###]` 里（`Name`、`Count`），按钮顺序
   以 `Btn` 分节的出现顺序为准，`Position` 只是它在 CLaunch 网格里的格位。
 - 子菜单：`[SubMenus] Count=n`，每个 `[SubMenu###]` 用 `Page=0002`、`Button=9` 指向所属页面
@@ -71,9 +76,10 @@ CSIDL 是 Windows 的已知文件夹编号，CLaunch 直接存进类型里。可
 ### 路径与图标
 
 - CLaunch 的相对路径以 `CLaunch.exe` 所在目录为基准（文档 `extConvertPath.htm` 明确说明），
-  不是以 ini 所在目录为基准。常见布局是 ini 在 `...\CLaunch\Data\`，基准就是它的上一级。
-  迁移时按顺序找：ini 目录或其上一级里的 `CLaunch.exe`；找不到就看 ini 是否在名为 `Data` 的
-  目录，是就用上一级；否则用 ini 所在目录。
+  不是以 ini 所在目录为基准。常见布局是 ini 在 `...\CLaunch\Data\` 或
+  `...\CLaunch\Data\<用户名>\`，基准都是 `CLaunch` 目录。
+  迁移时从 ini 所在目录向上最多找四层里的 `CLaunch.exe`；找不到就看路径上是否经过名为 `Data`
+  的目录，是就用它的上一级；否则用 ini 所在目录。
 - 路径里的 `%VAR%`、`$VAR` 会在迁移时展开。
 - 图标优先取目标文件/文件夹/壳项本身，其次取 `IconFile`（是图片时）。
 - `File` 是 `.lnk` 时按「添加文件」的方式解析出目标、参数与起始目录，快捷方式本身记在条目的

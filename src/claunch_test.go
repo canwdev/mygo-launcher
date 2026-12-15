@@ -106,6 +106,59 @@ Name=Alpha
 File=../Tools/alpha.exe
 `
 
+// cLaunchFixture422 matches the layout CLaunch 4.22 writes: a [ScrollStat]
+// section follows every [Page###] before its [Btn###] sections, including on
+// empty pages between two pages that have buttons.
+const cLaunchFixture422 = `[Pages]
+Count=3
+
+[Page000]
+Name=OS
+Flag=00000000
+Count=2
+
+[ScrollStat]
+ViewMode1=0,0
+ViewMode2=0,0
+
+[Btn000]
+Type=00000001
+Name=Notepad
+File=../Tools/notepad.exe
+Parameter=notes.txt
+Directory=../Tools
+
+[Btn001]
+Type=00082011
+Name=This PC
+
+[Page001]
+Name=Empty
+Flag=00000000
+Count=0
+
+[ScrollStat]
+ViewMode1=0,0
+ViewMode2=0,0
+
+[Page002]
+Name=Tools
+Flag=00000000
+Count=1
+
+[ScrollStat]
+ViewMode1=0,0
+ViewMode2=0,0
+
+[Btn000]
+Type=00000001
+Name=Everything
+File=../Tools/everything.exe
+
+[SubMenus]
+Count=0
+`
+
 // utf16LEBytes encodes s as the UTF-16LE with a BOM that CLaunch writes.
 func utf16LEBytes(s string) []byte {
 	units := utf16.Encode([]rune(s))
@@ -147,6 +200,26 @@ func TestReadCLaunchIniPagesAndSubmenus(t *testing.T) {
 	}
 	if pages[0].Buttons[6].Menu[0].Name != "Shutdown" {
 		t.Fatalf("the submenu's own buttons must be read, got %+v", pages[0].Buttons[6].Menu)
+	}
+}
+
+// TestReadCLaunchIniSkipsScrollStat 验证 CLaunch 4.22 的 [ScrollStat] 不会截断
+// 页面后的按钮列表，空页面的滚动状态也不会吞掉后续页面。
+func TestReadCLaunchIniSkipsScrollStat(t *testing.T) {
+	pages := readCLaunchIni(cLaunchFixture422)
+	if len(pages) != 3 {
+		t.Fatalf("three pages must be read, got %d", len(pages))
+	}
+	if len(pages[0].Buttons) != 2 || len(pages[1].Buttons) != 0 || len(pages[2].Buttons) != 1 {
+		t.Fatalf("buttons must follow their pages across ScrollStat, got %d, %d, %d",
+			len(pages[0].Buttons), len(pages[1].Buttons), len(pages[2].Buttons))
+	}
+	if pages[0].Buttons[0].Name != "Notepad" || pages[0].Buttons[1].Name != "This PC" || pages[2].Buttons[0].Name != "Everything" {
+		t.Fatalf("the button names must be kept, got %+v", pages)
+	}
+	imp := buildCLaunchImport(pages, t.TempDir(), true, false)
+	if len(imp.Tabs) != 2 || len(imp.Tabs[0].Items) != 2 || len(imp.Tabs[1].Items) != 1 {
+		t.Fatalf("the 4.22 layout must import two tabs with items, got %+v", imp.Tabs)
 	}
 }
 
@@ -223,6 +296,20 @@ func TestCLaunchBase(t *testing.T) {
 	other := t.TempDir()
 	if got := cLaunchBase(filepath.Join(other, "Data", "CLaunch.ini")); got != other {
 		t.Fatalf("a Data folder's parent must be the base, got %q want %q", got, other)
+	}
+
+	// CLaunch 4.20+ puts the ini under Data\<user>; the exe still decides.
+	multi := t.TempDir()
+	if err := os.WriteFile(filepath.Join(multi, "CLaunch.exe"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := cLaunchBase(filepath.Join(multi, "Data", "arch", "CLaunch.ini")); got != multi {
+		t.Fatalf("a per-user Data folder must resolve to CLaunch.exe's folder, got %q want %q", got, multi)
+	}
+
+	// Without the exe, Data\<user> still names the installation above Data.
+	if got := cLaunchBase(filepath.Join(other, "Data", "arch", "CLaunch.ini")); got != other {
+		t.Fatalf("a per-user Data folder without the exe must use Data's parent, got %q want %q", got, other)
 	}
 
 	// An ini copied somewhere else resolves against its own folder.
