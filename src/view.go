@@ -425,6 +425,16 @@ func (v *view) view() {
 	if v.structRev == nil {
 		v.structRev = ui.NewSignal(0)
 	}
+	// Resizing paints through bindings (the grid's columns, the dialogs' limits)
+	// and this one effect keeps the geometry the handlers read; the body is not
+	// rebuilt for it.
+	ui.Effect(func() {
+		size := c.Size().Get()
+		v.bgWindowW, v.bgWindowH = size.Width, size.Height
+		if v.navScroll != nil {
+			v.navStrip(size.Width)
+		}
+	})
 	ui.Dynamic(func() { v.build() })
 	// Anything queued before the view was made, as a toast read before the
 	// window opened, is delivered as an event handler on the first turn.
@@ -443,9 +453,9 @@ func (v *view) view() {
 //
 // The reads that do subscribe are these, and each rebuilds the whole body when
 // it changes, which is what its change means: structRev (the structure), the
-// window's size and its material (the layout changes with them), and the locale
-// (every text in the body is said in it). Anything else read here with .Get()
-// would rebuild on a hover or a click.
+// material, the locale (every text in the body is said in it) and the theme
+// (the palette's colors are baked into the build). The window's size is not
+// read here: resize follows through bindings and the size effect in view.
 func (v *view) build() {
 	c := ui.Current()
 	v.ctx = c
@@ -463,8 +473,6 @@ func (v *view) build() {
 	v.app.tick.Store(v.anyRunning() && v.app.store.Settings.AutoTime)
 
 	v.keyboard()
-	size := c.Size().Get()
-	v.bgWindowW, v.bgWindowH = size.Width, size.Height
 
 	// Without a backdrop the material reports nothing, and the window keeps
 	// its own background.
@@ -763,20 +771,6 @@ func (v *view) page(tab *CategoryNode) {
 // pageView is what the window keeps for a page of its own.
 type pageView struct {
 	gridScroll *ui.ScrollState
-	gridCols   int
-	// gridTrack is the width of one column: the room the page gives the grid,
-	// shared by the columns it holds. Where a cell is follows from it (cellRect).
-	gridTrack float32
-}
-
-// track is the width of one of the page's columns: the room the grid is given,
-// shared by the columns it holds. A page never built has none, and falls back to
-// the least width a cell takes.
-func (pv *pageView) track(m iconMetrics) float32 {
-	if pv.gridTrack > 0 {
-		return pv.gridTrack
-	}
-	return m.cellWidth
 }
 
 // pageState returns what a page keeps, making it the first time.
@@ -825,11 +819,14 @@ func (v *view) choose(ref cellRef, reveal bool) {
 // cellRectOf is where a cell of a page is in the window, as far as this frame
 // knows: a page that was never built has no grid to measure.
 func (v *view) cellRectOf(ref cellRef) ui.Rect {
-	pv := v.pages[ref.tab]
-	if pv == nil || ref.slot < 0 {
+	if v.pages[ref.tab] == nil || ref.slot < 0 {
 		return ui.Rect{}
 	}
-	return cellRect(pv, ref.slot, v.icons())
+	tab := v.app.tab(ref.tab)
+	if tab == nil {
+		return ui.Rect{}
+	}
+	return v.cellRect(tab, ref.slot, v.icons())
 }
 
 // revealCell scrolls a page so that the chosen cell shows: the choice was made
@@ -844,7 +841,11 @@ func (v *view) revealCell(ref cellRef) {
 	if size.Width <= 0 || size.Height <= 0 {
 		return
 	}
-	r := cellRect(pv, ref.slot, v.icons())
+	tab := v.tab()
+	if tab == nil {
+		return
+	}
+	r := v.cellRect(tab, ref.slot, v.icons())
 	top, bottom := headerHeight+gridMargin[0], size.Height-gridMargin[2]
 	y := pv.gridScroll.Y()
 	switch {

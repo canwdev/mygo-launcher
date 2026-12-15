@@ -250,13 +250,13 @@ func (v *view) touchGrabAt(x, y float32) *touchGrab {
 func (v *view) slotAt(tab *CategoryNode, x, y float32) (int, bool) {
 	m := v.icons()
 	pv := v.pageState(tab)
-	cols := max(1, pv.gridCols)
+	cols, track := v.gridGeometry(m)
 	x0 := x - gridMargin[3]
 	y0 := y - headerHeight - gridMargin[0] + pv.gridScroll.Y()
 	if x0 < 0 || y0 < 0 {
 		return 0, false
 	}
-	col := int(x0 / pv.track(m))
+	col := int(x0 / track)
 	if col >= cols {
 		return 0, false
 	}
@@ -293,7 +293,7 @@ func (v *view) touchDropAt(grab *touchGrab, x, y float32) touchDrop {
 		return touchDrop{}
 	}
 	if slot, ok := v.slotAt(tab, x, y); ok {
-		r := cellRect(v.pageState(tab), slot, v.icons())
+		r := v.cellRect(tab, slot, v.icons())
 		return touchDrop{tab: tab.GUID, slot: slot, after: x > r.X+r.W/2}
 	}
 	if g := v.gridBox(); g.W > 0 && x >= g.X && x < g.X+g.W && y >= g.Y && y < g.Y+g.H {

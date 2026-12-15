@@ -24,13 +24,14 @@ func (v *view) modalWith(open *ui.Signal[bool], padding, gap, radius float32, fn
 	c := ui.Current()
 	t := c.Theme()
 	p := v.pal
-	size := c.Size().Get()
-	maxWidth, maxHeight := size.Width-t.Space(10), size.Height-t.Space(10)
+	size := c.Size()
+	outside := t.Space(10)
 	ui.Dialog(open, func(panel ui.Element) {
 		panel.Style(
 			s.Padding(padding), s.Gap(gap), s.Radius(radius),
 			s.Background(p.bg),
-			s.MaxWidth(maxWidth), s.MaxHeight(maxHeight),
+			s.MaxWidth(func() float32 { return size.Get().Width - outside }),
+			s.MaxHeight(func() float32 { return size.Get().Height - outside }),
 			s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.3)}),
 		)
 		fn()

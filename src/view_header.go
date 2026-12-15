@@ -64,7 +64,7 @@ func (v *view) header() {
 		if v.navScroll == nil {
 			v.navScroll = ui.NewScrollState()
 		}
-		v.navStrip(c.Size().Get().Width)
+		v.navStrip(c.Size().Peek().Width)
 		nav := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(navHeight), s.Grow(1), s.Shrink(1), s.MinWidth(0)).TrackScroll(v.navScroll)
 
 		nav.Children(func() {

@@ -66,9 +66,10 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
   顶栏尺码变化等。选中、悬停、时长出现、拖拽指示、消息条、开关、查询以及主窗口对话框/搜索层的
   开合一概不走它（对话框层跟着 `*Open` 信号）。写它之前先看 `BenchmarkRefresh*`：一次 75 项的
   重建是 10000 次分配、几毫秒，交互里一次都不该发生。
-- **`build()` 里只有这几处允许订阅**：`structRev`、窗口尺寸、材质、locale，以及 `applyPalette`
-  读的主题与桌面偏好（明暗、字号变了要重画）。别的 `.Get()` 会让每一次交互都重建整棵树（要值就
-  `.Peek()` 进字段）。
+- **`build()` 里只有这几处允许订阅**：`structRev`、材质、locale，以及 `applyPalette`
+  读的主题与桌面偏好（明暗、字号变了要重画）。窗口尺寸不在 `build()` 里订阅：网格列数用
+  `s.Columns` 绑定、对话框宽高上限也绑定尺寸，背景与导航条的几何由 `view()` 里的尺寸 `Effect`
+  更新。别的 `.Get()` 会让每一次交互或缩放都重建整棵树（要值就 `.Peek()` 进字段）。
 - **帧之间执行的动作不能改正在建的集合**：增删、重排走 `v.later(fn)`，它把动作作为 posted
   事件处理器运行（不在 build 的只读作用域里）；打开对话框只写 `*Open` 信号。
 - **`mygo.Theme.SetSource` 不能在帧内运行**：它向主线程投递任务，无头 `ui.Tester` 里会死锁。

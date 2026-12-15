@@ -170,7 +170,7 @@ func (v *view) moveSelection(axis, dir int) {
 		}
 		return
 	}
-	cols := max(1, v.pageState(tab).gridCols)
+	cols, _ := v.gridGeometry(v.icons())
 
 	if axis == 0 {
 		if dir < 0 {

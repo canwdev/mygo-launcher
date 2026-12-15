@@ -55,16 +55,39 @@ func (v *view) slotsOf(tab *CategoryNode) []slotRef {
 	return out
 }
 
+// gridFit returns how many columns the grid has and how wide one is: the room
+// the margins leave, shared by the columns that fit the least cell. A window
+// or page with no room takes the least cell width.
+func gridFit(width float32, m iconMetrics) (cols int, track float32) {
+	room := width - gridMargin[1] - gridMargin[3]
+	if room <= 0 {
+		return 1, m.cellWidth
+	}
+	cols = max(1, int(math.Floor(float64(room/m.cellWidth))))
+	return cols, room / float32(cols)
+}
+
+// gridGeometry is gridFit for the window's size as it is now, read without
+// following it: handlers and bindings that already follow the size ask here.
+func (v *view) gridGeometry(m iconMetrics) (int, float32) {
+	width := float32(0)
+	if v.ctx != nil {
+		width = v.ctx.Size().Peek().Width
+	}
+	return gridFit(width, m)
+}
+
 // cellRect is where a slot's cell is in the window, computed from the grid's own
 // geometry: the room the page keeps around it, the columns it holds, the width
 // they share, and how far the page scrolled. A cell made this frame has no
 // Bounds yet, so a drop, a hold and the keyboard's focus look the cell up here
 // instead of reading it back from the element.
-func cellRect(pv *pageView, slot int, m iconMetrics) ui.Rect {
-	cols := max(1, pv.gridCols)
-	x := gridMargin[3] + float32(slot%cols)*pv.track(m)
+func (v *view) cellRect(tab *CategoryNode, slot int, m iconMetrics) ui.Rect {
+	pv := v.pageState(tab)
+	cols, track := v.gridGeometry(m)
+	x := gridMargin[3] + float32(slot%cols)*track
 	y := headerHeight + gridMargin[0] + float32(slot/cols)*m.cellHeight - pv.gridScroll.Y()
-	return ui.Rect{X: x, Y: y, W: pv.track(m), H: m.cellHeight}
+	return ui.Rect{X: x, Y: y, W: track, H: m.cellHeight}
 }
 
 // anchorOf is the point something opened from a cell hangs off: the pointer,
@@ -81,7 +104,6 @@ func anchorOf(r ui.Rect, x, y float32) (float32, float32) {
 // page's padding belongs to the grid itself, so that the content scrolls under
 // the add button instead of stopping above it.
 func (v *view) gridBody(tab *CategoryNode) {
-	c := ui.Current()
 	if len(tab.Slots) == 0 {
 		v.emptyState(tab)
 		return
@@ -89,19 +111,15 @@ func (v *view) gridBody(tab *CategoryNode) {
 	m := v.icons()
 	m.titleBox = titleRoom(m.gridFont)
 	pv := v.pageState(tab)
-	// The build reads the window's size already (view.build), so here is one
-	// read that must not subscribe again: a For row runs outside the tracking
-	// that would follow it.
-	size := c.Size().Peek()
-	room := size.Width - gridMargin[1] - gridMargin[3]
-	pv.gridCols = max(1, int(math.Floor(float64(room/m.cellWidth))))
-	// The columns share the room the page gives them, so a cell is as wide as
-	// one column, not as wide as the least a cell may be.
-	pv.gridTrack = room / float32(pv.gridCols)
 	scroll := ui.ScrollView().Style(s.Grow(1)).TrackScroll(pv.gridScroll)
 	scroll.Children(func() {
 		ui.Box().Style(
-			s.Columns(s.Repeat(pv.gridCols, s.Fr(1))), s.Gap(0),
+			// The columns follow the window's size by binding, so a resize
+			// reflows the grid without rebuilding its cells.
+			s.Columns(func() s.TrackList {
+				cols, _ := gridFit(ui.Current().Size().Get().Width, m)
+				return s.Repeat(cols, s.Fr(1))
+			}), s.Gap(0),
 			s.Padding(gridMargin[0], gridMargin[1], gridMargin[2], gridMargin[3]),
 		).Role(ui.RoleList).Children(func() {
 			// The rows are keyed by the slot, not by the item: a cell is a
@@ -196,7 +214,7 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 	// What the drag is over says where it lands, in the cell's own terms: the
 	// pointer is past the cell's middle when it goes after it.
 	card.OnDragMove(func(_ dragItem, at ui.Point) {
-		r := cellRect(v.pageState(tab), index, m)
+		r := v.cellRect(tab, index, m)
 		v.dragMark.Set(dropMark{cell: key, after: at.X > r.X+r.W/2})
 	})
 	card.OnDragOver(func(_ dragItem, over bool) {
@@ -207,7 +225,7 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 	card.OnDrop(func(dragged dragItem, at ui.Point) {
 		at_ := index
 		// The pointer let go past the cell's middle: the item lands after it.
-		if r := cellRect(v.pageState(tab), index, m); at.X > r.X+r.W/2 {
+		if r := v.cellRect(tab, index, m); at.X > r.X+r.W/2 {
 			at_++
 		}
 		copyItem := ui.Current().Modifiers()&ui.Cmd != 0
@@ -225,7 +243,7 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 			// The panel hangs off the cell the click landed on: where the
 			// pointer is while it is on that cell, the cell's middle when it
 			// is not (a stale pointer, a finger's click that moved nothing).
-			r := cellRect(v.pageState(tab), index, m)
+			r := v.cellRect(tab, index, m)
 			atX, atY := anchorOf(r, v.pointerX, v.pointerY)
 			v.openFolderMenu(item.GUID, dir, atX, atY)
 		default:
@@ -416,7 +434,7 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 		return 1
 	}))
 	box.OnDragMove(func(_ dragItem, at ui.Point) {
-		r := cellRect(v.pageState(tab), index, m)
+		r := v.cellRect(tab, index, m)
 		v.dragMark.Set(dropMark{cell: key, after: at.X > r.X+r.W/2})
 	})
 	// A cell does not take what it drags: the line and the light would promise
@@ -428,7 +446,7 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 	})
 	box.OnDrop(func(dragged dragItem, at ui.Point) {
 		at_ := index
-		if r := cellRect(v.pageState(tab), index, m); at.X > r.X+r.W/2 {
+		if r := v.cellRect(tab, index, m); at.X > r.X+r.W/2 {
 			at_++
 		}
 		v.dropDragged(dragged, tab, at_, false)

@@ -2474,6 +2474,32 @@ func TestViewContextMenuIsNativeAndComplete(t *testing.T) {
 	tt.CloseMenu()
 }
 
+// TestViewResizeReflowsWithoutRemake 验证改变窗口尺寸不重建整棵树：网格列数、背景与导航区
+// 跟着绑定/效果更新，单元格的排列随之变化，交互状态不会被一次缩放冲掉。
+func TestViewResizeReflowsWithoutRemake(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	tt.Frame()
+	before := len(tt.Remakes())
+	beforeCols, beforeTrack := v.gridGeometry(v.icons())
+	navBefore := v.navRect.W
+
+	tt.Resize(420, 460)
+	tt.Frame()
+	if got := len(tt.Remakes()); got != before {
+		t.Fatalf("resizing the window must not remake the body: %d -> %d", before, got)
+	}
+	if v.bgWindowW != 420 {
+		t.Fatalf("the background size must follow the window, got %v", v.bgWindowW)
+	}
+	if v.navRect.W >= navBefore {
+		t.Fatalf("the nav strip must narrow with the window: %v -> %v", navBefore, v.navRect.W)
+	}
+	afterCols, afterTrack := v.gridGeometry(v.icons())
+	if afterCols == beforeCols || afterTrack == beforeTrack {
+		t.Fatalf("the grid must reflow: cols %d -> %d, track %v -> %v", beforeCols, afterCols, beforeTrack, afterTrack)
+	}
+}
+
 // TestViewActionsWriteNoSignalsInOwnedScopes 验证常见交互不在 build 的只读作用域里写信号，
 // 也不触发无谓的整树重建：对话框与搜索层随打开信号开关、消息条走 posted 回调、待执行动作
 // 作为事件处理器运行。MyGo 开发版会把这些写入报成警告，Tester 把它们记在 OwnedWrites 等处。

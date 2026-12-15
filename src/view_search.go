@@ -319,10 +319,11 @@ func (v *view) scrollTo(guid string) {
 		return
 	}
 	m := v.icons()
+	cols, _ := v.gridGeometry(m)
 	pv := v.pageState(tab)
 	for i, slot := range tab.Slots {
 		if slot != nil && *slot == guid {
-			row := i / max(pv.gridCols, 1)
+			row := i / max(cols, 1)
 			y := gridMargin[0] + float32(row)*m.cellHeight
 			pv.gridScroll.ScrollTo(0, max(y, 0))
 			return
