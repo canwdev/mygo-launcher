@@ -69,6 +69,7 @@ func (v *view) changeShortcut(acc string) {
 	}
 	v.prefs.Shortcut = acc
 	v.savePrefs()
+	v.refreshSettings()
 	v.syncTray()
 }
 
@@ -96,13 +97,13 @@ func (v *view) toggleMainWindow() {
 func (v *view) startShortcutRecording() {
 	v.shortcutRecording.Set(true)
 	v.shortcutDraft.Set("")
-	v.refresh()
+	v.refreshSettings()
 }
 
 func (v *view) cancelShortcutRecording() {
 	v.shortcutRecording.Set(false)
 	v.shortcutDraft.Set("")
-	v.refresh()
+	v.refreshSettings()
 }
 
 // captureShortcut takes the chord pressed in the recorder, and reports it as

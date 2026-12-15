@@ -65,7 +65,9 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
 - **`refresh()` 只表示结构变了**：store 被换掉、页面或槽位增删、集合重排、主题或强调色、
   顶栏尺码变化等。选中、悬停、时长出现、拖拽指示、消息条、开关、查询以及主窗口对话框/搜索层的
   开合一概不走它（对话框层跟着 `*Open` 信号）。写它之前先看 `BenchmarkRefresh*`：一次 75 项的
-  重建是 10000 次分配、几毫秒，交互里一次都不该发生。
+  重建是 10000 次分配、几毫秒，交互里一次都不该发生。主窗口读 `structRev`，设置窗口读
+  `settingsRev`；`App.refresh` 分别通过两个窗口自己的 `Update` 重建，切设置页只走
+  `v.refreshSettings()`，不重建主窗口，也不在主窗口的上下文里跑设置页的 Dynamic。
 - **`build()` 里只有这几处允许订阅**：`structRev`、材质、locale，以及 `applyPalette`
   读的主题与桌面偏好（明暗、字号变了要重画）。窗口尺寸不在 `build()` 里订阅：网格列数用
   `s.Columns` 绑定、对话框宽高上限也绑定尺寸，背景与导航条的几何由 `view()` 里的尺寸 `Effect`
@@ -335,7 +337,8 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   任何显示的东西变了而重建（一个开关、一个对话框），新列表默认回到顶部，那会把用户弹回去。
 - 开关用 `switchOn`（`ui_bindings.go`）：`ui.Switch` 的 label 会被画成轨道右边的文字，而行本身
   已经写着这项叫什么，所以 label 只作无障碍名（`ui.Switch(on, "").Label(label)`）。
-- `App.refresh` 请主窗口的视图重建一次（`win.Update` 里 `v.refresh`），设置窗口跟着重画；
+- `App.refresh` 分别请主窗口和设置窗口重建（各自的 `win.Update` 里 `v.refresh` /
+  `v.refreshSettings`），设置窗口开着时跟着重画；
   1.0 的 `Invalidate` 只重画、不跑视图。页面：外观（第一张卡不设小标题：语言、主题、强调色、
   背景材质、窗口透明度、背景与背景透明度；第二张小标题「自定义」：图标大小、程序图标、窗口标题）、
   行为（启动与窗口：开机自启动、快捷键、窗口位置、置顶；操作：启动条目后最小化、滚轮切页、
@@ -466,9 +469,10 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
 - **`v.refresh()` 是同步重建**（Dynamic 的 effect 当场跑），但**布局要等一帧**：刚建出来的元素
   没有框，`Click` 会点到别处。所以「重建 → Frame → 点」三步不能省；`Click`/`Key`/`Type`
   自己结尾跑一帧，只重建不点的那种中间态则要显式 `tt.Frame()`。
-- **测试直接改 store/prefs 之后要 `v.refresh()`**：选图、加槽位、加页面、改更新状态都是结构
-  或 build 时才读的值，不 refresh 就不会出现在树上（`TestViewFolderPanelExplains`、
-  `TestWheelShiftSwapsPagesAndScroll`、`TestSettingsUpdates` 都守着这条）。
+- **测试直接改 store/prefs 之后要 `v.refresh()`**（设置窗口的树用 `v.refreshSettings()`，或
+  调用 `app.refresh()` 两者都刷）：选图、加槽位、加页面、改更新状态都是结构或 build 时才读的
+  值，不 refresh 就不会出现在树上（`TestViewFolderPanelExplains`、`TestWheelShiftSwapsPagesAndScroll`、
+  `TestSettingsUpdates` 都守着这条）。
 - 状态已经是信号的（`v.editIcon`、`v.runtimeMinutes`、`v.searchQuery`、各 `*Open`）用
   `.Set(…)` 写、`.Peek()` 读，不要再写普通字段。
 - `Tester` 的 1.0 写法：`Access`→`AccessNamed`、`Move`→`MoveTo`、`ClickAt`/`Press`/`Release`/

@@ -23,16 +23,18 @@ func (v *view) openSettings() {
 	if v.app.win == nil {
 		return
 	}
-	v.refreshOpenAtLogin()
 	if w := v.app.settingsWin; w != nil {
 		w.Show()
 		w.Focus()
 		// The window keeps the view it built the first time: the preferences it
 		// shows may have changed while it was away, so opening it builds again.
-		v.refresh()
-		w.Invalidate()
+		w.Update(func() {
+			v.refreshOpenAtLogin()
+			v.refreshSettings()
+		})
 		return
 	}
+	v.refreshOpenAtLogin()
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:           v.msgs().Settings() + " - " + v.appTitle(),
 		Width:           780,
@@ -76,17 +78,15 @@ const settingsSidebarWidth = 180
 // the page shown, whose choices the launcher keeps in its store and in
 // ui-state.json, grouped in cards as MyGo Music groups its own.
 func (v *view) settingsView() {
-	if v.structRev == nil {
-		v.structRev = ui.NewSignal(0)
+	if v.settingsRev == nil {
+		v.settingsRev = ui.NewSignal(0)
 	}
-	// The settings window follows the same structural revision as the
-	// launcher's: a choice made in either shows in both.
 	ui.Dynamic(func() { v.settingsBody() })
 }
 
 func (v *view) settingsBody() {
 	c := ui.Current()
-	v.structRev.Get()
+	v.settingsRev.Get()
 	v.lang = c.Locale()
 	// The settings window has no material of its own, but it is a window of
 	// its own: it takes the same appearance and accent as the launcher.
@@ -189,7 +189,11 @@ func (v *view) settingsNavItem(p palette, sec settingsSection, selected bool) {
 	})
 	b.OnClick(func() {
 		v.settingsPage = sec.id
-		v.app.refresh()
+		if v.app.settingsWin != nil {
+			v.app.settingsWin.Update(v.refreshSettings)
+		} else {
+			v.refreshSettings()
+		}
 	})
 }
 

@@ -225,9 +225,14 @@ func (a *App) refresh() {
 		})
 	} else if a.view != nil {
 		a.view.refresh()
+		a.view.refreshSettings()
 	}
 	if a.settingsWin != nil {
-		a.settingsWin.Invalidate()
+		a.settingsWin.Update(func() {
+			if a.view != nil {
+				a.view.refreshSettings()
+			}
+		})
 	}
 }
 

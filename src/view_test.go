@@ -1737,6 +1737,28 @@ func TestSettingsUpdates(t *testing.T) {
 	}
 }
 
+// TestSettingsTabRebuildsOnlySettings 验证切换设置页只重建设置窗口，不重建
+// 主窗口：设置页的 Dynamic 在自己的窗口 Update 里跑，不会在主窗口的上下文里
+// 重算。
+func TestSettingsTabRebuildsOnlySettings(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	defer tt.Close()
+	settings := newTestSettings(t, v)
+	defer settings.Close()
+	openSettingsPage(t, settings, "Appearance")
+	mainRev, settingsRev := v.structRev.Peek(), v.settingsRev.Peek()
+	openSettingsPage(t, settings, "Behavior")
+	if v.structRev.Peek() != mainRev {
+		t.Fatalf("settings tab switch must not rebuild the main window, rev %d to %d", mainRev, v.structRev.Peek())
+	}
+	if v.settingsRev.Peek() == settingsRev {
+		t.Fatal("settings tab switch must rebuild the settings window")
+	}
+	if !settings.HasText("Start at login") {
+		t.Fatalf("the behavior page must show, texts %q", settings.Texts())
+	}
+}
+
 // TestAutoTimingGatesRuntime 验证关掉自动计时后，运行中的进程不再显示增量。
 func TestAutoTimingGatesRuntime(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)

@@ -41,9 +41,12 @@ type view struct {
 	// and the body reads it, so bumping it builds the body anew. It does not
 	// stand for a chosen cell, a hover, a runtime appearing or a drag: those
 	// are attributes of elements already there, and a binding's job
-	// (AGENTS.md, the five rules).
-	ctx       *ui.Context
-	structRev *ui.Signal[int]
+	// (AGENTS.md, the five rules). settingsRev is the same for the settings
+	// window, so switching its page rebuilds only that window and never runs
+	// its tree inside the main window's context.
+	ctx         *ui.Context
+	structRev   *ui.Signal[int]
+	settingsRev *ui.Signal[int]
 
 	// states is what the app reports of each item for this frame.
 	states map[string]ItemState
@@ -294,6 +297,8 @@ func newView(app *App) *view {
 	v := &view{
 		app:               app,
 		prefs:             loadPrefs(),
+		structRev:         ui.NewSignal(0),
+		settingsRev:       ui.NewSignal(0),
 		states:            map[string]ItemState{},
 		pages:             map[string]*pageView{},
 		tabRects:          map[string]ui.Rect{},
@@ -412,6 +417,15 @@ func (v *view) refresh() {
 		return
 	}
 	v.structRev.Update(func(n int) int { return n + 1 })
+}
+
+// refreshSettings asks for another build of the settings window's body, in
+// that window's own Update so its bindings keep the settings window's context.
+func (v *view) refreshSettings() {
+	if v.settingsRev == nil {
+		return
+	}
+	v.settingsRev.Update(func(n int) int { return n + 1 })
 }
 
 // view is the window's component: it runs once, when the window opens, and
