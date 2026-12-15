@@ -71,7 +71,10 @@ func main() {
 	// rather than in MyGo's own file in the user's config folder.
 	mygo.App.SetWindowStateStore(windowStateStore{})
 
+	var stopHangWatch func()
 	mygo.App.WhenReady(func() {
+		_ = installCrashLog()
+		stopHangWatch = startHangWatch()
 		v := newView(app)
 		v.applyTheme()
 		v.applyLanguage()
@@ -156,6 +159,9 @@ func main() {
 
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+	if stopHangWatch != nil {
+		stopHangWatch()
 	}
 
 	app.stopStoreWatcher()

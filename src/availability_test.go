@@ -97,14 +97,36 @@ func TestSettingsShowsAvailabilityCheck(t *testing.T) {
 	}
 }
 
-// TestSettingsShowsRestartAndExit 验证「关于」底部提供重启与退出。
+// TestSettingsShowsRestartAndExit 验证「关于」底部在重启左边提供 crash 按钮，
+// 并保留重启与退出；crash 按钮实际触发模拟崩溃动作。
 func TestSettingsShowsRestartAndExit(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "About")
-	for _, label := range []string{"Restart", "Exit"} {
+	for _, label := range []string{"crash", "Restart", "Exit"} {
 		if !settings.HasText(label) {
 			t.Fatalf("the about group must offer %q, texts %q", label, settings.Texts())
 		}
+	}
+	crash, ok := settings.Find("crash")
+	if !ok {
+		t.Fatalf("no crash button, texts %q", settings.Texts())
+	}
+	restart, ok := settings.Find("Restart")
+	if !ok {
+		t.Fatalf("no Restart button, texts %q", settings.Texts())
+	}
+	if crash.X+crash.W > restart.X {
+		t.Fatalf("crash must sit left of Restart, crash %+v restart %+v", crash, restart)
+	}
+	old := simulateCrash
+	calls := 0
+	simulateCrash = func() { calls++ }
+	t.Cleanup(func() { simulateCrash = old })
+	if err := settings.Click("crash"); err != nil {
+		t.Fatalf("click crash: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("crash button must run the simulated crash, calls %d", calls)
 	}
 }

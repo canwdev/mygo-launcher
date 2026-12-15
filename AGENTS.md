@@ -416,7 +416,12 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
   旁。旧版留在安装目录的数据由 `migrateDataDir` 首次启动迁走，卸载器默认保留用户数据。
 - 内容：`go-launcher-data.json`（store：`version` / `apps` / `categories` / `settings`）、
   `ui-state.json`（窗口偏好）、`window-state.json`（两个窗口的几何）、`cached-icons/`、
-  `custom-icons/`。
+  `custom-icons/`、`crash.log`（崩溃与卡死日志）。
+- **崩溃日志**（`src/crash_log.go`）：`WhenReady` 里调用 `installCrashLog`，用
+  `debug.SetCrashOutput` 指向数据目录的 `crash.log`，覆盖 MyGo 默认的用户日志目录（dev 也会写）；
+  未处理 panic / 致命错误由 Go 运行时追加。主窗口卡死由 `startHangWatch` 每 2 秒用
+  `IsHungAppWindow` 轮询本进程窗口，连续 3 次（约 6 秒）才判定，写时间戳、版本和全部 goroutine
+  栈，同一次卡死只写一次；文件超过 1 MB 时清空后留下新的一份。
 - store 只经 `App.save` → `writeStoreAtomic` 写入并记录指纹，监听器（`src/store_watch.go`）
   据此区分自己的写入和手工编辑。
 - **格式版本**在 `version` 字段（`storeVersion`，目前 1），每次写入都带；没有这个字段的文件

@@ -2,6 +2,14 @@
 
 版本号保存在 `mygo.json`（`version`）和 `src/version.go`（`appVersion`）；发版时两处一起改。
 
+## 0.3.1
+
+### 功能
+
+- **崩溃日志**：程序崩溃（未处理的 panic / 致命错误）或主窗口卡死（无响应约 6 秒）时，会在数据目录的
+  `mygo-launcher-data/crash.log` 追加日志；卡死日志带时间戳与全部 goroutine 栈，文件超过 1 MB 时
+  留下最新一份。
+
 ## 0.3.0
 
 ### 工程

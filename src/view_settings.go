@@ -547,6 +547,9 @@ func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settin
 			})
 		}
 		ui.Row().Style(style.Padding(8, 14), style.Gap(8), style.Justify(style.End), style.MinHeight(42)).Children(func() {
+			ui.Button("crash").OnClick(func() {
+				simulateCrash()
+			})
 			ui.Button(m.Restart()).OnClick(func() {
 				mygo.App.Relaunch()
 			})
