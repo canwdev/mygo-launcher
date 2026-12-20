@@ -202,6 +202,11 @@ type view struct {
 	// pages is what each page keeps of its own: where it scrolls, and how
 	// many cells its grid row holds.
 	pages map[string]*pageView
+	// scrollState is where the scroll layout shows the joined pages, and
+	// scrollPending is the page to bring into view after the next build.
+	scrollState   *ui.ScrollState
+	scrollPending string
+	scrollY       float32
 
 	// folderGUID is the folder item whose contents the panel lists, "" while
 	// it is closed; folderDir is the folder listed and folderRoot the folder of
@@ -317,6 +322,7 @@ func newView(app *App) *view {
 		settingsRev:       ui.NewSignal(0),
 		states:            map[string]ItemState{},
 		pages:             map[string]*pageView{},
+		scrollState:       ui.NewScrollState(),
 		tabRects:          map[string]ui.Rect{},
 		centerNav:         true,
 		keySel:            -1,
@@ -370,6 +376,9 @@ func newView(app *App) *view {
 		v.prefs.ActiveTab = app.store.Categories[0].GUID
 	}
 	v.active.Set(v.prefs.ActiveTab)
+	if v.prefs.ScrollView {
+		v.scrollPending = v.prefs.ActiveTab
+	}
 	// Without a window, as in tests, App.refresh redraws through the view.
 	app.view = v
 	// The tray-only mode needs the background setting: without a tray, a
@@ -463,8 +472,24 @@ func (v *view) view() {
 	ui.Effect(func() {
 		size := c.Size().Get()
 		v.bgWindowW, v.bgWindowH = size.Width, size.Height
-		if v.navScroll != nil {
+		if v.navScroll != nil && !v.prefs.ScrollView {
 			v.navStrip(size.Width)
+		}
+	})
+	// The scroll layout's current page is the section at the top of the
+	// joined scroll: keep the preference in step, writing no signal from the
+	// effect (the view follows the scroll position for what it shows).
+	ui.Effect(func() {
+		if v.scrollState == nil {
+			return
+		}
+		y := v.scrollState.Y()
+		if !v.prefs.ScrollView || v.ctx == nil {
+			return
+		}
+		v.scrollY = y
+		if tab := v.scrollTabAtTop(); tab != nil && y >= 0 {
+			v.prefs.ActiveTab = tab.GUID
 		}
 	})
 	ui.Dynamic(func() { v.build() })
@@ -592,6 +617,11 @@ func (v *view) build() {
 	if v.centerNav {
 		v.centerStrip()
 	}
+	if v.scrollPending != "" && v.prefs.ScrollView {
+		guid := v.scrollPending
+		v.scrollPending = ""
+		v.scrollSectionIntoView(guid)
+	}
 
 	// The chosen cell scrolled into view when it was chosen (choose); a build
 	// leaves the page where the user scrolled it.
@@ -602,7 +632,7 @@ func (v *view) build() {
 // middle of it: where every chip is follows from the names' widths and the
 // strip's scroll (navStrip), so this needs nothing built.
 func (v *view) centerStrip() {
-	if v.navScroll == nil || v.navRect.W <= 0 {
+	if v.prefs.ScrollView || v.navScroll == nil || v.navRect.W <= 0 {
 		return
 	}
 	v.centerNav = false
@@ -794,6 +824,10 @@ func (v *view) body() {
 		v.emptyState(nil)
 		return
 	}
+	if v.prefs.ScrollView {
+		v.scrollBody()
+		return
+	}
 	ui.Box().Style(s.Grow(1)).Children(func() {
 		ui.For(func() []CategoryNode { return v.app.store.Categories },
 			func(tab CategoryNode) string { return tab.GUID },
@@ -850,6 +884,13 @@ func (v *view) choose(ref cellRef, reveal bool) {
 		return
 	}
 	v.sel.Set(ref)
+	if ref.ok() && v.prefs.ScrollView {
+		// In the scroll layout every page shows: the page chosen is the
+		// current one, so keys, menus and page keys follow the chosen cell.
+		if v.active.Peek() != ref.tab {
+			v.setActive(ref.tab)
+		}
+	}
 	// The grid's walkers read the choice as fields: they are its mirror, and
 	// this is the only place that writes them.
 	v.keySel, v.keySelTab = -1, ""
@@ -881,12 +922,35 @@ func (v *view) cellRectOf(ref cellRef) ui.Rect {
 // by the keys, which scrolled the grid themselves before it was a signal. The
 // cell's place is computed, so the scroll moves without building anything.
 func (v *view) revealCell(ref cellRef) {
-	pv := v.pages[ref.tab]
-	if pv == nil || v.ctx == nil || ref.tab != v.tabGUID() {
+	if v.ctx == nil {
 		return
 	}
 	size := v.ctx.Size().Peek()
 	if size.Width <= 0 || size.Height <= 0 {
+		return
+	}
+	if v.prefs.ScrollView {
+		tab := v.app.tab(ref.tab)
+		if tab == nil || v.scrollState == nil {
+			return
+		}
+		r := v.cellRect(tab, ref.slot, v.icons())
+		top, bottom := headerHeight+scrollHeadHeight, size.Height-scrollGridMargin[2]
+		y := v.scrollState.Y()
+		switch {
+		case r.Y < top:
+			y -= top - r.Y
+		case r.Y+r.H > bottom:
+			y += r.Y + r.H - bottom
+		}
+		y = max(0, min(y, v.scrollState.MaxY()))
+		if y != v.scrollState.Y() {
+			v.scrollState.ScrollTo(0, y)
+		}
+		return
+	}
+	pv := v.pages[ref.tab]
+	if pv == nil || ref.tab != v.tabGUID() {
 		return
 	}
 	tab := v.tab()

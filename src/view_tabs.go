@@ -318,6 +318,12 @@ func (v *view) wheelScroll(ev ui.ScrollEvent) bool {
 		// the page behind it.
 		return false
 	}
+	if v.prefs.ScrollView {
+		// The scroll layout is one vertical scroll: the wheel always scrolls
+		// it and never turns a page.
+		v.wheelSum = 0
+		return false
+	}
 	if ev.DY == 0 {
 		return false
 	}

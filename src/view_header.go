@@ -10,6 +10,7 @@ import (
 const (
 	searchAccelerator   = "Ctrl+F"
 	settingsAccelerator = "Ctrl+,"
+	layoutAccelerator   = "Ctrl+L"
 )
 
 // The top bar's own measurements. The strip's geometry is computed from them
@@ -68,29 +69,43 @@ func (v *view) header() {
 	}
 	bar.DragWindow().Children(func() {
 		if v.prefs.CustomWindowFrame {
-			v.windowIcon(c, p, "window-icon", v.appTitle())
+			v.windowIcon(c, p, "window-icon", v.appTitle(), v.toggleScrollView)
 		}
-		// The strip scrolls sideways with its native scroll bar when the
-		// pages do not fit.
-		if v.navScroll == nil {
-			v.navScroll = ui.NewScrollState()
-		}
-		v.navStrip(c.Size().Peek().Width)
-		nav := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(navHeight), s.Grow(1), s.Shrink(1), s.MinWidth(0)).TrackScroll(v.navScroll)
+		if v.prefs.ScrollView {
+			// The scroll layout's pages are its section headers, so the bar
+			// shows the window title beside the app icon (when the custom
+			// frame supplies that icon) instead of the strip. A native title
+			// bar already says the title, so it is not repeated below it.
+			if v.prefs.CustomWindowFrame {
+				ui.Text(v.appTitle()).Style(
+					s.FontSize(13), s.FontWeight(600), s.SingleLine(true),
+					s.TextColor(p.text), s.Shrink(1), s.MinWidth(0),
+				)
+			}
+			ui.Spacer()
+		} else {
+			// The strip scrolls sideways with its native scroll bar when the
+			// pages do not fit.
+			if v.navScroll == nil {
+				v.navScroll = ui.NewScrollState()
+			}
+			v.navStrip(c.Size().Peek().Width)
+			nav := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(navHeight), s.Grow(1), s.Shrink(1), s.MinWidth(0)).TrackScroll(v.navScroll)
 
-		nav.Children(func() {
-			ui.Row().Style(s.Gap(chipGap), s.Align(s.Center)).Children(func() {
-				// Each chip is a row of its own, keyed by its page: a page
-				// that moves, or that a build leaves alone, keeps its chip.
-				ui.For(func() []CategoryNode { return v.app.store.Categories },
-					func(tab CategoryNode) string { return tab.GUID },
-					func(tab CategoryNode) { v.tabChip(&tab) })
-				iconButton(iconPlus, 13, p.faint, m.AddTab()).Style(s.Width(24), s.Height(24), s.Radius(7)).
-					Tooltip(m.AddTab()).OnClick(func() {
-					v.later(v.addTab)
+			nav.Children(func() {
+				ui.Row().Style(s.Gap(chipGap), s.Align(s.Center)).Children(func() {
+					// Each chip is a row of its own, keyed by its page: a page
+					// that moves, or that a build leaves alone, keeps its chip.
+					ui.For(func() []CategoryNode { return v.app.store.Categories },
+						func(tab CategoryNode) string { return tab.GUID },
+						func(tab CategoryNode) { v.tabChip(&tab) })
+					iconButton(iconPlus, 13, p.faint, m.AddTab()).Style(s.Width(24), s.Height(24), s.Radius(7)).
+						Tooltip(m.AddTab()).OnClick(func() {
+						v.later(v.addTab)
+					})
 				})
 			})
-		})
+		}
 		search := iconButton(iconSearch, 16, p.muted, m.Search()).OnClick(func() {
 			v.openSearch()
 		})

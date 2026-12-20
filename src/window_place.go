@@ -87,17 +87,16 @@ func (v *view) showMainAtPreference() {
 }
 
 // showMainAt brings the main window up at place, restoring it first: a window
-// called for from anywhere should appear where the user is looking.
+// called for from anywhere should appear where the user is looking. A maximized
+// window keeps its maximized state (and is not moved while zoomed); Restore
+// brings a minimized zoomed window back maximized.
 func (v *view) showMainAt(place windowPlace) {
 	w := v.app.win
 	if w == nil {
 		return
 	}
-	if w.IsMaximized() {
-		w.Unmaximize()
-	}
 	w.Restore()
-	if place != placeLast {
+	if showMainNeedsPlace(place, w.IsMaximized()) {
 		// The pointer's display is the one the window belongs on, both
 		// centered on the pointer and in its middle.
 		cursor := mygo.Screen.CursorScreenPoint()
@@ -114,4 +113,11 @@ func (v *view) showMainAt(place windowPlace) {
 	}
 	w.Show()
 	w.Focus()
+}
+
+// showMainNeedsPlace reports whether bringing the window up should move it: a
+// maximized window stays maximized where it is, and placeLast leaves it where
+// it was left.
+func showMainNeedsPlace(place windowPlace, maximized bool) bool {
+	return place != placeLast && !maximized
 }

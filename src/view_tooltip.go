@@ -29,7 +29,7 @@ func (v *view) armItemTip(key cellRef, name string) {
 	}
 	v.itemTipCancel = v.ctx.After(itemTooltipDelay, func() {
 		v.itemTipCancel = nil
-		if v.hover.Peek() != key || v.active.Peek() != key.tab || v.overlayOpen() {
+		if v.hover.Peek() != key || !v.prefs.ScrollView && v.active.Peek() != key.tab || v.overlayOpen() {
 			return
 		}
 		v.itemTip.Set(itemTipState{key: key, name: name})

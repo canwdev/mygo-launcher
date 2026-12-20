@@ -926,19 +926,20 @@ func TestViewSettingsTogglesCustomWindowFrame(t *testing.T) {
 	}
 }
 
-// TestCustomWindowFrameDrawsControls 验证自绘边框的主窗口顶栏画出最小化与关闭
-// 按钮、没有最大化按钮；「不在任务栏显示」时最小化按钮也隐藏。设置窗口也画自己的
-// 标题栏和关闭按钮。
+// TestCustomWindowFrameDrawsControls 验证主窗口自绘边框画出最小化、最大化与关闭
+// 按钮；「不在任务栏显示」时隐藏最小化。设置窗口保持系统标题栏，不画自绘标题栏。
 func TestCustomWindowFrameDrawsControls(t *testing.T) {
 	_, v, tt := newTestView(t, 720, 460)
 	tt.Frame()
-	for _, name := range []string{"Minimize", "Close"} {
+	for _, name := range []string{"Minimize", "Maximize", "Close"} {
 		if _, ok := tt.Find(name); !ok {
 			t.Fatalf("the custom frame must draw %q, texts %q", name, tt.Texts())
 		}
 	}
-	if _, ok := tt.Find("Maximize"); ok {
-		t.Fatalf("the custom frame must not draw a maximize button, texts %q", tt.Texts())
+	opts := mygo.WindowOptions{}
+	applyWindowFrame(&opts, true, headerHeight)
+	if !opts.HideWindowButtons {
+		t.Fatal("the custom frame must draw its own window buttons")
 	}
 
 	v.prefs.TrayOnly = true
@@ -947,22 +948,24 @@ func TestCustomWindowFrameDrawsControls(t *testing.T) {
 	if _, ok := tt.Find("Minimize"); ok {
 		t.Fatalf("tray-only mode must hide the minimize button, texts %q", tt.Texts())
 	}
-	if _, ok := tt.Find("Close"); !ok {
-		t.Fatalf("tray-only mode must still draw close, texts %q", tt.Texts())
+	for _, name := range []string{"Maximize", "Close"} {
+		if _, ok := tt.Find(name); !ok {
+			t.Fatalf("tray-only mode must still draw %q, texts %q", name, tt.Texts())
+		}
 	}
 
-	settings := newTestSettings(t, v)
-	settings.Frame()
-	if !settings.HasText("Settings - " + appName) {
-		t.Fatalf("the settings title bar must show the window title, texts %q", settings.Texts())
+	settingsWindow := newTestSettings(t, v)
+	settingsWindow.Frame()
+	if settingsWindow.HasText("Settings - " + appName) {
+		t.Fatalf("the settings window must keep the system title bar, texts %q", settingsWindow.Texts())
 	}
-	if _, ok := settings.Find("Close"); !ok {
-		t.Fatalf("the settings window must draw its close button, texts %q", settings.Texts())
+	if _, ok := settingsWindow.Find("Close"); ok {
+		t.Fatalf("the settings window must not draw a custom close button, texts %q", settingsWindow.Texts())
 	}
 }
 
-// TestCustomFrameOpensSystemMenu 验证自绘标题栏点击窗口图标只拖动窗口，右键标题栏
-// 打开窗口的系统菜单。
+// TestCustomFrameOpensSystemMenu 验证自绘标题栏点击左端图标切换布局、拖动空白处
+// 移动窗口，右键标题栏打开窗口的系统菜单。
 func TestCustomFrameOpensSystemMenu(t *testing.T) {
 	_, v, tt := newTestView(t, 720, 460)
 	v.prefs.Title = "Work"
@@ -974,14 +977,18 @@ func TestCustomFrameOpensSystemMenu(t *testing.T) {
 	showWindowSystemMenu = func(*mygo.Window) { opened++ }
 	t.Cleanup(func() { showWindowSystemMenu = old })
 
-	if err := tt.Click("Work"); err != nil {
+	if err := tt.Click("Switch layout"); err != nil {
 		t.Fatalf("click the window icon: %v", err)
 	}
 	if opened != 0 {
 		t.Fatalf("clicking the window icon must not open a menu, opened %d times", opened)
 	}
+	if !v.prefs.ScrollView || !loadPrefs().ScrollView {
+		t.Fatal("clicking the window icon must switch to the scroll view")
+	}
+	tt.ClickAt(ui.Point{X: 400, Y: 20})
 	if tt.WindowDrags() != 1 {
-		t.Fatalf("the window icon must move the window, dragged %d times", tt.WindowDrags())
+		t.Fatalf("the title bar must still move the window, dragged %d times", tt.WindowDrags())
 	}
 	tt.RightClickAt(ui.Point{X: 300, Y: 46})
 	tt.Frame()

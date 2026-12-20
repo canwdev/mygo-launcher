@@ -83,9 +83,18 @@ func (v *view) gridGeometry(m iconMetrics) (int, float32) {
 // Bounds yet, so a drop, a hold and the keyboard's focus look the cell up here
 // instead of reading it back from the element.
 func (v *view) cellRect(tab *CategoryNode, slot int, m iconMetrics) ui.Rect {
-	pv := v.pageState(tab)
 	cols, track := v.gridGeometry(m)
 	x := gridMargin[3] + float32(slot%cols)*track
+	if v.prefs.ScrollView {
+		y := float32(0)
+		if v.scrollState != nil {
+			y = v.scrollState.Y()
+		}
+		y = headerHeight + v.scrollSectionTop(tab.GUID, cols, m.cellHeight) +
+			scrollHeadHeight + scrollGridMargin[0] + float32(slot/cols)*m.cellHeight - y
+		return ui.Rect{X: x, Y: y, W: track, H: m.cellHeight}
+	}
+	pv := v.pageState(tab)
 	y := headerHeight + gridMargin[0] + float32(slot/cols)*m.cellHeight - pv.gridScroll.Y()
 	return ui.Rect{X: x, Y: y, W: track, H: m.cellHeight}
 }
@@ -112,23 +121,28 @@ func (v *view) gridBody(tab *CategoryNode) {
 	m.titleBox = titleRoom(m.gridFont)
 	pv := v.pageState(tab)
 	scroll := ui.ScrollView().Style(s.Grow(1)).TrackScroll(pv.gridScroll)
-	scroll.Children(func() {
-		ui.Box().Style(
-			// The columns follow the window's size by binding, so a resize
-			// reflows the grid without rebuilding its cells.
-			s.Columns(func() s.TrackList {
-				cols, _ := gridFit(ui.Current().Size().Get().Width, m)
-				return s.Repeat(cols, s.Fr(1))
-			}), s.Gap(0),
-			s.Padding(gridMargin[0], gridMargin[1], gridMargin[2], gridMargin[3]),
-		).Role(ui.RoleList).Children(func() {
-			// The rows are keyed by the slot, not by the item: a cell is a
-			// place, and a blank is a place too. A rearrangement moves the rows
-			// that stay, so what the pointer holds does not go with them.
-			ui.For(func() []slotRef { return v.slotsOf(tab) },
-				func(r slotRef) int { return r.i },
-				func(r slotRef) { v.gridCell(tab, r.i, r.guid, m) })
-		})
+	scroll.Children(func() { v.gridGrid(tab, m, gridMargin) })
+}
+
+// gridGrid shows a page's cells in columns, with the given padding around the
+// rows. The paged layout scrolls it in its own scroll view; the scroll layout
+// stacks the grids of every page in one scroll instead.
+func (v *view) gridGrid(tab *CategoryNode, m iconMetrics, margin [4]float32) {
+	ui.Box().Style(
+		// The columns follow the window's size by binding, so a resize
+		// reflows the grid without rebuilding its cells.
+		s.Columns(func() s.TrackList {
+			cols, _ := gridFit(ui.Current().Size().Get().Width, m)
+			return s.Repeat(cols, s.Fr(1))
+		}), s.Gap(0),
+		s.Padding(margin[0], margin[1], margin[2], margin[3]),
+	).Role(ui.RoleList).Children(func() {
+		// The rows are keyed by the slot, not by the item: a cell is a
+		// place, and a blank is a place too. A rearrangement moves the rows
+		// that stay, so what the pointer holds does not go with them.
+		ui.For(func() []slotRef { return v.slotsOf(tab) },
+			func(r slotRef) int { return r.i },
+			func(r slotRef) { v.gridCell(tab, r.i, r.guid, m) })
 	})
 }
 
@@ -416,6 +430,9 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 		// does not keep clearing.
 		had := v.sel.Peek().ok()
 		v.hover.Set(key)
+		if v.prefs.ScrollView && v.active.Peek() != tab.GUID {
+			v.setActive(tab.GUID)
+		}
 		if v.keyboardNav.Peek() {
 			return
 		}

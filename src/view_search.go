@@ -320,13 +320,23 @@ func (v *view) scrollTo(guid string) {
 	}
 	m := v.icons()
 	cols, _ := v.gridGeometry(m)
-	pv := v.pageState(tab)
 	for i, slot := range tab.Slots {
-		if slot != nil && *slot == guid {
-			row := i / max(cols, 1)
-			y := gridMargin[0] + float32(row)*m.cellHeight
-			pv.gridScroll.ScrollTo(0, max(y, 0))
+		if slot == nil || *slot != guid {
+			continue
+		}
+		row := i / max(cols, 1)
+		if v.prefs.ScrollView {
+			if v.scrollState == nil {
+				return
+			}
+			top := v.scrollSectionTop(tab.GUID, cols, m.cellHeight)
+			y := top + scrollHeadHeight + scrollGridMargin[0] + float32(row)*m.cellHeight
+			v.scrollState.ScrollTo(0, max(y-scrollHeadHeight, 0))
 			return
 		}
+		pv := v.pageState(tab)
+		y := gridMargin[0] + float32(row)*m.cellHeight
+		pv.gridScroll.ScrollTo(0, max(y, 0))
+		return
 	}
 }

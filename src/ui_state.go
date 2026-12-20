@@ -21,6 +21,9 @@ type uiPrefs struct {
 	// it takes, so that a long name keeps one line instead of wrapping into
 	// two. It is off unless the settings turn it on.
 	ItemNameFit bool `json:"item_name_fit,omitempty"`
+	// ScrollView stacks every page in one scroll with section headers instead
+	// of showing one page at a time.
+	ScrollView bool `json:"scroll_view,omitempty"`
 	// GPU draws with the graphics card; off draws in memory to keep the
 	// footprint low. The renderer is chosen when the window opens. No omitempty:
 	// the default is on, and a file that omits the key must keep it on, so

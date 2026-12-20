@@ -56,7 +56,6 @@ func (v *view) openSettings() {
 		BackgroundColor: "light-dark(#f4f4f6, #1c1c1f)",
 		Content:         ui.View(v.settingsView),
 	}
-	applyWindowFrame(&wOpts, v.prefs.CustomWindowFrame, settingsTitleBarHeight)
 	w := mygo.NewWindow(wOpts)
 	v.app.settingsWin = w
 	w.OnClosed(func() {
@@ -116,7 +115,7 @@ func (v *view) settingsBody() {
 	ui.Shortcut(0, ui.KeyEscape, v.closeSettings)
 
 	row := settingsRow(func(label, desc string, control func()) {
-		ui.Row().Style(style.Padding(8, 14), style.Gap(12), style.Align(style.Center), style.MinHeight(42)).Children(func() {
+		ui.Row().Style(style.Padding(7, 14), style.Gap(12), style.Align(style.Center), style.MinHeight(32)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				ui.Text(label).Style(style.FontSize(13), style.FontWeight(500))
 				if desc != "" {
@@ -148,13 +147,7 @@ func (v *view) settingsBody() {
 	}
 
 	content := func() {
-		styleAttrs := []style.Attr{style.Width(style.Fill), style.Align(style.Stretch)}
-		if v.prefs.CustomWindowFrame {
-			styleAttrs = append(styleAttrs, style.Grow(1), style.MinHeight(0))
-		} else {
-			styleAttrs = append(styleAttrs, style.Height(style.Fill))
-		}
-		ui.Row().Style(styleAttrs...).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 			ui.Column().Style(style.Width(settingsSidebarWidth), style.NoShrink(true), style.Padding(12, 12, 14, 12), style.Gap(2), style.Background(p.sidebar)).Children(func() {
 				for _, sec := range sections {
 					v.settingsNavItem(p, sec, sec.id == current.id)
@@ -176,16 +169,10 @@ func (v *view) settingsBody() {
 			})
 		})
 	}
-	if v.prefs.CustomWindowFrame {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			v.settingsTitleBar(m, p, c)
-			content()
-		})
-		c.Root().DrawOver(drawFrameBorder(p))
-	} else {
-		content()
-		c.Root().DrawOver(nil)
-	}
+	// The settings window keeps the system title bar always: only the main
+	// window follows the custom-window-frame preference.
+	content()
+	c.Root().DrawOver(nil)
 	v.titleDialog()
 }
 
@@ -378,6 +365,11 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 	// The launcher's own marks: the grid's icons, the icon it shows in the
 	// system, and the title of its window.
 	group(m.Custom(), func() {
+		row(m.ScrollView(), "", func() {
+			switchTo(&v.prefs.ScrollView, m.ToggleScrollView(), func() {
+				v.setScrollView(v.prefs.ScrollView)
+			})
+		})
 		row(m.IconSize(), "", func() {
 			sizes := []string{"small", "medium", "large"}
 			i := 1

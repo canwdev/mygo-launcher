@@ -247,3 +247,17 @@ func TestSettingsShowsWindowPosition(t *testing.T) {
 		t.Fatalf("the chosen position must be kept, got %q", v.prefs.WindowPosition)
 	}
 }
+
+// TestShowMainKeepsMaximized 验证唤出窗口时最大化状态不被取消，也不在最大化时重新
+// 摆到指针或屏幕中央。
+func TestShowMainKeepsMaximized(t *testing.T) {
+	if showMainNeedsPlace(placeCursor, true) || showMainNeedsPlace(placeCenter, true) {
+		t.Fatal("a maximized window must stay maximized where it is")
+	}
+	if showMainNeedsPlace(placeCursor, false) != true || showMainNeedsPlace(placeCenter, false) != true {
+		t.Fatal("a normal window is placed at the pointer or screen center")
+	}
+	if showMainNeedsPlace(placeLast, false) {
+		t.Fatal("placeLast leaves a normal window where it was")
+	}
+}

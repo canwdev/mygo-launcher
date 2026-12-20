@@ -12,6 +12,11 @@ func (v *view) tab() *CategoryNode {
 	if len(v.app.store.Categories) == 0 {
 		return nil
 	}
+	if v.prefs.ScrollView {
+		if tab := v.scrollTabAtTop(); tab != nil {
+			return tab
+		}
+	}
 	if tab := v.app.tab(v.active.Peek()); tab != nil {
 		return tab
 	}
@@ -291,10 +296,16 @@ func (v *view) moveItemToTabAt(guid, tabGUID string, at int, copyItem bool) {
 	v.app.save()
 }
 
-// reorderSlots moves the value of slot from to slot to, or copies the item
-// there.
+// reorderSlots moves the value of slot from to slot to on the active page, or
+// copies the item there.
 func (v *view) reorderSlots(from, to int, copyItem bool) {
-	tab := v.tab()
+	v.reorderSlotsIn(v.tabGUID(), from, to, copyItem)
+}
+
+// reorderSlotsIn is reorderSlots on a named page: in the scroll layout every
+// page is on screen, so a drag names its own.
+func (v *view) reorderSlotsIn(tabGUID string, from, to int, copyItem bool) {
+	tab := v.app.tab(tabGUID)
 	if tab == nil {
 		return
 	}
@@ -413,7 +424,7 @@ func (v *view) dropDragged(dragged dragItem, tab *CategoryNode, at int, copyItem
 	if dragged.blank {
 		// A hole stays on its page: another page's slots are none of its own.
 		if dragged.tab == tab.GUID {
-			v.later(func() { v.reorderSlots(dragged.slot, dropTo(dragged.slot, at, false), false) })
+			v.later(func() { v.reorderSlotsIn(tab.GUID, dragged.slot, dropTo(dragged.slot, at, false), false) })
 		}
 		return
 	}
@@ -422,7 +433,7 @@ func (v *view) dropDragged(dragged dragItem, tab *CategoryNode, at int, copyItem
 		v.later(func() { v.moveItemToTabAt(dragged.guid, tab.GUID, at, copyItem) })
 		return
 	}
-	v.later(func() { v.reorderSlots(dragged.slot, dropTo(dragged.slot, at, copyItem), copyItem) })
+	v.later(func() { v.reorderSlotsIn(tab.GUID, dragged.slot, dropTo(dragged.slot, at, copyItem), copyItem) })
 }
 
 // dragTab is a page dragged to another place in the strip: the page itself, as

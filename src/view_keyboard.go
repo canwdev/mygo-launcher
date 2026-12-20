@@ -32,6 +32,7 @@ func (v *view) keyboard() {
 	if v.overlayOpen() {
 		return
 	}
+	ui.Shortcut(ui.Cmd, ui.KeyL, v.toggleScrollView)
 	ui.Shortcut(0, ui.KeyEscape, v.escapeMain)
 	ui.Shortcut(0, ui.KeyEnter, v.activateSelected)
 	ui.Shortcut(0, ui.KeyLeft, func() { v.moveSelection(0, -1) })
@@ -91,6 +92,18 @@ func (v *view) gotoPage(index int) {
 		v.hoverIgnoredTab = v.hoveredTab
 	}
 	v.setActiveTab(tabs[index].GUID)
+	if v.prefs.ScrollView {
+		// The section scroll is applied next frame, so choose the target
+		// page's first item directly rather than reading the old offset.
+		v.scrollSectionIntoView(tabs[index].GUID)
+		ref := cellRef{}
+		if slot := firstItemSlot(&tabs[index]); slot >= 0 {
+			ref = cellRef{tab: tabs[index].GUID, slot: slot}
+		}
+		v.choose(ref, false)
+		v.keyFocus.Set(ref)
+		return
+	}
 	v.selectFirstItem()
 }
 

@@ -46,6 +46,14 @@ func (v *view) pickerMenuItemIcon(path string, fallback *ui.SVG) *mygo.MenuIcon 
 func (v *view) addMenu(m *ui.Menu) {
 	msgs := v.msgs()
 	tab := v.tabGUID()
+	if v.prefs.ScrollView {
+		// The paged strip's + is out of the scroll layout, so the add button
+		// offers a new page.
+		m.Item(msgs.AddTab()).Icon(menuIcon(iconPlus)).OnClick(func() {
+			v.later(v.addTab)
+		})
+		m.Separator()
+	}
 	windows := m.Submenu(msgs.RunningWindows(), func(sub *ui.Menu) {
 		list := listWindows()
 		if len(list) == 0 {

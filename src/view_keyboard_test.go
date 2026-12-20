@@ -148,12 +148,10 @@ func TestTooltipsShowKeys(t *testing.T) {
 	hover("Settings", "Settings (Ctrl+,)")
 }
 
-// TestCustomFrameTooltips 验证自绘标题栏左侧显示窗口图标、hover 显示窗口标题的
-// 自绘 Tooltip，右侧的最小化与关闭按钮也用同一个自绘 Tooltip。
+// TestCustomFrameTooltips 验证自绘标题栏左侧的布局切换图标与最小化、最大化、关闭
+// 按钮都走自绘 Tooltip。
 func TestCustomFrameTooltips(t *testing.T) {
-	_, v, tt := newTestView(t, 720, 460)
-	v.prefs.Title = "Work"
-	v.refresh()
+	_, _, tt := newTestView(t, 720, 460)
 	tt.Frame()
 
 	hover := func(label, want string) {
@@ -172,8 +170,9 @@ func TestCustomFrameTooltips(t *testing.T) {
 			t.Fatalf("hovering %q must say %q, texts %q", label, want, tt.Texts())
 		}
 	}
-	hover("Work", "Work")
+	hover("Switch layout", "Switch layout (Ctrl+L)")
 	hover("Minimize", "Minimize")
+	hover("Maximize", "Maximize")
 	hover("Close", "Close")
 }
 

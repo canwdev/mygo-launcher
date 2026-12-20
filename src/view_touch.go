@@ -229,6 +229,13 @@ func touchMoved(t ui.Touch) bool {
 // a page's chip, or an item's cell of the page shown. Empty cells have nothing to
 // pick up.
 func (v *view) touchGrabAt(x, y float32) *touchGrab {
+	if v.prefs.ScrollView {
+		tab, slot, ok := v.scrollSlotAt(x, y)
+		if !ok || tab.Slots[slot] == nil {
+			return nil
+		}
+		return &touchGrab{kind: touchGrabItem, guid: *tab.Slots[slot], slot: slot, tab: tab.GUID}
+	}
 	if guid := v.tabAt(x, y); guid != "" {
 		return &touchGrab{kind: touchGrabChip, slot: -1, tab: guid}
 	}
@@ -283,7 +290,20 @@ func (v *view) gridBox() ui.Rect {
 // the end of the page. A page lands between chips, or at the strip's end.
 func (v *view) touchDropAt(grab *touchGrab, x, y float32) touchDrop {
 	if grab != nil && grab.kind == touchGrabChip {
+		if v.prefs.ScrollView {
+			return touchDrop{}
+		}
 		return v.touchChipDropAt(x, y)
+	}
+	if v.prefs.ScrollView {
+		if tab, slot, ok := v.scrollSlotAt(x, y); ok {
+			r := v.cellRect(tab, slot, v.icons())
+			return touchDrop{tab: tab.GUID, slot: slot, after: x > r.X+r.W/2}
+		}
+		if tab := v.scrollSectionAt(x, y); tab != nil {
+			return touchDrop{tab: tab.GUID, slot: max(0, len(tab.Slots)-1), after: true}
+		}
+		return touchDrop{}
 	}
 	if guid := v.tabAt(x, y); guid != "" {
 		return touchDrop{tab: guid, slot: -1}

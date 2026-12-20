@@ -145,31 +145,32 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 ### 自绘窗口边框
 
 设置 → 外观的「自绘窗口边框」（`ui-state.json` 的 `custom_window_frame`，默认开启，无
-`omitempty`，所以关掉必须显式写 `false`）让主窗口和设置窗口使用 `mygo.TitleBarHidden` +
-`mygo.WindowOptions.HideWindowButtons`，由视图自己画标题栏、最小化 / 关闭按钮以及窗口外框
-（`src/window_frame.go`）。窗口选项只在创建时读取，所以开关一动就 `relaunchApp()`；
-`applyWindowFrame` 同时用于主窗口与设置窗口。
+`omitempty`，所以关掉必须显式写 `false`）让主窗口使用 `mygo.TitleBarHidden` +
+`mygo.WindowOptions.HideWindowButtons`，由视图自己画标题栏、最小化 / 最大化 / 关闭按钮以及
+窗口外框（`src/window_frame.go`）；设置窗口始终使用系统标题栏，不跟随这个开关。窗口选项只在创建
+时读取，所以开关一动就 `relaunchApp()`；`applyWindowFrame` 只用于主窗口。
 
 - 主窗口的控制按钮放在顶栏末尾，和左边的搜索按钮一样走 `iconButton`：16 DIP 图标＋16 DIP
   命中区的圆形按钮（共 32 DIP）、`p.muted` 同色、同样的圆形悬停与按下回弹；关闭按钮不做红色悬停。
   `navStrip` 计算页面条宽度时要扣掉每个控制按钮的 32 DIP 和各自前面的一个 `headerGap`，顶栏两端
-  内边距仍是 `headerPadX`。没有最大化按钮（双击 `DragWindow` 的顶栏仍可缩放）。
-- 「不在任务栏显示」（`TrayOnly`）时窗口不能最小化，主窗口的自绘控件也只剩关闭；`frameControlCount`、
-  `frameControlsWidth` 与顶栏按钮必须同时按 `TrayOnly` 调整。设置窗口的关闭按钮也用同样的
-  `iconButton`。
-- 自绘标题栏最左边显示窗口图标（`v.aboutIconImage()`，`frameWindowIconBox` 为 24 DIP），
-  图标不设点击事件，只作 `DragWindow` 拖拽把手（`attachHeaderTip` 的 `hideOnPress` 传 `false`，不能给它加 `OnPointer`，否则会标成 clickable 而破坏拖拽）；在标题栏右键会调用 `showWindowSystemMenu` 打开系统菜单（`window_frame_windows.go`：
+  内边距仍是 `headerPadX`。最大化按钮标 `MaximizeButton()` 获得 Windows 11 贴靠布局，点击切换
+  最大化 / 还原（双击 `DragWindow` 的顶栏仍可缩放）。
+- 「不在任务栏显示」（`TrayOnly`）时窗口不能最小化，主窗口的自绘控件不画最小化按钮（剩最大化与
+  关闭）；`frameControlCount`、`frameControlsWidth` 与顶栏按钮必须同时按 `TrayOnly` 调整。
+- 主窗口自绘标题栏最左边显示窗口图标（`v.aboutIconImage()`，`frameWindowIconBox` 为 24 DIP），
+  它是 `ButtonBase` 按钮，点击（或 `Ctrl+L`）切换分页 / 卷轴视图并写回偏好，Tooltip 为
+  「切换布局 (Ctrl+L)」；顶栏其余空白处仍是 `DragWindow` 拖拽把手。
+- 在标题栏右键会调用 `showWindowSystemMenu` 打开系统菜单（`window_frame_windows.go`：
   `GetSystemMenu` + `WM_INITMENU` + `TrackPopupMenuEx`，选中的命令以 `WM_SYSCOMMAND` 发回；
   其他平台是空实现，测试替换这个变量）。右键挂的是 `bar.ContextMenu` 且回调里 `ctx.Post` 打开菜单：
   不能给标题栏加 `OnPointer`，那会被标成 clickable 而破坏 `DragWindow`；回调返回空菜单，所以不会
   弹出 MyGo 的菜单。系统菜单按窗口样式禁用最小化/最大化/还原/移动/大小，`TrayOnly` 与设置窗口
   因此也自动禁用对应项。
   `navStrip` 的起点与宽度要扣掉它和后面的一个 `headerGap`。窗口图标和顶栏右侧图标（搜索、设置、
-  最小化、关闭）的 Tooltip 都走 `view_tooltip.go` 的自绘 `headerTip` 层（`attachHeaderTip`，
-  悬停 600ms 后出现在下方，无 Escape 处理）；设置窗口标题栏的图标与关闭按钮同样用它。
-- 设置窗口不能最大化 / 最小化，自绘时顶部只加一条可拖动的标题栏（标题 + 关闭按钮），下面仍是原来
-  的侧栏和内容；`settingsTitleBarHeight` 为 42。两个窗口的根节点在有自绘边框时用 `DrawOver`
-  画一圈 1 DIP 的 `p.hairline` 外框，关掉时清掉回调。
+  最小化、最大化、关闭）的 Tooltip 走 `view_tooltip.go` 的自绘 `headerTip` 层（`attachHeaderTip`，
+  悬停 600ms 后出现在下方，无 Escape 处理）。
+- 设置窗口不能最大化 / 最小化，始终使用系统标题栏，里面仍是侧栏和内容。只有主窗口的根节点在有
+  自绘边框时用 `DrawOver` 画一圈 1 DIP 的 `p.hairline` 外框，关掉时清掉回调。
 - 无边框/自绘标题栏仍保留 MyGo 的系统阴影、圆角与缩放边缘，`WindowMaterial` 与它兼容。
 
 ### 布局
@@ -177,10 +178,19 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - store 的 `categories` 在界面叫「页面」，`slots` 里的 `null` 叫「空白」；内部标识符仍是
   tab / slots。
 - 窗口纵向：50 DIP 顶栏（`src/view_header.go`）+ 内容区 + 底部忙碌条。顶栏从左到右是页面胶囊
-  与「新建页面」、搜索、设置，没有品牌和大标题。
+  与「新建页面」、搜索、设置，没有品牌和大标题。卷轴视图（`ui-state.json` 的 `scroll_view`，
+  默认关闭）下顶栏不显示页面胶囊，改由 `ui.Spacer()` 占位。
 - **所有页面常挂**：`body()` 用 `ui.For` 按页面 GUID 建每个页面，页面自己
   `Hidden(func() bool { return v.shownTab() != tab.GUID })`。换页只是写 `active` 信号，不建也不
   重排——拖着一个条目去另一页时，它的格子还在树上，拖动不会断。
+- **卷轴视图**（`src/view_scroll.go`）：所有页面放进一个 `ui.ScrollView`（`v.scrollState`），
+  每页一个普通页标题（高 28 DIP、左对齐、无底色，底部有一条细线）加网格，标题不吸顶；组间没有
+  间隙、每节网格边距 `8, 8, 8, 8`（底部与左右一致，最后一行离下一组有留白），整体底部留 68 DIP
+  给 FAB。点击页标题滚到该节、右键弹页面菜单、拖到另一节标题上按前后位置重排页面；自绘边框时顶栏
+  左侧图标右边显示窗口标题，使用系统标题栏时不在下面重复标题。几何由 `scrollSectionTop` / `scrollSlotAt` / `scrollHeadTop` 自己按列数和
+  槽位数算，`cellRect` 等命中函数按 `v.prefs.ScrollView` 分支；滚轮自然滚动不切页；当前节按滚动
+  位置回写 `prefs.ActiveTab`（Effect 只写普通字段，不写信号）；卷轴视图下 FAB 菜单额外提供
+  「新建页面」。
 - 页面胶囊悬停 200ms 自动切换（`restOnChip` 的 `c.After`）；页面多时用横向原生滚动条，
   胶囊宽度量一次记在 `chipWidths`，位置算在 `tabRects`（`navStrip`），新建页面后按它把当前
   胶囊滚到中间（`centerStrip`/`centerNav`）。
@@ -374,7 +384,8 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - `App.refresh` 分别请主窗口和设置窗口重建（各自的 `win.Update` 里 `v.refresh` /
   `v.refreshSettings`），设置窗口开着时跟着重画；
   1.0 的 `Invalidate` 只重画、不跑视图。页面：外观（第一张卡不设小标题：语言、主题、强调色、
-  背景材质、窗口透明度、背景与背景透明度；第二张小标题「自定义」：图标大小、程序图标、窗口标题）、
+  背景材质、窗口透明度、背景与背景透明度；第二张小标题「自定义」：卷轴视图、图标大小、
+  名称适应宽度、程序图标、窗口标题）、
   行为（启动与窗口：开机自启动、快捷键、窗口位置、置顶；操作：启动条目后最小化、滚轮切页、
   计时器；后台与性能：GPU 绘制、关闭后在托盘运行、不在任务栏显示）、数据（路径与数据两组）、
   关于（图标、版本、GitHub、更新、重启、退出）。
@@ -389,7 +400,8 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   托盘「打开」、全局快捷键都走 `showMainAtPreference`；`--position` 压过它。
 - 「上次位置」之外的两种先 `Hidden` 再在 `OnReadyToShow` 里 `showMainAt` 定位显示，避免在旧
   位置闪一下。定位是 `src/window_place.go` 的纯函数（`placeWindowAtCursor` /
-  `placeWindowInCenter`），窗口比工作区大时贴左上角。
+  `placeWindowInCenter`），窗口比工作区大时贴左上角。已经最大化的窗口唤出时保持最大化、不重摆
+  （`showMainNeedsPlace`），最小化中的最大化窗口由 `Restore` 还原回最大化。
 - 第二次启动由 `src/singleton_windows.go` 按安装目录互斥认出，直接 `SetWindowPos` 把已有窗口
   摆到 `--position` 指定的位置（未指定为指针处，`last` 不动）并聚焦，不需要进程间通信；
   `--silent` 与登录时的启动只退出。
@@ -544,7 +556,7 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
 | `src/app.go` | `App`：store、运行中的进程、启动/停止、图标、toast、`dispatch`、设置窗口 |
 | `src/store.go` / `src/store_watch.go` | 数据文件与结构、原子写入、文件监听与重载 |
 | `src/theme.go` / `src/ui_kit.go` | 调色板与强调色；共享控件（图标按钮、分段控件） |
-| `src/view*.go` | 界面各块：入口、顶栏、页面胶囊、网格、条目、键盘、对话框、搜索、文件夹面板、设置、外观、添加面板 |
+| `src/view*.go` | 界面各块：入口、顶栏、页面胶囊、卷轴、网格、条目、键盘、对话框、搜索、文件夹面板、设置、外观、添加面板 |
 | `src/items.go` / `src/commands.go` | 页面与条目操作；菜单和按钮实际执行的动作 |
 | `src/background.go` / `src/view_background.go` | 背景图归一化、解码缓存与整窗绘制 |
 | `src/icons*.go` / `src/icon_extract_*.go` / `src/icon_pick_*.go` | 条目与窗口图标、图标资源提取、系统图标选择器 |

@@ -1666,6 +1666,42 @@ func (msgs Messages) Custom() string {
 	return Catalog.Format(msgs.locale, "custom", nil)
 }
 
+// ScrollView says "Scroll view"
+// in the language the app shows.
+func ScrollView() string {
+	return Catalog.Say("scrollView", nil)
+}
+
+// ScrollView says "Scroll view"
+// in the language of msgs.
+func (msgs Messages) ScrollView() string {
+	return Catalog.Format(msgs.locale, "scrollView", nil)
+}
+
+// ToggleScrollView says "Toggle scroll view"
+// in the language the app shows.
+func ToggleScrollView() string {
+	return Catalog.Say("toggleScrollView", nil)
+}
+
+// ToggleScrollView says "Toggle scroll view"
+// in the language of msgs.
+func (msgs Messages) ToggleScrollView() string {
+	return Catalog.Format(msgs.locale, "toggleScrollView", nil)
+}
+
+// SwitchLayout says "Switch layout"
+// in the language the app shows.
+func SwitchLayout() string {
+	return Catalog.Say("switchLayout", nil)
+}
+
+// SwitchLayout says "Switch layout"
+// in the language of msgs.
+func (msgs Messages) SwitchLayout() string {
+	return Catalog.Format(msgs.locale, "switchLayout", nil)
+}
+
 // IconSize says "Icon size"
 // in the language the app shows.
 func IconSize() string {
@@ -1736,6 +1772,18 @@ func MinimizeWindow() string {
 // in the language of msgs.
 func (msgs Messages) MinimizeWindow() string {
 	return Catalog.Format(msgs.locale, "minimizeWindow", nil)
+}
+
+// MaximizeWindow says "Maximize"
+// in the language the app shows.
+func MaximizeWindow() string {
+	return Catalog.Say("maximizeWindow", nil)
+}
+
+// MaximizeWindow says "Maximize"
+// in the language of msgs.
+func (msgs Messages) MaximizeWindow() string {
+	return Catalog.Format(msgs.locale, "maximizeWindow", nil)
 }
 
 // CloseWindow says "Close"
