@@ -12,7 +12,7 @@ func (v *view) chooseAppIcon() {
 		icon, err := v.app.customIcon(path, 0)
 		v.app.dispatch(func() {
 			if err != nil {
-				v.app.notify(err.Error())
+				v.app.notifySettings(err.Error())
 				return
 			}
 			v.setAppIcon(icon)
@@ -31,7 +31,7 @@ func (v *view) chooseAppIconFromShell() {
 		icon, err := v.app.customIcon(path, index)
 		v.app.dispatch(func() {
 			if err != nil {
-				v.app.notify(err.Error())
+				v.app.notifySettings(err.Error())
 				return
 			}
 			v.setAppIcon(icon)
@@ -72,7 +72,7 @@ func (v *view) chooseBackground() {
 		stored, err := v.app.customBackground(path)
 		v.app.dispatch(func() {
 			if err != nil {
-				v.app.notify(err.Error())
+				v.app.notifySettings(err.Error())
 				return
 			}
 			v.setBackground(stored)

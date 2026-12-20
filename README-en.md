@@ -37,8 +37,9 @@ Download the installer or portable build for your architecture from [Releases](h
 
 The portable build keeps its data in `mygo-launcher-data/` next to the executable; the installed build keeps it in
 `%LOCALAPPDATA%\MyGo Launcher\mygo-launcher-data\`. Old data is migrated on upgrade, and uninstalling asks whether
-to delete it. Manual edits to `go-launcher-data.json` take effect immediately. If the app crashes or its window stops
-responding, it appends a timestamped report with goroutine stacks to `crash.log` in the same data folder.
+to delete it. Manual edits to `go-launcher-data.json` take effect immediately. Only if the app crashes or its window
+stops responding does it write a timestamped report with goroutine stacks to `crash-YYYYMMDD-HHMMSS.log` in the same
+data folder; a normal exit leaves none behind.
 
 ## Command line
 

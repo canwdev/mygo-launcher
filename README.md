@@ -37,8 +37,9 @@
 
 便携版的数据保存在可执行文件旁的 `mygo-launcher-data/`；安装版保存在
 `%LOCALAPPDATA%\MyGo Launcher\mygo-launcher-data\`，升级时旧数据会自动迁移，卸载时会询问是否
-一并删除。手工修改 `go-launcher-data.json` 后会立即生效。程序崩溃或主窗口卡死时，会在同一数据
-目录的 `crash.log` 里追加带时间戳和 goroutine 栈的日志。
+一并删除。手工修改 `go-launcher-data.json` 后会立即生效。程序崩溃或主窗口卡死时，才会在同一数据
+目录生成带时间戳的 `crash-YYYYMMDD-HHMMSS.log`，里面是带时间戳和 goroutine 栈的日志；正常退出
+不会生成。
 
 ## 命令行
 

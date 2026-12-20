@@ -17,6 +17,14 @@ import (
 // process; tests replace it, as they do the system dialogs.
 var relaunchApp = func() { mygo.App.Relaunch() }
 
+// closeSettingsWindow closes the settings window; tests replace it to see the
+// Escape and Cmd+W shortcuts close it without a real window.
+var closeSettingsWindow = func(w *mygo.Window) {
+	if w != nil {
+		w.Close()
+	}
+}
+
 // openSettings shows the settings window, opening it the first time. In tests
 // there is no window to open: settingsView is driven directly instead.
 func (v *view) openSettings() {
@@ -51,6 +59,7 @@ func (v *view) openSettings() {
 	v.app.settingsWin = w
 	w.OnClosed(func() {
 		v.app.settingsWin = nil
+		v.settingsCtx = nil
 		v.shortcutRecording.Set(false)
 	})
 	v.updateAppIcons() // the settings window carries the gear badge
@@ -78,10 +87,15 @@ const settingsSidebarWidth = 180
 // the page shown, whose choices the launcher keeps in its store and in
 // ui-state.json, grouped in cards as MyGo Music groups its own.
 func (v *view) settingsView() {
+	c := ui.Current()
+	v.settingsCtx = c
 	if v.settingsRev == nil {
 		v.settingsRev = ui.NewSignal(0)
 	}
 	ui.Dynamic(func() { v.settingsBody() })
+	// Settings actions queue toasts while no frame of this window runs; they
+	// are shown here, in this window's context.
+	c.Post(v.flushSettingsToasts)
 }
 
 func (v *view) settingsBody() {
@@ -94,9 +108,10 @@ func (v *view) settingsBody() {
 	v.pal = p
 	m := v.msgs()
 	c.Root().Style(style.Background(p.bg))
-	if w := v.app.settingsWin; w != nil {
-		ui.Shortcut(ui.Cmd, ui.KeyW, func() { w.Close() })
-	}
+	ui.Shortcut(ui.Cmd, ui.KeyW, v.closeSettings)
+	// Escape closes the settings window; a dialog or popover on top takes it
+	// first, so only that child closes while it is open.
+	ui.Shortcut(0, ui.KeyEscape, v.closeSettings)
 
 	row := settingsRow(func(label, desc string, control func()) {
 		ui.Row().Style(style.Padding(8, 14), style.Gap(12), style.Align(style.Center), style.MinHeight(42)).Children(func() {
@@ -152,6 +167,11 @@ func (v *view) settingsBody() {
 		})
 	})
 	v.titleDialog()
+}
+
+// closeSettings closes the settings window.
+func (v *view) closeSettings() {
+	closeSettingsWindow(v.app.settingsWin)
 }
 
 // settingsScrollOf is where a settings page is scrolled to, kept for the life of
@@ -415,7 +435,7 @@ func (v *view) settingsBehavior(m locales.Messages, group settingsGroup, row set
 	group(m.Actions(), func() {
 		row(m.AutoHide(), "", func() {
 			switchTo(&s.AutoHide, m.ToggleAutoHide(), func() {
-				v.app.save()
+				v.app.saveSettings()
 			})
 		})
 		row(m.WheelPages(), m.WheelPagesHint(), func() {
@@ -431,7 +451,7 @@ func (v *view) settingsBehavior(m locales.Messages, group settingsGroup, row set
 					v.runtimeOpen.Set(false)
 					v.app.stopTiming()
 				}
-				v.app.save()
+				v.app.saveSettings()
 			})
 		})
 	})
@@ -466,7 +486,7 @@ func (v *view) settingsData(m locales.Messages, group settingsGroup, row setting
 	group(m.Paths(), func() {
 		row(m.AbsolutePaths(), m.AbsolutePathsHint(), func() {
 			switchTo(&s.AbsolutePaths, m.ToggleAbsolutePaths(), func() {
-				v.app.save()
+				v.app.saveSettings()
 			})
 		})
 		row(m.ConvertAllPaths(), "", func() {
@@ -551,9 +571,11 @@ func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settin
 			})
 		}
 		ui.Row().Style(style.Padding(8, 14), style.Gap(8), style.Justify(style.End), style.MinHeight(42)).Children(func() {
-			ui.Button("crash").OnClick(func() {
-				simulateCrash()
-			})
+			if mygo.IsDev() {
+				ui.Button("crash").OnClick(func() {
+					simulateCrash()
+				})
+			}
 			ui.Button(m.Restart()).OnClick(func() {
 				mygo.App.Relaunch()
 			})
@@ -651,7 +673,7 @@ func (v *view) migrateCLaunch() {
 			v.app.setBusy("")
 			if err != nil {
 				v.migrateStatus = v.msgs().CLaunchImportFailed(err.Error())
-				v.app.notify(v.migrateStatus)
+				v.app.notifySettings(v.migrateStatus)
 				v.app.refresh()
 				return
 			}
@@ -673,7 +695,7 @@ func (v *view) applyCLaunchImport(imp cLaunchImport) {
 	default:
 		v.migrateStatus = m.CLaunchImported(strconv.Itoa(tabs), strconv.Itoa(items))
 	}
-	v.app.notify(v.migrateStatus)
+	v.app.notifySettings(v.migrateStatus)
 	if first != "" {
 		v.setActive(first)
 		v.savePrefs()

@@ -112,7 +112,7 @@ func TestViewSettingsRecordsFunctionKey(t *testing.T) {
 	}
 }
 
-// TestViewSettingsRejectsTakenShortcut 验证注册失败时保留旧值并在设置里说明。
+// TestViewSettingsRejectsTakenShortcut 验证注册失败时保留旧值，并在设置窗口里说明。
 func TestViewSettingsRejectsTakenShortcut(t *testing.T) {
 	_, v, tt := newTestView(t, 720, 460)
 	oldRegister, oldUnregister := registerShortcut, unregisterShortcut
@@ -138,10 +138,51 @@ func TestViewSettingsRejectsTakenShortcut(t *testing.T) {
 	if v.prefs.Shortcut != "" || loadPrefs().Shortcut != "" {
 		t.Fatalf("a refused shortcut must not be kept, got %q", v.prefs.Shortcut)
 	}
-	// The toast shows in the launcher's window, which is where messages are
-	// drawn: the settings' window only changes what the launcher holds.
+	// The toast raised by a settings action shows in the settings window, not
+	// over the launcher behind it.
+	settings.Frame()
+	if !settings.HasText("Cannot register Ctrl+Shift+X") {
+		t.Fatalf("the toast must show in the settings window, texts %q", settings.Texts())
+	}
 	tt.Frame()
-	if !tt.HasText("Cannot register Ctrl+Shift+X") {
-		t.Fatalf("the toast must say why, texts %q", tt.Texts())
+	if tt.HasText("Cannot register Ctrl+Shift+X") {
+		t.Fatalf("the settings toast must not show in the main window, texts %q", tt.Texts())
+	}
+}
+
+// TestViewSettingsShortcutHints 验证缺少修饰键的提示也在设置窗口里，而不支持的按键
+// 保持录制且不弹提示。
+func TestViewSettingsShortcutHints(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	oldRegister, oldUnregister := registerShortcut, unregisterShortcut
+	registerShortcut = func(string, func()) error { return nil }
+	unregisterShortcut = func(string) {}
+	t.Cleanup(func() {
+		registerShortcut, unregisterShortcut = oldRegister, oldUnregister
+	})
+
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Behavior")
+	if err := settings.Click("Not set"); err != nil {
+		t.Fatalf("start recording: %v", err)
+	}
+	// A bare letter needs a modifier: the hint shows in the settings window.
+	settings.Key(0, ui.KeyA)
+	settings.Frame()
+	if !settings.HasText("Include Ctrl, Alt or Win") {
+		t.Fatalf("the hint must show in the settings window, texts %q", settings.Texts())
+	}
+	if !v.shortcutRecording.Peek() {
+		t.Fatal("an unusable chord keeps the recorder listening")
+	}
+	// A key the accelerators do not name stays silent and keeps recording.
+	settings.Key(0, ui.KeyContextMenu)
+	settings.Frame()
+	tt.Frame()
+	if !v.shortcutRecording.Peek() {
+		t.Fatal("an unsupported key keeps the recorder listening")
+	}
+	if tt.HasText("Include Ctrl, Alt or Win") || tt.HasText("This key cannot be used") {
+		t.Fatalf("the hint must not show in the main window, texts %q", tt.Texts())
 	}
 }

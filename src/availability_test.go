@@ -100,6 +100,7 @@ func TestSettingsShowsAvailabilityCheck(t *testing.T) {
 // TestSettingsShowsRestartAndExit 验证「关于」底部在重启左边提供 crash 按钮，
 // 并保留重启与退出；crash 按钮实际触发模拟崩溃动作。
 func TestSettingsShowsRestartAndExit(t *testing.T) {
+	t.Setenv("MYGO_ENV", "")
 	_, v, _ := newTestView(t, 720, 460)
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "About")
@@ -128,5 +129,22 @@ func TestSettingsShowsRestartAndExit(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("crash button must run the simulated crash, calls %d", calls)
+	}
+}
+
+// TestSettingsHidesCrashInProduction 验证正式构建的「关于」页不显示 crash 按钮，
+// 仍保留重启与退出。
+func TestSettingsHidesCrashInProduction(t *testing.T) {
+	t.Setenv("MYGO_ENV", "production")
+	_, v, _ := newTestView(t, 720, 460)
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "About")
+	if settings.HasText("crash") {
+		t.Fatalf("production builds must hide the crash button, texts %q", settings.Texts())
+	}
+	for _, label := range []string{"Restart", "Exit"} {
+		if !settings.HasText(label) {
+			t.Fatalf("the about group must still offer %q, texts %q", label, settings.Texts())
+		}
 	}
 }

@@ -1759,6 +1759,45 @@ func TestSettingsTabRebuildsOnlySettings(t *testing.T) {
 	}
 }
 
+// TestSettingsEscapeClosesWindow 验证设置窗口按 Esc 关闭，但对话框或弹出层打开时
+// 只关闭子层，不关设置窗口。
+func TestSettingsEscapeClosesWindow(t *testing.T) {
+	_, v, _ := newTestView(t, 720, 460)
+	oldClose := closeSettingsWindow
+	closed := 0
+	closeSettingsWindow = func(*mygo.Window) { closed++ }
+	t.Cleanup(func() { closeSettingsWindow = oldClose })
+
+	settings := newTestSettings(t, v)
+	defer settings.Close()
+	openSettingsPage(t, settings, "Appearance")
+
+	// The window title dialog is a child: Escape closes only it.
+	v.openTitleDialog()
+	settings.Frame()
+	if !v.titleOpen.Peek() {
+		t.Fatal("the title dialog must open")
+	}
+	settings.Key(0, ui.KeyEscape)
+	if v.titleOpen.Peek() || closed != 0 {
+		t.Fatalf("Escape must close the dialog alone, titleOpen=%v closed=%d", v.titleOpen.Peek(), closed)
+	}
+
+	// A popover is a child too.
+	v.customAccentOpen.Set(true)
+	settings.Frame()
+	settings.Key(0, ui.KeyEscape)
+	if v.customAccentOpen.Peek() || closed != 0 {
+		t.Fatalf("Escape must close the popover alone, open=%v closed=%d", v.customAccentOpen.Peek(), closed)
+	}
+
+	// With nothing on top, Escape closes the settings window.
+	settings.Key(0, ui.KeyEscape)
+	if closed != 1 {
+		t.Fatalf("Escape must close the settings window once, closed=%d", closed)
+	}
+}
+
 // TestAutoTimingGatesRuntime 验证关掉自动计时后，运行中的进程不再显示增量。
 func TestAutoTimingGatesRuntime(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)

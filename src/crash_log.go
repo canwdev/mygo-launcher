@@ -7,23 +7,48 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
+	"sync"
 	"time"
 )
 
-// The crash log lives beside the store, inside mygo-launcher-data. Both an
-// unhandled panic or fatal runtime error (written by the Go runtime through
-// debug.SetCrashOutput) and a hung main window (written by the watchdog below)
-// append there.
+// Crash and hang reports live beside the store, inside mygo-launcher-data, one
+// timestamped file per run: crash-YYYYMMDD-HHMMSS.log. No file is left behind
+// after a normal quit; the empty file reserved for the runtime's crash output
+// is removed on the way out, and only a crash (or a hang report) keeps it.
 const (
-	crashLogName     = "crash.log"
+	crashLogPrefix   = "crash-"
+	crashLogExt      = ".log"
 	maxCrashLogBytes = 1 << 20
 	hangPollInterval = 2 * time.Second
 	hangConfirmPolls = 3 // about 6 seconds of confirmed unresponsiveness
 )
 
-// crashLogPath is crash.log in the launcher's data directory.
+var (
+	crashLogMu      sync.Mutex
+	activeCrashPath string
+)
+
+// crashLogName is the timestamped file name of a crash log made at t.
+func crashLogName(t time.Time) string {
+	return crashLogPrefix + t.Format("20060102-150405") + crashLogExt
+}
+
+// crashLogPathAt is the crash log path for a run started at t.
+func crashLogPathAt(t time.Time) string {
+	return filepath.Join(dataBase(), dataDir, crashLogName(t))
+}
+
+// crashLogPath is the current run's crash log, or a fresh timestamped path when
+// nothing was installed.
 func crashLogPath() string {
-	return filepath.Join(dataBase(), dataDir, crashLogName)
+	crashLogMu.Lock()
+	path := activeCrashPath
+	crashLogMu.Unlock()
+	if path != "" {
+		return path
+	}
+	return crashLogPathAt(time.Now())
 }
 
 // setCrashOutput is debug.SetCrashOutput, replaced in tests.
@@ -31,26 +56,67 @@ var setCrashOutput = func(f *os.File) error {
 	return debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
-// installCrashLog points Go's fatal crash output at the data directory's
-// crash.log. MyGo writes its own crash log under the user's logs folder and
-// skips dev builds, so once the app is ready we override that with a path in
-// the launcher's data folder. A start marker makes each run's crash log
-// separable, and an oversized old log starts over.
+// removeEmptyCrashLogs clears empty crash logs an earlier run left behind after
+// a hard exit: a normal quit removes its own, and a crash writes into it.
+func removeEmptyCrashLogs(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, crashLogPrefix) || !strings.HasSuffix(name, crashLogExt) {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		if info, err := entry.Info(); err == nil && info.Size() == 0 {
+			_ = os.Remove(path)
+		}
+	}
+}
+
+// installCrashLog points Go's fatal crash output at this run's timestamped crash
+// file. MyGo writes its own crash log under the user's logs folder and skips
+// dev builds, so once the app is ready we override that with a path in the
+// launcher's data folder. The runtime needs the file open before a crash, so an
+// empty one is reserved now and removed on a normal quit
+// (discardEmptyCrashLog); a crash writes its report into it and leaves it.
 func installCrashLog() error {
-	path := crashLogPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Join(dataBase(), dataDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if fi, err := os.Stat(path); err == nil && fi.Size() > maxCrashLogBytes {
-		_ = os.Truncate(path, 0)
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	removeEmptyCrashLogs(dir)
+	path := crashLogPathAt(time.Now())
+	f, err := openCrashLogFile(path)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	_, _ = fmt.Fprintf(f, "\n=== MyGo Launcher %s started %s ===\n", appVersion, time.Now().Format(time.RFC3339))
-	return setCrashOutput(f)
+	err = setCrashOutput(f)
+	_ = f.Close()
+	if err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	crashLogMu.Lock()
+	activeCrashPath = path
+	crashLogMu.Unlock()
+	return nil
+}
+
+// discardEmptyCrashLog removes this run's crash file when nothing was written to
+// it, as on a normal quit. A file with a hang report stays for the user.
+func discardEmptyCrashLog() {
+	crashLogMu.Lock()
+	path := activeCrashPath
+	activeCrashPath = ""
+	crashLogMu.Unlock()
+	if path == "" {
+		return
+	}
+	if info, err := os.Stat(path); err == nil && info.Size() == 0 {
+		_ = os.Remove(path)
+	}
 }
 
 // writeHangLog appends a hang report with timestamps and every goroutine's
@@ -123,16 +189,17 @@ var simulateCrash = func() {
 }
 
 // startHangWatch starts the background watchdog that appends a goroutine dump
-// to the crash log when a window of this process stops responding for a few
-// polls. It returns a stop function.
+// to this run's crash log when a window of this process stops responding for a
+// few polls. It returns a stop function.
 func startHangWatch() (stop func()) {
+	path := crashLogPath()
 	done := make(chan struct{})
 	go func() {
 		d := hangDetector{
 			threshold: hangConfirmPolls,
 			hung:      processWindowHung,
 			write: func() {
-				_ = writeHangLog(crashLogPath(), fmt.Sprintf("window not responding for at least %s",
+				_ = writeHangLog(path, fmt.Sprintf("window not responding for at least %s",
 					hangPollInterval*time.Duration(hangConfirmPolls)))
 			},
 		}

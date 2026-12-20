@@ -25,7 +25,7 @@ func (v *view) refreshOpenAtLogin() {
 func (v *view) changeOpenAtLogin(on bool) {
 	if err := setOpenAtLogin(on); err != nil {
 		v.openAtLoginOn.Set(v.openAtLogin)
-		v.app.notify(locales.OpenAtLoginFailed())
+		v.app.notifySettings(locales.OpenAtLoginFailed())
 		return
 	}
 	v.openAtLogin = on

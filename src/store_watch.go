@@ -147,13 +147,22 @@ func (a *App) applyStoreLocked(store AppStore) {
 	a.missing = nil
 }
 
-// handleStoreFileEvent applies an edit from outside and tells the user.
-func (a *App) handleStoreFileEvent() {
+// storeFileEventMessage applies an edit made to the store file by hand and
+// returns what to tell the user, or "" when there was nothing to say.
+func (a *App) storeFileEventMessage() string {
 	switch a.reloadStoreIfChanged() {
 	case storeReloadApplied:
-		a.notify(locales.ReloadedStore())
+		return locales.ReloadedStore()
 	case storeReloadInvalid:
-		a.notify(locales.StoreInvalid())
+		return locales.StoreInvalid()
+	}
+	return ""
+}
+
+// handleStoreFileEvent applies an edit from outside and tells the user.
+func (a *App) handleStoreFileEvent() {
+	if msg := a.storeFileEventMessage(); msg != "" {
+		a.notify(msg)
 	}
 	a.refresh()
 }

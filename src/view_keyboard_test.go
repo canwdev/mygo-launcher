@@ -148,6 +148,40 @@ func TestTooltipsShowKeys(t *testing.T) {
 	hover("Settings", "Settings (Ctrl+,)")
 }
 
+// TestItemTooltipLeavesEscape 验证应用图标上的名称 Tooltip 不吞掉 Escape：它
+// 出现后按 Esc 仍走窗口原本的快捷键，而不是把 Tooltip 关掉。
+func TestItemTooltipLeavesEscape(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	card, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatalf("no Alpha cell, texts %q", tt.Texts())
+	}
+	center := ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2}
+	tt.MoveTo(center)
+	tt.Frame()
+	if _, shown := tt.AccessByRole(ui.RoleTooltip, ""); shown {
+		t.Fatal("the item tooltip must wait for the pointer to rest")
+	}
+	tt.Advance(itemTooltipDelay + 50*time.Millisecond)
+	if _, shown := tt.AccessByRole(ui.RoleTooltip, ""); !shown {
+		t.Fatalf("hovering the item must show its tooltip, texts %q", tt.Texts())
+	}
+	if v.itemTip.Peek().key.slot != 0 || v.itemTip.Peek().name != "Alpha" {
+		t.Fatalf("the tooltip must belong to the hovered cell, got %+v", v.itemTip.Peek())
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	if _, shown := tt.AccessByRole(ui.RoleTooltip, ""); !shown {
+		t.Fatal("Escape must run the window's Escape logic, not dismiss the item tooltip")
+	}
+
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H + 120})
+	tt.Frame()
+	if _, shown := tt.AccessByRole(ui.RoleTooltip, ""); shown {
+		t.Fatal("leaving the item must hide its tooltip")
+	}
+}
+
 // TestHoverChoosesAndArrowsContinue 验证悬停条目等同于选中，方向键从悬停项继续，
 // 不会因为指针还停在原处而被拉回。
 func TestHoverChoosesAndArrowsContinue(t *testing.T) {

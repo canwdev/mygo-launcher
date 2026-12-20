@@ -68,9 +68,10 @@ type App struct {
 	storeFile storeFileState
 
 	// msgMu guards what goroutines hand to the next frame: the toasts to show
-	// and the busy line.
+	// and the busy line. A toast names the window it shows in, since one a
+	// settings action raises belongs over the settings, not the launcher.
 	msgMu  sync.Mutex
-	toasts []string
+	toasts []queuedToast
 	busy   string
 
 	// tick tells the clock goroutine that a runtime display keeps changing.
@@ -192,7 +193,13 @@ func (a *App) hasTab(guid string) bool {
 
 // save writes the store, runtime stats included, and records the fingerprint
 // that keeps the watch from reading the file back as an edit made by hand.
-func (a *App) save() {
+func (a *App) save() { a.saveTo(toastMain) }
+
+// saveSettings is save for a change made in the settings window: a failure
+// says so there rather than over the launcher.
+func (a *App) saveSettings() { a.saveTo(toastSettings) }
+
+func (a *App) saveTo(target toastTarget) {
 	for guid, ms := range a.runtimeStats {
 		if item := a.store.Apps[guid]; item != nil {
 			item.RuntimeMs = ms
@@ -200,7 +207,7 @@ func (a *App) save() {
 	}
 	data, err := writeStoreAtomic(a.store)
 	if err != nil {
-		a.notify(locales.SavingFailed(err.Error()))
+		a.notifyTo(target, locales.SavingFailed(err.Error()))
 		return
 	}
 	a.fileMu.Lock()
@@ -285,14 +292,46 @@ func releaseMemory() {
 	debug.FreeOSMemory()
 }
 
-// notify queues a toast; safe from any goroutine. The view shows it from a
-// posted handler, since a body must only read signals; a caller that changed
-// structure asks for the build itself.
+// toastTarget is the window a toast shows in.
+type toastTarget uint8
+
+const (
+	toastMain toastTarget = iota
+	toastSettings
+)
+
+type queuedToast struct {
+	toast   toastTarget
+	message string
+}
+
+// notify queues a toast for the main window; safe from any goroutine. The view
+// shows it from a posted handler, since a body must only read signals; a caller
+// that changed structure asks for the build itself.
 func (a *App) notify(msg string) {
+	a.notifyTo(toastMain, msg)
+}
+
+// notifySettings queues a toast for the settings window, falling back to the
+// main one when the settings are not open.
+func (a *App) notifySettings(msg string) {
+	a.notifyTo(toastSettings, msg)
+}
+
+func (a *App) notifyTo(target toastTarget, msg string) {
+	v := a.view
+	if target == toastSettings && (v == nil || v.settingsCtx == nil) {
+		target = toastMain
+	}
 	a.msgMu.Lock()
-	a.toasts = append(a.toasts, msg)
+	a.toasts = append(a.toasts, queuedToast{toast: target, message: msg})
 	a.msgMu.Unlock()
-	if v := a.view; v != nil && v.ctx != nil {
+	if v == nil {
+		return
+	}
+	if target == toastSettings {
+		v.settingsCtx.Post(v.flushSettingsToasts)
+	} else if v.ctx != nil {
 		v.ctx.Post(v.flushToasts)
 	}
 }
@@ -311,14 +350,27 @@ func (a *App) setBusy(msg string) {
 	a.refresh()
 }
 
-// takeToasts returns the toasts queued since the last call, and busyMessage
-// returns the line to show while a long task runs.
-func (a *App) takeToasts() []string {
+// takeToasts returns the toasts queued for target since the last call, leaving
+// those for the other window in the queue. busyMessage returns the line to show
+// while a long task runs.
+func (a *App) takeToasts(target toastTarget) []string {
 	a.msgMu.Lock()
-	toasts := a.toasts
-	a.toasts = nil
-	a.msgMu.Unlock()
-	return toasts
+	defer a.msgMu.Unlock()
+	var out []string
+	kept := a.toasts[:0]
+	for _, t := range a.toasts {
+		if t.toast == target {
+			out = append(out, t.message)
+		} else {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) == 0 {
+		a.toasts = nil
+	} else {
+		a.toasts = kept
+	}
+	return out
 }
 
 func (a *App) busyMessage() string {
@@ -979,7 +1031,7 @@ func (a *App) convertPaths(absolute bool) {
 	for _, item := range a.store.Apps {
 		convertItemPaths(item, absolute)
 	}
-	a.save()
+	a.saveSettings()
 	a.refresh()
 }
 
@@ -1000,7 +1052,7 @@ func (a *App) setAlwaysOnTop(on bool) {
 	if a.win != nil {
 		a.win.SetAlwaysOnTop(on)
 	}
-	a.save()
+	a.saveSettings()
 }
 
 // iconImage returns an item's icon, decoded once and kept.

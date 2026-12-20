@@ -45,6 +45,7 @@ type view struct {
 	// window, so switching its page rebuilds only that window and never runs
 	// its tree inside the main window's context.
 	ctx         *ui.Context
+	settingsCtx *ui.Context
 	structRev   *ui.Signal[int]
 	settingsRev *ui.Signal[int]
 
@@ -125,6 +126,12 @@ type view struct {
 	keyFocus   *ui.Signal[cellRef]
 	dragMark   *ui.Signal[dropMark]
 	dragSource *ui.Signal[cellRef]
+
+	// itemTip is the item-name tooltip the pointer rests on, shown in a layer
+	// of the view's own rather than MyGo's: a tooltip layer takes Escape to
+	// dismiss itself, while Escape here belongs to the launcher (escapeMain).
+	itemTip       *ui.Signal[itemTipState]
+	itemTipCancel func()
 
 	// active is the page the window shows: every page is mounted and each shows
 	// while it is the one, so turning a page is a write and not a build.
@@ -326,6 +333,7 @@ func newView(app *App) *view {
 		keyFocus:          ui.NewSignal(cellRef{}),
 		dragMark:          ui.NewSignal(dropMark{}),
 		dragSource:        ui.NewSignal(cellRef{}),
+		itemTip:           ui.NewSignal(itemTipState{}),
 		active:            ui.NewSignal(""),
 		touch:             ui.NewSignal(touchNow{}),
 		chipOver:          ui.NewSignal(""),
@@ -615,9 +623,20 @@ func (v *view) showBusy() {
 	v.busy = v.app.busyMessage()
 }
 
-// flushToasts shows the toasts goroutines queued, as a posted event handler.
+// flushToasts shows the toasts goroutines queued for the main window, as a
+// posted event handler.
 func (v *view) flushToasts() {
-	toasts := v.app.takeToasts()
+	v.showToasts(toastMain)
+}
+
+// flushSettingsToasts shows the toasts queued for the settings window in that
+// window's own context.
+func (v *view) flushSettingsToasts() {
+	v.showToasts(toastSettings)
+}
+
+func (v *view) showToasts(target toastTarget) {
+	toasts := v.app.takeToasts(target)
 	if len(toasts) == 0 {
 		return
 	}

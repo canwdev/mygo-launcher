@@ -75,10 +75,14 @@ func TestViewSettingsKeepsOpenAtLoginOnFailure(t *testing.T) {
 	if !v.openAtLogin || !v.openAtLoginOn.Peek() {
 		t.Fatal("a refused change must leave the switch on")
 	}
-	// The toast shows in the launcher's window, which is where messages are
-	// drawn: the settings' window only changes what the launcher holds.
+	// The toast raised by a settings action shows in the settings window, not
+	// over the launcher behind it.
+	settings.Frame()
+	if !settings.HasText("Cannot change the start-at-login setting") {
+		t.Fatalf("the toast must show in the settings window, texts %q", settings.Texts())
+	}
 	tt.Frame()
-	if !tt.HasText("Cannot change the start-at-login setting") {
-		t.Fatalf("the toast must say why, texts %q", tt.Texts())
+	if tt.HasText("Cannot change the start-at-login setting") {
+		t.Fatalf("the settings toast must not show in the main window, texts %q", tt.Texts())
 	}
 }

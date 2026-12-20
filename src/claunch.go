@@ -586,7 +586,7 @@ func (a *App) addCLaunchImport(imp cLaunchImport) (first string, tabs, items int
 		items += len(tab.Items)
 	}
 	if tabs > 0 {
-		a.save()
+		a.saveSettings()
 	}
 	return first, tabs, items
 }

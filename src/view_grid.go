@@ -160,8 +160,7 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		s.Height(m.cellHeight), s.Radius(8), s.Gap(cellGap),
 		s.Align(s.Center), s.Justify(s.Start),
 		s.Cursor(s.CursorPointer),
-	).Role(ui.RoleListItem)
-	card.Tooltip(item.Name)
+	).Role(ui.RoleListItem).Description(item.Name)
 	// The search result's moment's highlight, and a running process' tint,
 	// are read by the card's background: locating an item changes no structure.
 	located := p.accent.Alpha(0.12)
@@ -197,14 +196,22 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 	card.OnHover(func(in bool) {
 		if in {
 			v.pointerOn(key)
+			v.armItemTip(key, item.Name)
 			return
 		}
 		v.pointerOff(key)
+		v.hideItemTip(key)
+	})
+	card.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress {
+			v.hideItemTip(key)
+		}
 	})
 	card.Drag(dragItem{guid: item.GUID, slot: index, tab: tab.GUID})
 	card.OnDragging(func(on bool) {
 		if on {
 			v.dragSource.Set(key)
+			v.hideItemTip(key)
 			return
 		}
 		if v.dragSource.Peek() == key {
@@ -232,6 +239,7 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		v.dropDragged(dragged, tab, at_, copyItem)
 	})
 	card.OnClick(func() {
+		v.hideItemTip(key)
 		// A click runs the item; a running one asks before it stops. A folder
 		// lists its contents instead, in a panel centered on the pointer.
 		dir := folderOfItem(item)
@@ -310,6 +318,7 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 
 		v.dropLines(key, p)
 	})
+	v.itemTooltip(card, key, item.Name, p)
 }
 
 // pointerOn records that the pointer rests on a cell, and lets it choose: what a

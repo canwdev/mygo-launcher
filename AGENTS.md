@@ -244,7 +244,9 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - 条目字母按**槽位下标**分配（`itemKeyKeys` 依次 QWERTYUIOPASDFGHJKLZXCVBNM），空白也占字母，
   超过 26 个槽位没有字母；字母只选择、不启动。
 - Tooltip：搜索/设置显示 `搜索 (Ctrl+F)`、`设置 (Ctrl+,)`，加速键是字面量（`searchAccelerator`、
-  `settingsAccelerator`）不进文案；条目只显示名称。
+  `settingsAccelerator`）不进文案；条目只显示名称。条目的名称 Tooltip 由 `view_tooltip.go`
+  自己画（`itemTip` + `AttachTo` 层）：MyGo 的 tooltip 层带 `layerEscape`，会先吞掉 Esc 而不是走
+  `escapeMain`，所以卡片上不要改回 `card.Tooltip(...)`。
 
 ### 拖放
 
@@ -331,6 +333,8 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 
 - `src/view_settings.go`：`openSettings` 首次创建、之后只显示并聚焦；独立窗口 780×640（最小
   640×420），`StateKey: "settings-sections"`，无最大/最小化，标题「设置 - <标题>」。
+  设置窗口注册 `Cmd+W` 与 Esc 关闭（`closeSettingsWindow`）；对话框、弹出层等子层先被 MyGo 的
+  `layerEscape` 收走，有子层时 Esc 只关子层。
 - 左侧 180 DIP 导航 + 右侧内容页，当前页存在 `view.settingsPage`。`app.win` 为 nil 时
   `openSettings` 返回，测试用 `ui.NewTester(v.settingsView, 780, 640)` + `openSettingsPage`。
 - **每一页的滚动位置存在 `view.settingsScroll`**（按页 id，`settingsScrollOf`）：这一页会因为
@@ -419,9 +423,10 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
   旁。旧版留在安装目录的数据由 `migrateDataDir` 首次启动迁走，卸载器默认保留用户数据。
 - 内容：`go-launcher-data.json`（store：`version` / `apps` / `categories` / `settings`）、
   `ui-state.json`（窗口偏好）、`window-state.json`（两个窗口的几何）、`cached-icons/`、
-  `custom-icons/`、`crash.log`（崩溃与卡死日志）。
+  `custom-icons/`、`crash-YYYYMMDD-HHMMSS.log`（仅崩溃或卡死时留下）。
 - **崩溃日志**（`src/crash_log.go`）：`WhenReady` 里调用 `installCrashLog`，用
-  `debug.SetCrashOutput` 指向数据目录的 `crash.log`，覆盖 MyGo 默认的用户日志目录（dev 也会写）；
+  `debug.SetCrashOutput` 指向本次运行的数据目录 `crash-YYYYMMDD-HHMMSS.log`，覆盖 MyGo 默认的用户日志目录（dev 也会写）；
+  正常退出时 `discardEmptyCrashLog` 删掉空文件，只有崩溃或卡死写入过内容才保留；
   未处理 panic / 致命错误由 Go 运行时追加。主窗口卡死由 `startHangWatch` 每 2 秒用
   `IsHungAppWindow` 轮询本进程窗口，连续 3 次（约 6 秒）才判定，写时间戳、版本和全部 goroutine
   栈，同一次卡死只写一次；文件超过 1 MB 时清空后留下新的一份。

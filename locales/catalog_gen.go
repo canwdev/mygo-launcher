@@ -490,18 +490,6 @@ func (msgs Messages) ShortcutNeedsModifier() string {
 	return Catalog.Format(msgs.locale, "shortcutNeedsModifier", nil)
 }
 
-// ShortcutKeyUnsupported says "This key cannot be used"
-// in the language the app shows.
-func ShortcutKeyUnsupported() string {
-	return i18n.Say(func(l string) string { return In(l).ShortcutKeyUnsupported() })
-}
-
-// ShortcutKeyUnsupported says "This key cannot be used"
-// in the language of msgs.
-func (msgs Messages) ShortcutKeyUnsupported() string {
-	return Catalog.Format(msgs.locale, "shortcutKeyUnsupported", nil)
-}
-
 // ShortcutUnavailable says "Cannot register {shortcut}"
 // in the language the app shows.
 func ShortcutUnavailable(shortcut string) string {

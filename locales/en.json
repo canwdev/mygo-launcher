@@ -38,7 +38,6 @@
   "shortcutUnset": "Not set",
   "shortcutRecording": "Press a shortcut…",
   "shortcutNeedsModifier": "Include Ctrl, Alt or Win (or use F1–F12)",
-  "shortcutKeyUnsupported": "This key cannot be used",
   "shortcutUnavailable": "Cannot register {shortcut}",
   "noFilesTitle": "No files added yet",
   "noFilesHint": "Click + to pick files or create an item, or drop files here",

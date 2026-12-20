@@ -383,8 +383,8 @@ func (v *view) batchUpdateIcons() {
 				}
 				item.Icon = r.icon
 			}
-			v.app.save()
-			v.app.notify(v.msgs().UpdatedIcons(len(results)))
+			v.app.saveSettings()
+			v.app.notifySettings(v.msgs().UpdatedIcons(len(results)))
 		})
 	}()
 }
@@ -423,7 +423,7 @@ func (v *view) checkAvailability() {
 			v.app.setBusy("")
 			v.app.missing = missing
 			v.app.refresh()
-			v.app.notify(v.msgs().AvailabilityChecked(len(missing)))
+			v.app.notifySettings(v.msgs().AvailabilityChecked(len(missing)))
 		})
 	}
 	if v.app.win == nil {
@@ -440,14 +440,17 @@ func (v *view) convertPaths(absolute bool) {
 	v.app.convertPaths(absolute)
 	v.app.setBusy("")
 	if absolute {
-		v.app.notify(m.ConvertedToAbsolute())
+		v.app.notifySettings(m.ConvertedToAbsolute())
 	} else {
-		v.app.notify(m.ConvertedToRelative())
+		v.app.notifySettings(m.ConvertedToRelative())
 	}
 }
 
 // refreshData applies an edit made by hand and says so, as "Refresh" does.
 func (v *view) refreshData() {
-	v.app.handleStoreFileEvent()
-	v.app.notify(v.msgs().DataRefreshed())
+	if msg := v.app.storeFileEventMessage(); msg != "" {
+		v.app.notifySettings(msg)
+	}
+	v.app.refresh()
+	v.app.notifySettings(v.msgs().DataRefreshed())
 }

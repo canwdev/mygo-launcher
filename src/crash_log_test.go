@@ -3,12 +3,14 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
-// TestCrashLogLivesInDataDir 验证崩溃输出指向数据目录里的 crash.log，并写入启动
-// 标记；测试替换掉 debug.SetCrashOutput，不改测试进程自己的崩溃输出。
+// TestCrashLogLivesInDataDir 验证崩溃输出指向数据目录里带时间戳的日志文件，
+// 正常退出时若没有内容则删除该文件，不留下空的崩溃日志。
 func TestCrashLogLivesInDataDir(t *testing.T) {
 	newTestApp(t)
 	old := setCrashOutput
@@ -28,22 +30,55 @@ func TestCrashLogLivesInDataDir(t *testing.T) {
 	if !called {
 		t.Fatal("installCrashLog must hand the file to debug.SetCrashOutput")
 	}
-	want := filepath.Join(dataBase(), dataDir, crashLogName)
-	if got := crashLogPath(); got != want {
-		t.Fatalf("crash log path = %q, want %q", got, want)
+	path := crashLogPath()
+	dir := filepath.Join(dataBase(), dataDir)
+	if filepath.Dir(path) != dir {
+		t.Fatalf("crash log path = %q, want parent %q", path, dir)
 	}
-	data, err := os.ReadFile(want)
+	name := filepath.Base(path)
+	if !regexp.MustCompile(`^crash-\d{8}-\d{6}\.log$`).MatchString(name) {
+		t.Fatalf("crash log name %q must carry a timestamp", name)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "crash.log")); !os.IsNotExist(err) {
+		t.Fatalf("the old fixed crash.log must not be created: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the crash output file must exist while running: %v", err)
+	}
+
+	discardEmptyCrashLog()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("a normal quit must leave no empty crash log, stat: %v", err)
+	}
+}
+
+// TestCrashLogKeepsContent 验证崩溃（或卡死日志）写入后，退出清理不会删掉它。
+func TestCrashLogKeepsContent(t *testing.T) {
+	newTestApp(t)
+	old := setCrashOutput
+	setCrashOutput = func(*os.File) error { return nil }
+	t.Cleanup(func() { setCrashOutput = old })
+
+	if err := installCrashLog(); err != nil {
+		t.Fatalf("installCrashLog: %v", err)
+	}
+	path := crashLogPath()
+	if err := writeHangLog(path, "window not responding"); err != nil {
+		t.Fatalf("writeHangLog: %v", err)
+	}
+	discardEmptyCrashLog()
+	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read crash log: %v", err)
+		t.Fatalf("a crash log with a report must stay: %v", err)
 	}
-	if !strings.Contains(string(data), "MyGo Launcher "+appVersion+" started") {
-		t.Fatalf("the crash log must carry a start marker, got %q", data)
+	if !strings.Contains(string(data), "HANG: window not responding") {
+		t.Fatalf("the report must stay intact, got %q", data)
 	}
 }
 
 // TestWriteHangLog 验证卡死日志带时间、原因与 goroutine 栈，并追加到同一个文件。
 func TestWriteHangLog(t *testing.T) {
-	path := filepath.Join(t.TempDir(), dataDir, crashLogName)
+	path := filepath.Join(t.TempDir(), dataDir, crashLogName(time.Now()))
 	if err := writeHangLog(path, "window not responding"); err != nil {
 		t.Fatalf("writeHangLog: %v", err)
 	}

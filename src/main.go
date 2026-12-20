@@ -95,7 +95,10 @@ func main() {
 			}
 		})
 		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { app.quitting = true })
-		mygo.App.OnQuit(v.destroyTray)
+		mygo.App.OnQuit(func() {
+			v.destroyTray()
+			discardEmptyCrashLog()
+		})
 		// Where this launch opens: --position, or the place the preference names.
 		place := v.startupPlace(opts)
 		// A silent launch, at login or by --silent, stays in the background.

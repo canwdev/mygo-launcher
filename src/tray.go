@@ -190,7 +190,7 @@ func (a *App) hideWindow() {
 // background setting there is no tray to open its window from.
 func (v *view) setBackgroundOnClose(on bool) {
 	v.app.store.Settings.BackgroundOnClose = on
-	v.app.save()
+	v.app.saveSettings()
 	if !on && v.prefs.TrayOnly {
 		v.setTrayOnly(false)
 	}

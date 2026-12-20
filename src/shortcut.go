@@ -64,7 +64,7 @@ func (v *view) applyShortcut(acc string) error {
 // refused one stays out of the preferences and says why in the row.
 func (v *view) changeShortcut(acc string) {
 	if err := v.applyShortcut(acc); err != nil {
-		v.app.notify(v.msgs().ShortcutUnavailable(shortcutLabel(acc)))
+		v.app.notifySettings(v.msgs().ShortcutUnavailable(shortcutLabel(acc)))
 		return
 	}
 	v.prefs.Shortcut = acc
@@ -123,10 +123,8 @@ func (v *view) captureShortcut(k ui.KeyEvent) bool {
 	}
 	acc, ok := shortcutAccelerator(k.Mods, k.Key)
 	if !ok {
-		if _, supported := shortcutKeyNames[k.Key]; !supported {
-			v.app.notify(v.msgs().ShortcutKeyUnsupported())
-		} else {
-			v.app.notify(v.msgs().ShortcutNeedsModifier())
+		if _, supported := shortcutKeyNames[k.Key]; supported {
+			v.app.notifySettings(v.msgs().ShortcutNeedsModifier())
 		}
 		return true
 	}
