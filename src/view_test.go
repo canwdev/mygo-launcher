@@ -1266,7 +1266,7 @@ func TestViewSettingsShowsItsChoices(t *testing.T) {
 		{"Appearance", []string{"Language", "Theme", "Accent color", "Program icon"}},
 		{"Behavior", []string{"Timer", "Always on top", "Keep running in the tray"}},
 		{"Data", []string{"Paths", "Absolute paths for new items", "Data", "Data directory", filepath.Join(absBase, dataDir)}},
-		{"About", []string{"Version " + appVersion, "GitHub"}},
+		{"About", []string{"Version " + appVersion, "mygo v" + mygo.Version, "GitHub"}},
 	}
 	for _, page := range pages {
 		openSettingsPage(t, settings, page.name)

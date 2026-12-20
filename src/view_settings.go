@@ -571,6 +571,7 @@ func (v *view) settingsAbout(m locales.Messages, group settingsGroup, row settin
 			})
 		}
 		ui.Row().Style(style.Padding(8, 14), style.Gap(8), style.Justify(style.End), style.MinHeight(42)).Children(func() {
+			ui.Text("mygo v"+mygo.Version).Style(style.Grow(1), style.FontSize(11.5), style.TextColor(p.muted), style.LineHeight(1.35))
 			if mygo.IsDev() {
 				ui.Button("crash").OnClick(func() {
 					simulateCrash()

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"image"
 	"image/png"
 	"testing"
 
@@ -72,11 +71,11 @@ func TestAppIconFollowsDarkAppearance(t *testing.T) {
 	if light == nil || dark == nil {
 		t.Fatal("the icon assets must compose")
 	}
-	lr, lg, lb, _ := light.At(40, 40).RGBA()
+	lr, lg, lb, _ := light.At(100, 256).RGBA()
 	if lr>>8 < 250 || lg>>8 < 250 || lb>>8 < 250 {
 		t.Fatalf("the light icon must keep a white background, got %d,%d,%d", lr>>8, lg>>8, lb>>8)
 	}
-	dr, dg, db, da := dark.At(40, 40).RGBA()
+	dr, dg, db, da := dark.At(100, 256).RGBA()
 	if da>>8 < 250 || dr>>8 > 60 || dg>>8 > 60 || db>>8 > 60 {
 		t.Fatalf("the dark icon must have a dark background, got %d,%d,%d a=%d", dr>>8, dg>>8, db>>8, da>>8)
 	}
