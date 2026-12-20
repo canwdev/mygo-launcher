@@ -62,7 +62,7 @@ func (v *view) openSettings() {
 		v.settingsCtx = nil
 		v.shortcutRecording.Set(false)
 	})
-	v.updateAppIcons() // the settings window carries the gear badge
+	v.updateAppIcons() // the settings window shares the app icon
 }
 
 // settingsRow adds a row to a settings card: what it is, what it means, and

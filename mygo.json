@@ -9,8 +9,7 @@
     "icon.svg",
     "icon-base.png",
     "icon-base-dark.png",
-    "icon-accent.png",
-    "icon-gear.png"
+    "icon-accent.png"
   ],
   "i18n": {
     "dir": "locales",

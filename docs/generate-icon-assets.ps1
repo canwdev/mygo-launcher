@@ -1,9 +1,9 @@
 <# .SYNOPSIS
     Regenerates the runtime icon parts from resources/icon.svg:
     icon-base.png and icon-base-dark.png (the rounded background for the light
-    and dark appearance), icon-accent.png (accent mask, with the 16% arrow kept
-    translucent) and icon-gear.png (the settings badge, a white mask the app
-    tints). Requires Chrome or Edge, as generate-icon.ps1 does.
+    and dark appearance) and icon-accent.png (accent mask, with the background
+    Go wordmark kept translucent). Requires Chrome or Edge, as
+    generate-icon.ps1 does.
 
     The SVGs render on a transparent page: headless screenshots keep their
     alpha, so the masks need no background keying.
@@ -47,29 +47,25 @@ function Render-Svg([string]$svgText, [int]$size, [string]$outPng) {
 
 $iconSvg = Get-Content 'resources\icon.svg' -Raw
 $baseSvg = @'
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect x="1.5" y="1.5" width="509" height="509" rx="112" fill="#ffffff"/>
-  <rect x="1.5" y="1.5" width="509" height="509" rx="112" fill="none" stroke="#e6e8ea" stroke-width="3"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+  <defs>
+    <linearGradient id="tile" x1="16" y1="16" x2="240" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E5E9EF"/>
+      <stop offset="1" stop-color="#C6CFDC"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="27" fill="url(#tile)"/>
+  <rect x="28" y="28" width="200" height="200" rx="15" fill="#FFFFFF"/>
 </svg>
 '@
 $baseDarkSvg = @'
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect x="1.5" y="1.5" width="509" height="509" rx="112" fill="#1c1c1f"/>
-  <rect x="1.5" y="1.5" width="509" height="509" rx="112" fill="none" stroke="#3a3a3e" stroke-width="3"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+  <rect x="16" y="16" width="224" height="224" rx="27" fill="#3a3a3e"/>
+  <rect x="28" y="28" width="200" height="200" rx="15" fill="#1c1c1f"/>
 </svg>
 '@
-$accentSvg = $iconSvg -replace '(?m)^\s*<rect[^>]*fill="#ffffff"[^>]*/>\s*$', '' -replace '(?m)^\s*<rect[^>]*fill="none"[^>]*/>\s*$', '' -replace 'fill="#00abf2"', 'fill="#ffffff"'
-$gearSvg = @'
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <g transform="translate(52 52) scale(6.3333)" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
-    <circle cx="12" cy="12" r="3"/>
-  </g>
-</svg>
-'@
-
+$accentSvg = $iconSvg -replace '(?m)^\s*<rect[^>]*fill="url\(#tile\)"[^>]*/>\s*$', '' -replace '(?m)^\s*<rect[^>]*fill="#FFFFFF"[^>]*/>\s*$', '' -replace 'fill="#199BDF"', 'fill="#ffffff"' -replace 'stroke="url\(#arrow\)"', 'stroke="#ffffff"'
 Render-Svg $baseSvg 512 'resources\icon-base.png'
 Render-Svg $baseDarkSvg 512 'resources\icon-base-dark.png'
 Render-Svg $accentSvg 512 'resources\icon-accent.png'
-Render-Svg $gearSvg 256 'resources\icon-gear.png'
 "done"

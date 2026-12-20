@@ -302,8 +302,8 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 
 ### 应用图标
 
-`src/app_icon.go` 用 `resources/` 里的四张图（浅色底、暗色底、强调色遮罩、齿轮遮罩）按当前
-强调色合成主窗口 256px、托盘 64px 的图标，设置窗口叠齿轮。更新时机：启动、强调色变化（180ms
+`src/app_icon.go` 用 `resources/` 里的三张图（浅色底、暗色底、强调色遮罩）按当前
+强调色合成主窗口与设置窗口 256px、托盘 64px 的图标。更新时机：启动、强调色变化（180ms
 去抖）、主题切换、系统外观变化、打开设置窗口。改了 `icon.svg` 要跑
 `docs/generate-icon-assets.ps1` 和 `generate-icon.ps1`。
 

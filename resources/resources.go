@@ -15,14 +15,8 @@ var IconBasePNG []byte
 //go:embed icon-base-dark.png
 var IconBaseDarkPNG []byte
 
-// IconAccentPNG is a white mask of the icon's accent shapes, the translucent
-// arrow included, which the app tints with the accent color.
+// IconAccentPNG is a white mask of the icon's accent shapes, the background
+// Go wordmark included, which the app tints with the accent color.
 //
 //go:embed icon-accent.png
 var IconAccentPNG []byte
-
-// IconGearPNG is the settings window's gear badge, a white mask on a
-// transparent background that the app tints for the appearance.
-//
-//go:embed icon-gear.png
-var IconGearPNG []byte

@@ -1,5 +1,7 @@
 # MyGo Launcher
 
+<img src="resources/icon.png" alt="MyGo Launcher icon" width="96" height="96" />
+
 A portable Windows desktop launcher written in Go with the native UI of [MyGo](https://github.com/egoist/mygo) — no WebView.
 
 [简体中文](README.md) | **English**

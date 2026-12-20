@@ -23,18 +23,12 @@ const (
 	// Windows scales them to the taskbar and title bar.
 	windowIconPx = 256
 	trayIconPx   = 64
-
-	// gearBadgePx and gearMarginPx place the settings gear in the 512 pixel
-	// icon the assets are drawn at.
-	gearBadgePx  = 200
-	gearMarginPx = 16
 )
 
 // iconAssets are the parts the app icons are drawn from: the light and the
-// dark background, the accent shapes, and the gear badge of the settings
-// window.
+// dark background and the accent shapes.
 type iconAssets struct {
-	base, baseDark, accent, gear *image.NRGBA
+	base, baseDark, accent *image.NRGBA
 }
 
 var (
@@ -42,19 +36,11 @@ var (
 	iconsParts iconAssets
 )
 
-// gearInk is the gear badge's stroke: dark on the light background, light on
-// the dark one.
-var (
-	gearInkLight = s.Hex("#1d1d1f")
-	gearInkDark  = s.Hex("#f5f5f7")
-)
-
 func loadIconAssets() iconAssets {
 	iconsOnce.Do(func() {
 		iconsParts.base = decodeIconPNG(resources.IconBasePNG)
 		iconsParts.baseDark = decodeIconPNG(resources.IconBaseDarkPNG)
 		iconsParts.accent = decodeIconPNG(resources.IconAccentPNG)
-		iconsParts.gear = decodeIconPNG(resources.IconGearPNG)
 	})
 	return iconsParts
 }
@@ -88,10 +74,9 @@ func tintMask(mask *image.NRGBA, c s.Color) *image.NRGBA {
 }
 
 // appIcon draws the app's icon in accent at the assets' size, on the light or
-// the dark background, with the settings gear in the corner when gear is
-// true. The accent mask keeps the arrow's own translucency, so it stays a tint
-// of the background rather than a solid shape.
-func appIcon(accent s.Color, dark, gear bool) *image.NRGBA {
+// the dark background. The accent mask keeps the background Go wordmark's own
+// translucency, so it stays a pale tint of the accent rather than a solid shape.
+func appIcon(accent s.Color, dark bool) *image.NRGBA {
 	parts := loadIconAssets()
 	base := parts.base
 	if dark {
@@ -103,25 +88,6 @@ func appIcon(accent s.Color, dark, gear bool) *image.NRGBA {
 	dst := image.NewNRGBA(base.Bounds())
 	copy(dst.Pix, base.Pix)
 	draw.Draw(dst, dst.Bounds(), tintMask(parts.accent, accent), image.Point{}, draw.Over)
-
-	if gear {
-		ink := gearInkLight
-		if dark {
-			ink = gearInkDark
-		}
-		mask := tintMask(parts.gear, ink)
-		badge := image.NewNRGBA(image.Rect(0, 0, gearBadgePx, gearBadgePx))
-		xdraw.CatmullRom.Scale(badge, badge.Bounds(), mask, mask.Bounds(), draw.Over, nil)
-		x := dst.Bounds().Dx() - gearBadgePx - gearMarginPx
-		y := dst.Bounds().Dy() - gearBadgePx - gearMarginPx
-		draw.Draw(dst, image.Rect(x, y, x+gearBadgePx, y+gearBadgePx), badge, image.Point{}, draw.Over)
-		// The badge may reach past the rounded corner: clip it to the icon.
-		for i := 3; i < len(dst.Pix); i += 4 {
-			if base.Pix[i] == 0 {
-				dst.Pix[i] = 0
-			}
-		}
-	}
 	return dst
 }
 
@@ -184,49 +150,16 @@ func (v *view) customAppIcon() *image.NRGBA {
 }
 
 // appIconFor draws the icon the windows keep: the user's picture when one is
-// chosen, otherwise the icon of the accent color. A window of the settings
-// always carries the gear, whichever icon it is.
-func (v *view) appIconFor(gear bool) *image.NRGBA {
-	return v.appIconForDark(gear, v.iconDark())
+// chosen, otherwise the icon of the accent color.
+func (v *view) appIconFor() *image.NRGBA {
+	return v.appIconForDark(v.iconDark())
 }
 
-func (v *view) appIconForDark(gear, dark bool) *image.NRGBA {
+func (v *view) appIconForDark(dark bool) *image.NRGBA {
 	if custom := v.customAppIcon(); custom != nil {
-		if gear {
-			return gearIcon(custom, dark)
-		}
 		return custom
 	}
-	return appIcon(accentColor(v.prefs.Accent, dark), dark, gear)
-}
-
-// gearIcon puts the settings badge in the corner of src, at a size that
-// follows the picture's.
-func gearIcon(src *image.NRGBA, dark bool) *image.NRGBA {
-	parts := loadIconAssets()
-	if src.Bounds().Empty() || parts.gear.Bounds().Empty() {
-		return src
-	}
-	side := src.Bounds().Dx()
-	badgePx := max(1, side*gearBadgePx/512)
-	margin := max(1, side*gearMarginPx/512)
-	ink := gearInkLight
-	if dark {
-		ink = gearInkDark
-	}
-	mask := tintMask(parts.gear, ink)
-	badge := image.NewNRGBA(image.Rect(0, 0, badgePx, badgePx))
-	xdraw.CatmullRom.Scale(badge, badge.Bounds(), mask, mask.Bounds(), draw.Over, nil)
-	dst := image.NewNRGBA(src.Bounds())
-	copy(dst.Pix, src.Pix)
-	x, y := side-badgePx-margin, side-badgePx-margin
-	draw.Draw(dst, image.Rect(x, y, x+badgePx, y+badgePx), badge, image.Point{}, draw.Over)
-	for i := 3; i < len(dst.Pix); i += 4 {
-		if src.Pix[i] == 0 {
-			dst.Pix[i] = 0
-		}
-	}
-	return dst
+	return appIcon(accentColor(v.prefs.Accent, dark), dark)
 }
 
 // updateAppIcons redraws the window, the settings window and the tray in the
@@ -235,12 +168,12 @@ func (v *view) updateAppIcons() {
 	if v.app.win == nil {
 		return // not ready, or a test: there is no icon to set
 	}
-	plain := v.appIconFor(false)
+	plain := v.appIconFor()
 	if data := encodeIcon(plain, windowIconPx); data != nil {
 		_ = v.app.win.SetIcon(data)
 	}
 	if w := v.app.settingsWin; w != nil {
-		if data := encodeIcon(v.appIconFor(true), windowIconPx); data != nil {
+		if data := encodeIcon(plain, windowIconPx); data != nil {
 			_ = w.SetIcon(data)
 		}
 	}
@@ -253,7 +186,7 @@ func (v *view) updateAppIcons() {
 
 // trayIcon is the tray's icon in the accent color, or the chosen program icon.
 func (v *view) trayIcon() []byte {
-	return encodeIcon(v.appIconFor(false), trayIconPx)
+	return encodeIcon(v.appIconFor(), trayIconPx)
 }
 
 // aboutIconImage is the app's icon in the appearance the settings window
@@ -264,7 +197,7 @@ func (v *view) aboutIconImage() ui.ImageSource {
 	if v.aboutIcon != nil && v.aboutIconKey == key {
 		return v.aboutIcon
 	}
-	src := v.appIconForDark(false, v.pal.dark)
+	src := v.appIconForDark(v.pal.dark)
 	if src == nil {
 		return nil
 	}

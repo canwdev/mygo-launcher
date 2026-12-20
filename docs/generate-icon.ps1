@@ -91,8 +91,9 @@ if (-not $seen) {
     throw "SVG -> PNG 渲染失败：未生成 $renderTmp"
 }
 
-# 品红色键控：红≈255 且 蓝≈255 的像素，其 alpha = 绿色分量
-# （品红底 -> alpha=0 透明；白色矩形 -> alpha=255 不透明；边缘混合 -> 半透明）
+# 品红色键控：R、B 同时高于 G 的像素是品红底的混合，按 (R-G + B-G)/510
+# 反推出 alpha，再解混出前景色（品红底 -> alpha=0 透明；白色矩形与浅灰描边
+# -> alpha=255 不透明；边缘混合 -> 半透明且不残留洋红边）。
 # 关键：先画进 Format32bppArgb 的新位图再键控保存——直接对 24bpp 源位图
 # LockBits 成 32bpp 只是临时视图，Save(Png) 仍按 24bpp 编码会丢 alpha。
 Add-Type -AssemblyName System.Drawing
@@ -112,10 +113,22 @@ for ($y = 0; $y -lt $bmp.Height; $y++) {
     for ($x = 0; $x -lt $bmp.Width; $x++) {
         $i = $row + $x * 4   # 32bppArgb: B,G,R,A
         $B = $bytes[$i]; $G = $bytes[$i + 1]; $R = $bytes[$i + 2]
-        if ($R -gt 248 -and $B -gt 248) {
-            $a = $G
-            if ($a -gt 255) { $a = 255 }
-            $bytes[$i] = 255; $bytes[$i + 1] = 255; $bytes[$i + 2] = 255; $bytes[$i + 3] = $a
+        $dR = $R - $G; $dB = $B - $G
+        if ($dR -gt 0 -and $dB -gt 0) {
+            $a = 1.0 - ($dR + $dB) / 510.0
+            if ($a -le 0.004) {
+                $bytes[$i] = 0; $bytes[$i + 1] = 0; $bytes[$i + 2] = 0; $bytes[$i + 3] = 0
+            } else {
+                if ($a -gt 1) { $a = 1.0 }
+                $inv = 1.0 - $a
+                $fr = ($R - 255.0 * $inv) / $a
+                $fg = $G / $a
+                $fb = ($B - 255.0 * $inv) / $a
+                if ($fr -lt 0) { $fr = 0 } elseif ($fr -gt 255) { $fr = 255 }
+                if ($fg -lt 0) { $fg = 0 } elseif ($fg -gt 255) { $fg = 255 }
+                if ($fb -lt 0) { $fb = 0 } elseif ($fb -gt 255) { $fb = 255 }
+                $bytes[$i] = [byte]$fb; $bytes[$i + 1] = [byte]$fg; $bytes[$i + 2] = [byte]$fr; $bytes[$i + 3] = [byte][math]::Round($a * 255)
+            }
         } else {
             $bytes[$i + 3] = 255
         }

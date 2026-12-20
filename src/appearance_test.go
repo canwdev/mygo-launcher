@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"image"
 	"image/color"
 	"image/png"
@@ -143,9 +142,8 @@ func TestPruneKeepsCustomIconsWhenPrefsUnreadable(t *testing.T) {
 	}
 }
 
-// TestCustomAppIconSquaresAndGears 验证自定义程序图标补成正方形，设置窗口的
-// 齿轮角标确实画了上去。
-func TestCustomAppIconSquaresAndGears(t *testing.T) {
+// TestCustomAppIconSquares 验证自定义程序图标补成正方形。
+func TestCustomAppIconSquares(t *testing.T) {
 	app := newTestApp(t)
 	v := newView(app)
 	src := filepath.Join(absBase, "logo.png")
@@ -165,11 +163,6 @@ func TestCustomAppIconSquaresAndGears(t *testing.T) {
 	}
 	if b := custom.Bounds(); b.Dx() != b.Dy() || b.Dx() != 16 {
 		t.Fatalf("the icon must be square and keep its size, got %v", b)
-	}
-	plain := v.appIconForDark(false, false)
-	geared := v.appIconForDark(true, false)
-	if bytes.Equal(plain.Pix, geared.Pix) {
-		t.Fatal("the settings window icon must carry the gear")
 	}
 }
 

@@ -1,5 +1,7 @@
 # MyGo Launcher
 
+<img src="resources/icon.png" alt="MyGo Launcher 图标" width="96" height="96" />
+
 用 Go 和 [MyGo](https://github.com/egoist/mygo) 写的 Windows 便携式桌面启动器，原生界面，无 WebView。
 
 **简体中文** | [English](README-en.md)
