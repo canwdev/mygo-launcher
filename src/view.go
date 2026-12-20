@@ -133,6 +133,15 @@ type view struct {
 	itemTip       *ui.Signal[itemTipState]
 	itemTipCancel func()
 
+	// headerTip is the top bar's self-drawn tooltip: the window icon's title
+	// and the right-hand icons' labels, shown on hover. It is a view-owned
+	// signal so the layer stays out of MyGo's tooltip layer and Escape keeps
+	// working; headerTipHover is the element the pointer rests on, so a timer
+	// armed before the pointer left does not show it.
+	headerTip       *ui.Signal[headerTipState]
+	headerTipCancel func()
+	headerTipHover  string
+
 	// active is the page the window shows: every page is mounted and each shows
 	// while it is the one, so turning a page is a write and not a build.
 	// prefs.ActiveTab is its mirror, for the store and for what the page is
@@ -334,6 +343,7 @@ func newView(app *App) *view {
 		dragMark:          ui.NewSignal(dropMark{}),
 		dragSource:        ui.NewSignal(cellRef{}),
 		itemTip:           ui.NewSignal(itemTipState{}),
+		headerTip:         ui.NewSignal(headerTipState{}),
 		active:            ui.NewSignal(""),
 		touch:             ui.NewSignal(touchNow{}),
 		chipOver:          ui.NewSignal(""),
@@ -507,6 +517,11 @@ func (v *view) build() {
 	// The material paints behind the whole window: the top bar shows it as it
 	// is, and the content below it lays the palette's tint over its own area.
 	c.Root().Style(s.Background(v.surface(p.bg)))
+	if v.prefs.CustomWindowFrame {
+		c.Root().DrawOver(drawFrameBorder(p))
+	} else {
+		c.Root().DrawOver(nil)
+	}
 
 	page := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 	// The whole window takes the wheel and the pointer: the wheel turns pages,

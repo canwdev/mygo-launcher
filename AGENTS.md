@@ -142,6 +142,36 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   `ui.DialogBase`，只是面板画调色板底色。设置窗口的对话框仍可直接用 `ui.Modal`（那边没有材质）。
 - 设置窗口不参与（单独创建，没有材质），调色板按 `material=false` 应用。
 
+### 自绘窗口边框
+
+设置 → 外观的「自绘窗口边框」（`ui-state.json` 的 `custom_window_frame`，默认开启，无
+`omitempty`，所以关掉必须显式写 `false`）让主窗口和设置窗口使用 `mygo.TitleBarHidden` +
+`mygo.WindowOptions.HideWindowButtons`，由视图自己画标题栏、最小化 / 关闭按钮以及窗口外框
+（`src/window_frame.go`）。窗口选项只在创建时读取，所以开关一动就 `relaunchApp()`；
+`applyWindowFrame` 同时用于主窗口与设置窗口。
+
+- 主窗口的控制按钮放在顶栏末尾，和左边的搜索按钮一样走 `iconButton`：16 DIP 图标＋16 DIP
+  命中区的圆形按钮（共 32 DIP）、`p.muted` 同色、同样的圆形悬停与按下回弹；关闭按钮不做红色悬停。
+  `navStrip` 计算页面条宽度时要扣掉每个控制按钮的 32 DIP 和各自前面的一个 `headerGap`，顶栏两端
+  内边距仍是 `headerPadX`。没有最大化按钮（双击 `DragWindow` 的顶栏仍可缩放）。
+- 「不在任务栏显示」（`TrayOnly`）时窗口不能最小化，主窗口的自绘控件也只剩关闭；`frameControlCount`、
+  `frameControlsWidth` 与顶栏按钮必须同时按 `TrayOnly` 调整。设置窗口的关闭按钮也用同样的
+  `iconButton`。
+- 自绘标题栏最左边显示窗口图标（`v.aboutIconImage()`，`frameWindowIconBox` 为 24 DIP），
+  图标不设点击事件，只作 `DragWindow` 拖拽把手（`attachHeaderTip` 的 `hideOnPress` 传 `false`，不能给它加 `OnPointer`，否则会标成 clickable 而破坏拖拽）；在标题栏右键会调用 `showWindowSystemMenu` 打开系统菜单（`window_frame_windows.go`：
+  `GetSystemMenu` + `WM_INITMENU` + `TrackPopupMenuEx`，选中的命令以 `WM_SYSCOMMAND` 发回；
+  其他平台是空实现，测试替换这个变量）。右键挂的是 `bar.ContextMenu` 且回调里 `ctx.Post` 打开菜单：
+  不能给标题栏加 `OnPointer`，那会被标成 clickable 而破坏 `DragWindow`；回调返回空菜单，所以不会
+  弹出 MyGo 的菜单。系统菜单按窗口样式禁用最小化/最大化/还原/移动/大小，`TrayOnly` 与设置窗口
+  因此也自动禁用对应项。
+  `navStrip` 的起点与宽度要扣掉它和后面的一个 `headerGap`。窗口图标和顶栏右侧图标（搜索、设置、
+  最小化、关闭）的 Tooltip 都走 `view_tooltip.go` 的自绘 `headerTip` 层（`attachHeaderTip`，
+  悬停 600ms 后出现在下方，无 Escape 处理）；设置窗口标题栏的图标与关闭按钮同样用它。
+- 设置窗口不能最大化 / 最小化，自绘时顶部只加一条可拖动的标题栏（标题 + 关闭按钮），下面仍是原来
+  的侧栏和内容；`settingsTitleBarHeight` 为 42。两个窗口的根节点在有自绘边框时用 `DrawOver`
+  画一圈 1 DIP 的 `p.hairline` 外框，关掉时清掉回调。
+- 无边框/自绘标题栏仍保留 MyGo 的系统阴影、圆角与缩放边缘，`WindowMaterial` 与它兼容。
+
 ### 布局
 
 - store 的 `categories` 在界面叫「页面」，`slots` 里的 `null` 叫「空白」；内部标识符仍是

@@ -506,7 +506,7 @@ func TestSettingsPageKeepsItsScroll(t *testing.T) {
 	settings.Resize(780, 420)
 	settings.Frame()
 
-	settings.Wheel(ui.Point{X: 500, Y: 300}, 0, 300, false, 0)
+	settings.Wheel(ui.Point{X: 500, Y: 300}, 0, 600, false, 0)
 	st := v.settingsScrollOf("appearance")
 	if st.Y() == 0 {
 		t.Fatalf("the page must scroll, Y=%v MaxY=%v", st.Y(), st.MaxY())

@@ -103,7 +103,7 @@ func main() {
 		place := v.startupPlace(opts)
 		// A silent launch, at login or by --silent, stays in the background.
 		startup := startupWindowFor(silent, place)
-		win := mygo.NewWindow(mygo.WindowOptions{
+		winOpts := mygo.WindowOptions{
 			Title:     v.appTitle(),
 			Width:     defaultWindowWidth,
 			Height:    defaultWindowHeight,
@@ -133,7 +133,9 @@ func main() {
 			// window is reached from the tray or the shortcut alone.
 			SkipTaskbar:     v.prefs.TrayOnly,
 			DisableMinimize: v.prefs.TrayOnly,
-		})
+		}
+		applyWindowFrame(&winOpts, v.prefs.CustomWindowFrame, headerHeight)
+		win := mygo.NewWindow(winOpts)
 
 		// The view builds after NewWindow returned, on the main loop's next
 		// turn, so both hold the window by then.

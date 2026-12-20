@@ -58,7 +58,18 @@ func (v *view) header() {
 	if shown {
 		bar.Draw(v.drawBackground)
 	}
+	if v.prefs.CustomWindowFrame {
+		bar.ContextMenu(func(*ui.Menu) {
+			c.Post(func() {
+				v.hideHeaderTip("")
+				showWindowSystemMenu(v.app.win)
+			})
+		})
+	}
 	bar.DragWindow().Children(func() {
+		if v.prefs.CustomWindowFrame {
+			v.windowIcon(c, p, "window-icon", v.appTitle())
+		}
 		// The strip scrolls sideways with its native scroll bar when the
 		// pages do not fit.
 		if v.navScroll == nil {
@@ -80,14 +91,17 @@ func (v *view) header() {
 				})
 			})
 		})
-		iconButton(iconSearch, 16, p.muted, m.Search()).
-			Tooltip(withAccelerator(m.Search(), searchAccelerator)).OnClick(func() {
+		search := iconButton(iconSearch, 16, p.muted, m.Search()).OnClick(func() {
 			v.openSearch()
 		})
-		iconButton(iconGear, 18, p.muted, m.Settings()).
-			Tooltip(withAccelerator(m.Settings(), settingsAccelerator)).OnClick(func() {
+		v.attachHeaderTip(search, c, "search", withAccelerator(m.Search(), searchAccelerator), p, true)
+		settings := iconButton(iconGear, 18, p.muted, m.Settings()).OnClick(func() {
 			v.openSettings()
 		})
+		v.attachHeaderTip(settings, c, "settings", withAccelerator(m.Settings(), settingsAccelerator), p, true)
+		if v.prefs.CustomWindowFrame {
+			v.mainFrameControls(m, p, c)
+		}
 	})
 }
 
@@ -98,13 +112,21 @@ func (v *view) header() {
 // back from an element this frame made.
 func (v *view) navStrip(width float32) {
 	row := headerHeight - headerRule
+	left := float32(headerPadX)
+	if v.prefs.CustomWindowFrame {
+		left += frameWindowIconBox + headerGap
+	}
+	controls := v.frameControlsWidth()
+	// The nav strip, search, settings and every custom control has a gap
+	// between it and the next.
+	gaps := float32(2+v.frameControlCount()) * headerGap
 	v.navRect = ui.Rect{
-		X: headerPadX, Y: (row - navHeight) / 2,
-		W: max(0, width-headerPadX*2-searchButton-settingsButton-headerGap*2),
+		X: left, Y: (row - navHeight) / 2,
+		W: max(0, width-left-headerPadX-searchButton-settingsButton-controls-gaps),
 		H: navHeight,
 	}
 	// The chips sit one after another in the strip, which scrolls under them.
-	x, y := headerPadX-v.navScroll.X(), (row-chipHeight)/2
+	x, y := left-v.navScroll.X(), (row-chipHeight)/2
 	for i := range v.app.store.Categories {
 		tab := &v.app.store.Categories[i]
 		w := v.chipWidth(tab.Name)

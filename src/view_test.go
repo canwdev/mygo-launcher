@@ -894,6 +894,102 @@ func TestViewSettingsTogglesGPU(t *testing.T) {
 	}
 }
 
+// TestViewSettingsTogglesCustomWindowFrame 验证「自绘窗口边框」默认开启，开关写回
+// ui-state.json，并且像背景材质和 GPU 绘制一样需要重启应用才生效。关掉的值必须
+// 写进文件：默认值是布尔真时，omitempty 会让「关」在下次启动时变回「开」。
+func TestViewSettingsTogglesCustomWindowFrame(t *testing.T) {
+	_, v, _ := newTestView(t, 720, 460)
+	if !v.prefs.CustomWindowFrame {
+		t.Fatal("the custom window frame must be on by default")
+	}
+	old := relaunchApp
+	relaunched := 0
+	relaunchApp = func() { relaunched++ }
+	t.Cleanup(func() { relaunchApp = old })
+
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Appearance")
+	if err := settings.Click("Toggle custom window frame"); err != nil {
+		t.Fatalf("toggle custom window frame: %v", err)
+	}
+	if v.prefs.CustomWindowFrame || loadPrefs().CustomWindowFrame {
+		t.Fatal("turning the custom window frame off must be kept")
+	}
+	if relaunched != 1 {
+		t.Fatalf("the app must restart itself once, restarted %d times", relaunched)
+	}
+	if err := settings.Click("Toggle custom window frame"); err != nil {
+		t.Fatalf("toggle custom window frame again: %v", err)
+	}
+	if !v.prefs.CustomWindowFrame || !loadPrefs().CustomWindowFrame {
+		t.Fatal("turning the custom window frame back on must be kept")
+	}
+}
+
+// TestCustomWindowFrameDrawsControls 验证自绘边框的主窗口顶栏画出最小化与关闭
+// 按钮、没有最大化按钮；「不在任务栏显示」时最小化按钮也隐藏。设置窗口也画自己的
+// 标题栏和关闭按钮。
+func TestCustomWindowFrameDrawsControls(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	tt.Frame()
+	for _, name := range []string{"Minimize", "Close"} {
+		if _, ok := tt.Find(name); !ok {
+			t.Fatalf("the custom frame must draw %q, texts %q", name, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("Maximize"); ok {
+		t.Fatalf("the custom frame must not draw a maximize button, texts %q", tt.Texts())
+	}
+
+	v.prefs.TrayOnly = true
+	v.refresh()
+	tt.Frame()
+	if _, ok := tt.Find("Minimize"); ok {
+		t.Fatalf("tray-only mode must hide the minimize button, texts %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Close"); !ok {
+		t.Fatalf("tray-only mode must still draw close, texts %q", tt.Texts())
+	}
+
+	settings := newTestSettings(t, v)
+	settings.Frame()
+	if !settings.HasText("Settings - " + appName) {
+		t.Fatalf("the settings title bar must show the window title, texts %q", settings.Texts())
+	}
+	if _, ok := settings.Find("Close"); !ok {
+		t.Fatalf("the settings window must draw its close button, texts %q", settings.Texts())
+	}
+}
+
+// TestCustomFrameOpensSystemMenu 验证自绘标题栏点击窗口图标只拖动窗口，右键标题栏
+// 打开窗口的系统菜单。
+func TestCustomFrameOpensSystemMenu(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	v.prefs.Title = "Work"
+	v.refresh()
+	tt.Frame()
+
+	old := showWindowSystemMenu
+	opened := 0
+	showWindowSystemMenu = func(*mygo.Window) { opened++ }
+	t.Cleanup(func() { showWindowSystemMenu = old })
+
+	if err := tt.Click("Work"); err != nil {
+		t.Fatalf("click the window icon: %v", err)
+	}
+	if opened != 0 {
+		t.Fatalf("clicking the window icon must not open a menu, opened %d times", opened)
+	}
+	if tt.WindowDrags() != 1 {
+		t.Fatalf("the window icon must move the window, dragged %d times", tt.WindowDrags())
+	}
+	tt.RightClickAt(ui.Point{X: 300, Y: 46})
+	tt.Frame()
+	if opened != 1 {
+		t.Fatalf("right clicking the title bar must open the system menu, opened %d times", opened)
+	}
+}
+
 // TestViewSettingsTogglesWheelPages 验证滚轮切换页面默认开启，开关写回
 // ui-state.json。
 func TestViewSettingsTogglesWheelPages(t *testing.T) {

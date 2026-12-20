@@ -54,6 +54,12 @@ type uiPrefs struct {
 	// none, "mica" or "acrylic" on Windows 11. The window is created with it,
 	// so a change applies on the next start.
 	WindowMaterial string `json:"window_material,omitempty"`
+	// CustomWindowFrame has the app draw the title bar, the window controls and
+	// the outer border instead of the system. It is on by default; no omitempty,
+	// since a file that omits the key must keep it on and turning it off has to
+	// be written. The window is created with it, so a change applies on the next
+	// start.
+	CustomWindowFrame bool `json:"custom_window_frame"`
 	// WindowPosition is where the window shows whenever it is brought up: the
 	// pointer (the default), the middle of the display the pointer is on, or
 	// where it was left. A second launch of a copy that is already running
@@ -69,6 +75,7 @@ func defaultPrefs() uiPrefs {
 	return uiPrefs{
 		Theme:             "auto",
 		GPU:               true,
+		CustomWindowFrame: true,
 		Language:          "auto",
 		IconSize:          "medium",
 		WheelPages:        true,

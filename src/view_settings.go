@@ -43,7 +43,7 @@ func (v *view) openSettings() {
 		return
 	}
 	v.refreshOpenAtLogin()
-	w := mygo.NewWindow(mygo.WindowOptions{
+	wOpts := mygo.WindowOptions{
 		Title:           v.msgs().Settings() + " - " + v.appTitle(),
 		Width:           780,
 		Height:          640,
@@ -55,7 +55,9 @@ func (v *view) openSettings() {
 		AutoHideMenuBar: true,
 		BackgroundColor: "light-dark(#f4f4f6, #1c1c1f)",
 		Content:         ui.View(v.settingsView),
-	})
+	}
+	applyWindowFrame(&wOpts, v.prefs.CustomWindowFrame, settingsTitleBarHeight)
+	w := mygo.NewWindow(wOpts)
 	v.app.settingsWin = w
 	w.OnClosed(func() {
 		v.app.settingsWin = nil
@@ -145,27 +147,45 @@ func (v *view) settingsBody() {
 		}
 	}
 
-	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-		ui.Column().Style(style.Width(settingsSidebarWidth), style.NoShrink(true), style.Padding(12, 12, 14, 12), style.Gap(2), style.Background(p.sidebar)).Children(func() {
-			for _, sec := range sections {
-				v.settingsNavItem(p, sec, sec.id == current.id)
-			}
+	content := func() {
+		styleAttrs := []style.Attr{style.Width(style.Fill), style.Align(style.Stretch)}
+		if v.prefs.CustomWindowFrame {
+			styleAttrs = append(styleAttrs, style.Grow(1), style.MinHeight(0))
+		} else {
+			styleAttrs = append(styleAttrs, style.Height(style.Fill))
+		}
+		ui.Row().Style(styleAttrs...).Children(func() {
+			ui.Column().Style(style.Width(settingsSidebarWidth), style.NoShrink(true), style.Padding(12, 12, 14, 12), style.Gap(2), style.Background(p.sidebar)).Children(func() {
+				for _, sec := range sections {
+					v.settingsNavItem(p, sec, sec.id == current.id)
+				}
+			})
+			ui.Box().Style(style.Width(1), style.NoShrink(true), style.Background(p.hairline))
+			ui.ScrollView().Key("settings-page-"+current.id).TrackScroll(v.settingsScrollOf(current.id)).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20, 28, 28, 28), style.Gap(6)).Children(func() {
+				ui.Text(current.title).Style(style.FontSize(20), style.FontWeight(700), style.LetterSpacing(-0.3), style.Margin(0, 0, 6, 0))
+				switch current.id {
+				case "appearance":
+					v.settingsAppearance(m, group, row)
+				case "behavior":
+					v.settingsBehavior(m, group, row)
+				case "data":
+					v.settingsData(m, group, row)
+				case "about":
+					v.settingsAbout(m, group, row)
+				}
+			})
 		})
-		ui.Box().Style(style.Width(1), style.NoShrink(true), style.Background(p.hairline))
-		ui.ScrollView().Key("settings-page-"+current.id).TrackScroll(v.settingsScrollOf(current.id)).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20, 28, 28, 28), style.Gap(6)).Children(func() {
-			ui.Text(current.title).Style(style.FontSize(20), style.FontWeight(700), style.LetterSpacing(-0.3), style.Margin(0, 0, 6, 0))
-			switch current.id {
-			case "appearance":
-				v.settingsAppearance(m, group, row)
-			case "behavior":
-				v.settingsBehavior(m, group, row)
-			case "data":
-				v.settingsData(m, group, row)
-			case "about":
-				v.settingsAbout(m, group, row)
-			}
+	}
+	if v.prefs.CustomWindowFrame {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			v.settingsTitleBar(m, p, c)
+			content()
 		})
-	})
+		c.Root().DrawOver(drawFrameBorder(p))
+	} else {
+		content()
+		c.Root().DrawOver(nil)
+	}
 	v.titleDialog()
 }
 
@@ -314,6 +334,14 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 				// needs a fresh window: the app restarts itself.
 				relaunchApp()
 			}, m.MaterialNone(), m.MaterialMica(), m.MaterialAcrylic())
+		})
+		row(m.CustomWindowFrame(), "", func() {
+			switchTo(&v.prefs.CustomWindowFrame, m.ToggleCustomWindowFrame(), func() {
+				v.changedSettings()
+				// The window is created with its frame, so the new one needs
+				// a fresh process: the app restarts itself.
+				relaunchApp()
+			})
 		})
 		// The window's own opacity comes first: it fades everything, the
 		// picture below included, and needs no picture to say something.

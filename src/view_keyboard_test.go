@@ -148,6 +148,35 @@ func TestTooltipsShowKeys(t *testing.T) {
 	hover("Settings", "Settings (Ctrl+,)")
 }
 
+// TestCustomFrameTooltips 验证自绘标题栏左侧显示窗口图标、hover 显示窗口标题的
+// 自绘 Tooltip，右侧的最小化与关闭按钮也用同一个自绘 Tooltip。
+func TestCustomFrameTooltips(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	v.prefs.Title = "Work"
+	v.refresh()
+	tt.Frame()
+
+	hover := func(label, want string) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q to hover, texts %q", label, tt.Texts())
+		}
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		tt.Advance(itemTooltipDelay + 50*time.Millisecond)
+		tt.Frame()
+		if _, shown := tt.AccessByRole(ui.RoleTooltip, ""); !shown {
+			t.Fatalf("hovering %q must show a tooltip, texts %q", label, tt.Texts())
+		}
+		if !tt.HasText(want) {
+			t.Fatalf("hovering %q must say %q, texts %q", label, want, tt.Texts())
+		}
+	}
+	hover("Work", "Work")
+	hover("Minimize", "Minimize")
+	hover("Close", "Close")
+}
+
 // TestItemTooltipLeavesEscape 验证应用图标上的名称 Tooltip 不吞掉 Escape：它
 // 出现后按 Esc 仍走窗口原本的快捷键，而不是把 Tooltip 关掉。
 func TestItemTooltipLeavesEscape(t *testing.T) {
