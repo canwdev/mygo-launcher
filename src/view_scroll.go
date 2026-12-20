@@ -69,6 +69,13 @@ func (v *view) scrollSection(tab *CategoryNode) {
 	sec.OnDrop(func(dragged dragItem, _ ui.Point) {
 		v.dropDragged(dragged, v.app.tab(guid), len(tab.Slots), false)
 	})
+	sec.OnDragOver(func(_ dragItem, over bool) {
+		if over {
+			v.dragMark.Set(dropMark{section: guid})
+		} else if v.dragMark.Peek().section == guid {
+			v.dragMark.Set(dropMark{})
+		}
+	})
 	sec.OnFileDrop(func(files []string) {
 		v.app.addPaths(files, guid)
 	})
@@ -105,7 +112,30 @@ func (v *view) scrollSection(tab *CategoryNode) {
 		if len(tab.Slots) > 0 {
 			v.gridGrid(tab, m, scrollGridMargin)
 		}
+		// A dropped item or blank that lands on this section (its header or
+		// the space outside its cells) appends to it: outline the whole
+		// section so the target page is clear while something is carried.
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+			s.Radius(8), s.Background(p.accent.Alpha(0.06)),
+			s.BorderWidth(1.5), s.BorderColor(p.accent),
+		).IgnoreInput(true).Hidden(func() bool { return !v.sectionDropTarget(guid) })
 	})
+}
+
+// sectionDropTarget reports whether a scroll section is the drop target of
+// what is being dragged: its own section mark, or a cell in it. The source cell
+// itself does not light its section.
+func (v *view) sectionDropTarget(guid string) bool {
+	m := v.dragMark.Get()
+	if m.section == guid {
+		return true
+	}
+	if m.cell.tab != guid || m.cell.slot < 0 {
+		return false
+	}
+	src := v.dragSource.Get()
+	return !(src.tab == m.cell.tab && src.slot == m.cell.slot)
 }
 
 // scrollHeadDrop makes a section header reorder pages by dragging it onto

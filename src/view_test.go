@@ -328,12 +328,18 @@ func addFillerItems(t *testing.T, app *App, n int) {
 	app.store.Categories[0].Slots = slots
 }
 
-// TestViewTabsAddRename 验证页面的增、改名与切换。
+// TestViewTabsAddRename 验证页面的增、改名与切换：点新建只先打开名称弹窗，确认后才新建。
 func TestViewTabsAddRename(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
 
 	if err := tt.Click("Add page"); err != nil {
-		t.Fatalf("add a page: %v", err)
+		t.Fatalf("open the new page dialog: %v", err)
+	}
+	if len(app.store.Categories) != 1 {
+		t.Fatalf("the page must not be created before its name is confirmed, got %+v", app.store.Categories)
+	}
+	if err := tt.Click("OK"); err != nil {
+		t.Fatalf("confirm the new page: %v", err)
 	}
 	if len(app.store.Categories) != 2 {
 		t.Fatalf("adding a page must append one, got %+v", app.store.Categories)
@@ -358,6 +364,51 @@ func TestViewTabsAddRename(t *testing.T) {
 	}
 	if app.store.Categories[1].Name != "New Page 2" {
 		t.Fatalf("the rename must be saved, got %q", app.store.Categories[1].Name)
+	}
+}
+
+// TestViewAddPageDialogTakesName 验证新建页面弹窗的输入框带着默认名称，可以改成别的
+// 名称；取消则什么都不新建。
+func TestViewAddPageDialogTakesName(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+
+	if err := tt.Click("Add page"); err != nil {
+		t.Fatalf("open the new page dialog: %v", err)
+	}
+	tt.Type(" Custom")
+	if err := tt.Click("OK"); err != nil {
+		t.Fatalf("confirm the new page: %v", err)
+	}
+	if len(app.store.Categories) != 2 {
+		t.Fatalf("confirming must append a page, got %+v", app.store.Categories)
+	}
+	if got := app.store.Categories[1].Name; got != "New Page Custom" {
+		t.Fatalf("the new page must take the typed name, got %q", got)
+	}
+	if v.prefs.ActiveTab != app.store.Categories[1].GUID {
+		t.Fatalf("the new page must be shown, active %q", v.prefs.ActiveTab)
+	}
+
+	if err := tt.Click("Add page"); err != nil {
+		t.Fatalf("open the new page dialog again: %v", err)
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("cancel the new page: %v", err)
+	}
+	if len(app.store.Categories) != 2 {
+		t.Fatalf("cancelling must create no page, got %+v", app.store.Categories)
+	}
+}
+
+// addPageByClick opens the new page dialog from the toolbar's + and confirms
+// the default name.
+func addPageByClick(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("Add page"); err != nil {
+		t.Fatalf("open the new page dialog: %v", err)
+	}
+	if err := tt.Click("OK"); err != nil {
+		t.Fatalf("confirm the new page: %v", err)
 	}
 }
 
@@ -2243,9 +2294,7 @@ func TestViewDragsBlankCell(t *testing.T) {
 // TestViewDragsItemToTab 验证把网格里的一格拖到另一个标签上，条目就搬过去。
 func TestViewDragsItemToTab(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 520)
-	if err := tt.Click("Add page"); err != nil {
-		t.Fatalf("add a tab: %v", err)
-	}
+	addPageByClick(t, tt)
 	app.store.Categories[1].Name = "Second"
 	app.view.refresh()
 	tt.Frame()
@@ -2276,9 +2325,7 @@ func TestViewDragsItemToTab(t *testing.T) {
 // 页面，方便直接把条目放到它里面的某个位置。
 func TestViewDragOverTabShowsIt(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 520)
-	if err := tt.Click("Add page"); err != nil {
-		t.Fatalf("add a page: %v", err)
-	}
+	addPageByClick(t, tt)
 	app.store.Categories[1].Name = "Second"
 	v.refresh()
 	v.refresh()
@@ -2306,7 +2353,14 @@ func TestViewDragOverTabShowsIt(t *testing.T) {
 	if v.prefs.ActiveTab == second {
 		t.Fatal("the page must not show at once on a passing drag")
 	}
-	tt.Advance(2 * time.Second)
+	// A dragged item waits the longer drag delay, not a resting pointer's
+	// short hover delay.
+	tt.Advance(tabHoverDelay + 50*time.Millisecond)
+	tt.Frame()
+	if v.prefs.ActiveTab == second {
+		t.Fatal("dragging over a page chip must use dragTabHoverDelay, not tabHoverDelay")
+	}
+	tt.Advance(dragTabHoverDelay)
 	tt.Frame()
 	if v.prefs.ActiveTab != second {
 		t.Fatalf("resting on a page must show it, active %q want %q", v.prefs.ActiveTab, second)
@@ -2332,14 +2386,70 @@ func TestViewDragOverTabShowsIt(t *testing.T) {
 	}
 }
 
+// TestViewDragKeepsGhostAfterPageSwitch 验证拖着条目自动切到另一页之后，跟着指针
+// 的 ghost 仍然画着，即使它的源格子已经在隐藏的原页上。
+func TestViewDragKeepsGhostAfterPageSwitch(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 520)
+	addPageByClick(t, tt)
+	app.store.Categories[1].Name = "Second"
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
+	app.store.Categories[1].Slots = []*string{ptrString("c")}
+	v.refresh()
+	tt.Frame()
+	if err := tt.Click("Default"); err != nil {
+		t.Fatalf("show the first page: %v", err)
+	}
+	tt.Frame()
+	second := app.store.Categories[1].GUID
+
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha row")
+	}
+	chip, ok := tt.Find("Second")
+	if !ok {
+		t.Fatal("no Second page")
+	}
+	x1, y1 := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
+	x2, y2 := chip.X+chip.W/2, chip.Y+chip.H/2
+	tt.Press(ui.Point{X: x1, Y: y1}, 0)
+	for i := 1; i <= 8; i++ {
+		tt.MoveTo(ui.Point{X: x1 + (x2-x1)*float32(i)/8, Y: y1 + (y2-y1)*float32(i)/8})
+	}
+	tt.Advance(dragTabHoverDelay + 100*time.Millisecond)
+	tt.Frame()
+	if v.prefs.ActiveTab != second {
+		t.Fatalf("resting on a page must show it, active %q want %q", v.prefs.ActiveTab, second)
+	}
+
+	// Move the carried card over the empty part of the second page, where a
+	// missing ghost leaves one flat background.
+	at := ui.Point{X: 100, Y: 430}
+	tt.MoveTo(at)
+	tt.Frame()
+	img := tt.Image()
+	bg := img.At(600, 450)
+	diff := 0
+	for x := int(at.X - 80); x <= int(at.X+80); x++ {
+		for y := int(at.Y - 70); y <= int(at.Y+70); y++ {
+			if img.At(x, y) != bg {
+				diff++
+			}
+		}
+	}
+	if diff == 0 {
+		t.Fatal("the ghost must stay painted after the drag switches pages")
+	}
+	tt.Release(at)
+	tt.Frame()
+}
+
 // TestViewDragHidesOtherPages 验证拖着条目时为了保住拖动而建着的其他页面一点也
 // 不画：窗口有材质时当前页是透明的，别的页面的条目就会从材质里透出来（只有开了
 // 背景材质才看得见），所以那些页面只能留着状态，不能留下颜色。
 func TestViewDragHidesOtherPages(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 520)
-	if err := tt.Click("Add page"); err != nil {
-		t.Fatalf("add a page: %v", err)
-	}
+	addPageByClick(t, tt)
 	app.store.Categories[1].Name = "Second"
 	v.refresh()
 	v.refresh()
@@ -2401,9 +2511,7 @@ func TestViewDragHidesOtherPages(t *testing.T) {
 // 那个页面的条目旁，而不是卡在原页面。
 func TestViewDropsItemInAnotherPage(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 520)
-	if err := tt.Click("Add page"); err != nil {
-		t.Fatalf("add a page: %v", err)
-	}
+	addPageByClick(t, tt)
 	app.store.Categories[1].Name = "Second"
 	v.refresh()
 	v.refresh()
@@ -2549,9 +2657,7 @@ func TestViewDropsFilesOnGridHalf(t *testing.T) {
 // TestViewDropsFilesOnTab 验证拖到某个标签上的文件加入该标签。
 func TestViewDropsFilesOnTab(t *testing.T) {
 	app, _, tt := newTestView(t, 900, 520)
-	if err := tt.Click("Add page"); err != nil {
-		t.Fatalf("add a tab: %v", err)
-	}
+	addPageByClick(t, tt)
 	app.store.Categories[1].Name = "Second"
 	app.view.refresh()
 	tt.Frame()
@@ -2582,9 +2688,7 @@ func TestViewDropsFilesOnTab(t *testing.T) {
 // TestViewTabDragReorders 验证拖动标签改它们的顺序。
 func TestViewTabDragReorders(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 520)
-	if err := tt.Click("Add page"); err != nil {
-		t.Fatalf("add a tab: %v", err)
-	}
+	addPageByClick(t, tt)
 	app.store.Categories[1].Name = "Second"
 	app.view.refresh()
 	tt.Frame()

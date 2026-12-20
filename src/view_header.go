@@ -101,7 +101,7 @@ func (v *view) header() {
 						func(tab CategoryNode) { v.tabChip(&tab) })
 					iconButton(iconPlus, 13, p.faint, m.AddTab()).Style(s.Width(24), s.Height(24), s.Radius(7)).
 						Tooltip(m.AddTab()).OnClick(func() {
-						v.later(v.addTab)
+						v.later(v.openAddTab)
 					})
 				})
 			})

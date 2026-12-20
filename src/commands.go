@@ -32,7 +32,7 @@ func (v *view) itemMenu(item *AppItem, tabGUID string, slot int) []menuEntry {
 			v.later(func() { v.duplicateItem(guid, tabGUID, slot) })
 		}},
 		{icon: iconSquarePlus, label: msgs.InsertEmpty(), action: func() {
-			v.later(func() { v.insertEmptyAt(slot) })
+			v.later(func() { v.insertEmptyAt(tabGUID, slot) })
 		}},
 		open,
 		{},
@@ -275,17 +275,25 @@ func (v *view) openItemRename(guid, name string) {
 	v.renameName.Set(name)
 	v.renameGUID = guid
 	v.renameTabGUID = ""
+	v.renameNewTab = false
 }
 
 // applyRename saves the name the rename dialog holds.
 func (v *view) applyRename() {
 	name := strings.TrimSpace(v.renameName.Peek())
 	if name == "" {
-		return
+		if !v.renameNewTab {
+			return
+		}
+		name = v.msgs().NewTabName()
 	}
-	if v.renameGUID != "" {
+	switch {
+	case v.renameNewTab:
+		v.addTabNamed(name)
+		v.renameNewTab = false
+	case v.renameGUID != "":
 		v.updateItem(v.renameGUID, v.itemFields(v.renameGUID, name))
-	} else if v.renameTabGUID != "" {
+	case v.renameTabGUID != "":
 		v.renameTab(v.renameTabGUID, name)
 	}
 	v.renameOpen.Set(false)

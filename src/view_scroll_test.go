@@ -150,6 +150,139 @@ func TestScrollViewHeaderDragReorders(t *testing.T) {
 	}
 }
 
+// TestScrollViewMovesBlankAcrossSections 验证卷轴视图里空白格可以拖到另一组。
+func TestScrollViewMovesBlankAcrossSections(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	app.store.Categories[0].Slots = []*string{ptrString("a"), nil}
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
+	app.store.Categories = append(app.store.Categories, CategoryNode{
+		GUID: "second", Name: "Second", Slots: []*string{ptrString("c")},
+	})
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	first := &app.store.Categories[0]
+	second := &app.store.Categories[1]
+	from := v.cellRect(first, 1, v.icons())
+	to := v.cellRect(second, 0, v.icons())
+	dragTo(tt, from, to.X+to.W*0.75, to.Y+to.H/2)
+	tt.Frame()
+
+	if got := tabSlots(app, 0); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("the source section = %v, want only Alpha", got)
+	}
+	if got := tabSlots(app, 1); len(got) != 2 || got[0] != "c" || got[1] != "empty" {
+		t.Fatalf("the target section = %v, want the hole after Gamma", got)
+	}
+}
+
+// TestScrollViewBlankMenuChangesItsSection 验证卷轴视图里某一组的空白格菜单插入或
+// 删除的是该组自己的槽位，而不是顶部那一组。
+func TestScrollViewBlankMenuChangesItsSection(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
+	app.store.Apps["d"] = &AppItem{GUID: "d", Name: "Delta", Path: "C:/tools/delta.exe"}
+	app.store.Categories = append(app.store.Categories, CategoryNode{
+		GUID: "second", Name: "Second", Slots: []*string{ptrString("c"), nil, ptrString("d")},
+	})
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	second := &app.store.Categories[1]
+	blank := v.cellRect(second, 1, v.icons())
+	tt.RightClickAt(ui.Point{X: blank.X + blank.W/2, Y: blank.Y + blank.H/2})
+	tt.Frame()
+	chooseMenu(t, tt, "Insert blank")
+	tt.Frame()
+	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("the first section must stay unchanged, got %v", got)
+	}
+	if got := tabSlots(app, 1); len(got) != 4 || got[0] != "c" || got[1] != "empty" || got[2] != "empty" || got[3] != "d" {
+		t.Fatalf("the second section = %v, want another blank inserted before it", got)
+	}
+
+	blank = v.cellRect(&app.store.Categories[1], 1, v.icons())
+	tt.RightClickAt(ui.Point{X: blank.X + blank.W/2, Y: blank.Y + blank.H/2})
+	tt.Frame()
+	chooseMenu(t, tt, "Remove blank")
+	tt.Frame()
+	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("the first section must stay unchanged, got %v", got)
+	}
+	if got := tabSlots(app, 1); len(got) != 3 || got[0] != "c" || got[1] != "empty" || got[2] != "d" {
+		t.Fatalf("the second section = %v, want one blank removed", got)
+	}
+}
+
+// TestScrollViewShowsDropTargetFeedback 验证卷轴视图拖着条目时，目标分组会亮起
+// 作为落点反馈：组标题和它的格子都算目标，源格不点亮自己的组。
+func TestScrollViewShowsDropTargetFeedback(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	app.store.Categories[0].Slots = []*string{ptrString("a"), ptrString("b")}
+	app.store.Apps["c"] = &AppItem{GUID: "c", Name: "Gamma", Path: "C:/tools/gamma.exe"}
+	app.store.Categories = append(app.store.Categories, CategoryNode{
+		GUID: "second", Name: "Second", Slots: []*string{ptrString("c")},
+	})
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	first := app.store.Categories[0].GUID
+	second := app.store.Categories[1].GUID
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha row")
+	}
+	gamma, ok := tt.Find("Gamma")
+	if !ok {
+		t.Fatal("no Gamma row")
+	}
+	head, ok := tt.Find("Second")
+	if !ok {
+		t.Fatal("no Second section header")
+	}
+
+	// A point of the second header away from the pointer and the ghost.
+	probeX, probeY := 650, int(head.Y+head.H/2)
+	before := tt.Image().At(probeX, probeY)
+	tt.Press(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2}, 0)
+	tt.MoveTo(ui.Point{X: head.X + head.W/2, Y: head.Y + head.H/2})
+	tt.Frame()
+	if !v.sectionDropTarget(second) {
+		t.Fatal("dragging over a section header must mark that section as the drop target")
+	}
+	if v.sectionDropTarget(first) {
+		t.Fatal("the source section must not be marked while the drag is over another section")
+	}
+	if after := tt.Image().At(probeX, probeY); after == before {
+		t.Fatal("the target section must show drop target feedback")
+	}
+
+	// Over one of its cells the section stays marked.
+	tt.MoveTo(ui.Point{X: gamma.X + gamma.W/2, Y: gamma.Y + gamma.H/2})
+	tt.Frame()
+	if !v.sectionDropTarget(second) {
+		t.Fatal("dragging over a cell of a section must keep that section marked")
+	}
+	if m := v.dragMark.Peek(); m.cell.tab != second || m.cell.slot != 0 {
+		t.Fatalf("the cell drop mark = %+v, want Gamma's cell of the second section", m)
+	}
+
+	// Back over the source cell, neither section is a target feedback.
+	tt.MoveTo(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	tt.Frame()
+	if v.sectionDropTarget(second) || v.sectionDropTarget(first) {
+		t.Fatal("the source cell must not mark its own section as a drop target")
+	}
+	tt.Release(ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	tt.Frame()
+	if v.sectionDropTarget(second) || v.sectionDropTarget(first) {
+		t.Fatal("no section may stay marked after the drag ends")
+	}
+}
+
 // TestScrollViewNativeFrameOmitsTitle 验证使用系统标题栏时，卷轴顶栏不再重复
 // 显示窗口标题；自绘边框时才在图标右侧显示。
 func TestScrollViewNativeFrameOmitsTitle(t *testing.T) {

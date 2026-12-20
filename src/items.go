@@ -62,7 +62,15 @@ func (v *view) setActiveTab(guid string) {
 // === Tabs ===
 
 func (v *view) addTab() {
-	cat := CategoryNode{GUID: uuid.NewString(), Name: v.msgs().NewTabName(), Slots: []*string{}}
+	v.addTabNamed(v.msgs().NewTabName())
+}
+
+// addTabNamed appends a page with the given name, shows it and saves it.
+func (v *view) addTabNamed(name string) {
+	if name == "" {
+		name = v.msgs().NewTabName()
+	}
+	cat := CategoryNode{GUID: uuid.NewString(), Name: name, Slots: []*string{}}
 	v.app.store.Categories = append(v.app.store.Categories, cat)
 	v.setActive(cat.GUID)
 	v.centerNav = true
@@ -296,6 +304,19 @@ func (v *view) moveItemToTabAt(guid, tabGUID string, at int, copyItem bool) {
 	v.app.save()
 }
 
+// moveBlankToTab moves a blank cell from one page to another at slot at. The
+// scroll layout shows every page, so a hole can be carried across its sections.
+func (v *view) moveBlankToTab(fromTab string, fromSlot int, toTab string, at int) {
+	src, dst := v.app.tab(fromTab), v.app.tab(toTab)
+	if src == nil || dst == nil || src == dst || fromSlot < 0 || fromSlot >= len(src.Slots) || src.Slots[fromSlot] != nil {
+		return
+	}
+	src.Slots = append(src.Slots[:fromSlot], src.Slots[fromSlot+1:]...)
+	at = clamp(at, 0, len(dst.Slots))
+	dst.Slots = append(dst.Slots[:at], append([]*string{nil}, dst.Slots[at:]...)...)
+	v.app.save()
+}
+
 // reorderSlots moves the value of slot from to slot to on the active page, or
 // copies the item there.
 func (v *view) reorderSlots(from, to int, copyItem bool) {
@@ -355,9 +376,11 @@ func moveSlot(slots []*string, from, to int) []*string {
 	return append(rest[:at], append([]*string{moved}, rest[at:]...)...)
 }
 
-// insertEmptyAt puts an empty cell before slot index.
-func (v *view) insertEmptyAt(index int) {
-	tab := v.tab()
+// insertEmptyAt puts an empty cell before slot index of the named page. It
+// names the page rather than using the current one so that the scroll layout's
+// sections, all of which show at once, each change their own slots.
+func (v *view) insertEmptyAt(tabGUID string, index int) {
+	tab := v.app.tab(tabGUID)
 	if tab == nil {
 		return
 	}
@@ -366,9 +389,9 @@ func (v *view) insertEmptyAt(index int) {
 	v.app.save()
 }
 
-// deleteSlotAt removes an empty cell.
-func (v *view) deleteSlotAt(index int) {
-	tab := v.tab()
+// deleteSlotAt removes an empty cell from the named page.
+func (v *view) deleteSlotAt(tabGUID string, index int) {
+	tab := v.app.tab(tabGUID)
 	if tab == nil || index < 0 || index >= len(tab.Slots) || tab.Slots[index] != nil {
 		return
 	}
@@ -416,15 +439,18 @@ type dragItem struct {
 
 // dropDragged puts a dropped item at slot at of tab: it reorders within the
 // page it came from, or moves to another page, or copies either way. A blank
-// moves the hole it is, which stays on its own page.
+// moves the hole it is: on its own page, and in the scroll layout across the
+// visible sections; a paged layout's chip still takes no hole.
 func (v *view) dropDragged(dragged dragItem, tab *CategoryNode, at int, copyItem bool) {
 	if tab == nil {
 		return
 	}
 	if dragged.blank {
-		// A hole stays on its page: another page's slots are none of its own.
 		if dragged.tab == tab.GUID {
 			v.later(func() { v.reorderSlotsIn(tab.GUID, dragged.slot, dropTo(dragged.slot, at, false), false) })
+		} else if v.prefs.ScrollView {
+			fromTab, fromSlot, toTab, toAt := dragged.tab, dragged.slot, tab.GUID, at
+			v.later(func() { v.moveBlankToTab(fromTab, fromSlot, toTab, toAt) })
 		}
 		return
 	}

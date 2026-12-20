@@ -33,10 +33,11 @@ type cellRef struct {
 func (r cellRef) ok() bool { return r.tab != "" }
 
 // dropMark is where a drop would land: beside a cell, before its middle or
-// after it.
+// after it, or at the end of a scroll section when section names its page.
 type dropMark struct {
-	cell  cellRef
-	after bool
+	cell    cellRef
+	after   bool
+	section string
 }
 
 // slotRef is one slot of a page: its index, and the item it holds, nil for a
@@ -501,6 +502,6 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 		return s.Color{}
 	}))
 	v.contextMenu(box, func() []menuEntry {
-		return v.emptyMenu(index)
+		return v.emptyMenu(tab.GUID, index)
 	})
 }

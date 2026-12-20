@@ -50,7 +50,7 @@ func (v *view) addMenu(m *ui.Menu) {
 		// The paged strip's + is out of the scroll layout, so the add button
 		// offers a new page.
 		m.Item(msgs.AddTab()).Icon(menuIcon(iconPlus)).OnClick(func() {
-			v.later(v.addTab)
+			v.later(v.openAddTab)
 		})
 		m.Separator()
 	}

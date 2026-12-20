@@ -12,7 +12,7 @@ import (
 // that passing over a chip on the way to a cell does not switch the page.
 const (
 	tabHoverDelay     = 200 * time.Millisecond
-	dragTabHoverDelay = 300 * time.Millisecond
+	dragTabHoverDelay = 400 * time.Millisecond
 )
 
 // tabChip is one page of the top navigation: it takes the click that shows it,
@@ -102,7 +102,7 @@ func (v *view) tabChip(tab *CategoryNode) {
 			// on a chip is how a hold's menu begins, so it must not turn the
 			// page under it while it rests. While a page is being dragged,
 			// passing over the other chips must not turn them either.
-			if v.chipDragging.Peek() == "" {
+			if v.chipDragging.Peek() == "" && !v.dragSource.Peek().ok() {
 				v.restOnChip(guid)
 			}
 		})
@@ -223,10 +223,16 @@ func (v *view) tabChip(tab *CategoryNode) {
 // finger has no hover, so the chip under the pointer is armed again as the last
 // finger leaves it (restOnChipAgain).
 func (v *view) restOnChip(guid string) {
+	// A dragged item uses its own, longer delay (dragTabHoverDelay) on the
+	// chip's OnDragOver. MyGo re-hovers the pointer under a drag every frame,
+	// which would otherwise arm this short hover timer too.
+	if v.dragSource.Peek().ok() {
+		return
+	}
 	c := ui.Current()
 	v.hoverTab, v.hoverSince = guid, c.Now()
 	c.After(tabHoverDelay, func() {
-		if v.hoverTab != guid || v.keyboardNav.Peek() || v.touchHolds || v.hoverIgnoredTab == guid || v.chipDragging.Peek() != "" {
+		if v.hoverTab != guid || v.keyboardNav.Peek() || v.touchHolds || v.hoverIgnoredTab == guid || v.chipDragging.Peek() != "" || v.dragSource.Peek().ok() {
 			return
 		}
 		if c.Now().Sub(v.hoverSince) < tabHoverDelay {
@@ -511,6 +517,16 @@ func (v *view) tabMenu(guid, name string) []menuEntry {
 	return entries
 }
 
+// openAddTab asks for the new page's name before creating it.
+func (v *view) openAddTab() {
+	v.renameOpen.Set(true)
+	v.renameTitle = v.msgs().AddTab()
+	v.renameName.Set(v.msgs().NewTabName())
+	v.renameGUID = ""
+	v.renameTabGUID = ""
+	v.renameNewTab = true
+}
+
 // openTabRename asks for a tab's new name.
 func (v *view) openTabRename(guid, name string) {
 	v.renameOpen.Set(true)
@@ -518,6 +534,7 @@ func (v *view) openTabRename(guid, name string) {
 	v.renameName.Set(name)
 	v.renameGUID = ""
 	v.renameTabGUID = guid
+	v.renameNewTab = false
 }
 
 // requestDeleteTab deletes an empty tab at once, and asks about one with items.

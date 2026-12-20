@@ -180,9 +180,10 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - 窗口纵向：50 DIP 顶栏（`src/view_header.go`）+ 内容区 + 底部忙碌条。顶栏从左到右是页面胶囊
   与「新建页面」、搜索、设置，没有品牌和大标题。卷轴视图（`ui-state.json` 的 `scroll_view`，
   默认关闭）下顶栏不显示页面胶囊，改由 `ui.Spacer()` 占位。
-- **所有页面常挂**：`body()` 用 `ui.For` 按页面 GUID 建每个页面，页面自己
-  `Hidden(func() bool { return v.shownTab() != tab.GUID })`。换页只是写 `active` 信号，不建也不
-  重排——拖着一个条目去另一页时，它的格子还在树上，拖动不会断。
+- **所有页面常挂**：`body()` 用 `ui.For` 按页面 GUID 建每个页面，页面自己按 `shownTab()` 绑定
+  `Hidden`、`Opacity` 与 `IgnoreInput`。换页只是写 `active` 信号，不建也不重排——拖着一个条目去
+  另一页时，它的格子还在树上，拖动不会断。拖动源所在页在拖动期间不设 `Hidden`（改为透明并
+  `IgnoreInput`），否则 MyGo 1.0 的拖动预览会因源节点隐藏而消失。
 - **卷轴视图**（`src/view_scroll.go`）：所有页面放进一个 `ui.ScrollView`（`v.scrollState`），
   每页一个普通页标题（高 28 DIP、左对齐、无底色，底部有一条细线）加网格，标题不吸顶；组间没有
   间隙、每节网格边距 `8, 8, 8, 8`（底部与左右一致，最后一行离下一组有留白），整体底部留 68 DIP
@@ -191,9 +192,10 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   槽位数算，`cellRect` 等命中函数按 `v.prefs.ScrollView` 分支；滚轮自然滚动不切页；当前节按滚动
   位置回写 `prefs.ActiveTab`（Effect 只写普通字段，不写信号）；卷轴视图下 FAB 菜单额外提供
   「新建页面」。
-- 页面胶囊悬停 200ms 自动切换（`restOnChip` 的 `c.After`）；页面多时用横向原生滚动条，
-  胶囊宽度量一次记在 `chipWidths`，位置算在 `tabRects`（`navStrip`），新建页面后按它把当前
-  胶囊滚到中间（`centerStrip`/`centerNav`）。
+- 页面胶囊悬停 200ms 自动切换（`restOnChip` 的 `c.After`）；拖动中的条目走更长的
+  `dragTabHoverDelay`（400ms），`restOnChip` 在 `dragSource` 活动时不武装（MyGo 拖拽期间会持续
+  重算 hover）。页面多时用横向原生滚动条，胶囊宽度量一次记在 `chipWidths`，位置算在 `tabRects`
+  （`navStrip`），新建页面后按它把当前胶囊滚到中间（`centerStrip`/`centerNav`）。
 - 搜索浮层（`src/view_search.go`）是模态框：MyGo Music 风格的圆角搜索框，放大镜内嵌、聚焦时
   强调色描边与光晕、有输入时右侧圆形清除按钮；只在有查询时显示结果，空查询只留搜索框。
   查询是 `v.searchQuery` 信号，框、内边距、清除按钮和结果列表都读它。
@@ -293,7 +295,7 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - 一个元素只接收**一种**拖动值：`OnDrop`/`OnDragOver` 在元素状态上只存一个 `accepts`，后一次
   覆盖前一次。页面内胶囊的里面收 `dragItem`，外面那层收 `dragTab`，不要混在同一个元素上。
 - **空白格自己也能拖**（把空位挪到别处），走的是同一个 `dragItem`，靠 `blank` 字段区分：它没有
-  条目，`guid` 为空，落点只在自己的页面内换位（跨页、胶囊都忽略）。不给空白另起一个类型，是因为
+  条目，`guid` 为空，分页时落点只在自己的页面内换位（跨页、胶囊都忽略），卷轴视图里可以跨组移动。不给空白另起一个类型，是因为
   一个格子只存一个 `accepts`，加了第二个类型就得再包一层。拖动时空白画一个 `p.muted` 圆角描边
   作副本（空白本身什么都没画），源格 `s.Opacity(func() … 0.4)` 淡出；**指针还压在自己格上时不
   算落点**，否则会点亮自己并画出插到自己的线，看着像能落在原地。

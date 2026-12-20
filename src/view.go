@@ -277,6 +277,7 @@ type view struct {
 	renameName    *ui.Signal[string]
 	renameGUID    string // an item, when set
 	renameTabGUID string // a tab, when set
+	renameNewTab  bool   // creates a named page instead
 
 	// titleOpen says the settings' window title dialog shows, titleDraft the
 	// title being typed.
@@ -581,15 +582,24 @@ func (v *view) build() {
 	})
 	// An item dropped where no row, cell or page chip takes it lands at the
 	// end of the page shown, rather than nowhere.
-	page.OnDrop(func(dragged dragItem, _ ui.Point) {
-		at := 0
-		if tab := v.tab(); tab != nil {
-			at = len(tab.Slots)
+	page.OnDrop(func(dragged dragItem, at ui.Point) {
+		tab := v.tab()
+		if dragged.blank && v.prefs.ScrollView {
+			// In the scroll layout a hole let go outside every cell lands at
+			// the end of the section under the pointer.
+			if sec := v.scrollSectionAt(at.X, at.Y); sec != nil {
+				tab = sec
+			}
+		}
+		end := 0
+		if tab != nil {
+			end = len(tab.Slots)
 		}
 		if dragged.blank {
 			// A hole let go past every cell moves to the end of its page.
-			v.dropDragged(dragged, v.tab(), at, false)
+			v.dropDragged(dragged, tab, end, false)
 		} else {
+			at := end
 			copyItem := c.Modifiers()&ui.Cmd != 0
 			guid := v.tabGUID()
 			v.later(func() { v.moveItemToTabAt(dragged.guid, guid, at, copyItem) })
@@ -838,10 +848,22 @@ func (v *view) body() {
 // page shows one page's grid, or says how to fill it when it holds nothing.
 func (v *view) page(tab *CategoryNode) {
 	p := v.pal
+	shown := func() bool { return v.shownTab() == tab.GUID }
 	page := ui.Box().Key(tab.GUID).Style(
 		s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill),
 		s.Background(v.surface(p.bg)),
-	).Hidden(func() bool { return v.shownTab() != tab.GUID })
+		// A page left during a drag stays unhidden so MyGo still has the
+		// source cell of the drag preview; transparent and inert, it paints
+		// nothing and takes no input.
+		s.Opacity(func() float64 {
+			if shown() {
+				return 1
+			}
+			return 0
+		}),
+	).Hidden(func() bool {
+		return !shown() && v.dragSource.Get().tab != tab.GUID
+	}).IgnoreInput(func() bool { return !shown() })
 	if v.backgroundShown() {
 		page.Draw(v.drawBackground)
 	}

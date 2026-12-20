@@ -57,15 +57,15 @@ func (v *view) contextMenu(target ui.Element, entries func() []menuEntry) {
 }
 
 // emptyMenu is an empty cell's menu: it adds another empty cell there, or
-// takes this one away.
-func (v *view) emptyMenu(slot int) []menuEntry {
+// takes this one away, on the cell's own page.
+func (v *view) emptyMenu(tabGUID string, slot int) []menuEntry {
 	msgs := v.msgs()
 	return []menuEntry{
 		{icon: iconSquarePlus, label: msgs.InsertEmpty(), action: func() {
-			v.later(func() { v.insertEmptyAt(slot) })
+			v.later(func() { v.insertEmptyAt(tabGUID, slot) })
 		}},
 		{icon: iconSquareMinus, label: msgs.RemoveEmpty(), action: func() {
-			v.later(func() { v.deleteSlotAt(slot) })
+			v.later(func() { v.deleteSlotAt(tabGUID, slot) })
 		}},
 	}
 }
