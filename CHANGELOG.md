@@ -2,7 +2,9 @@
 
 版本号保存在 `mygo.json`（`version`）和 `src/version.go`（`appVersion`）；发版时两处一起改。
 
-## 0.3.2
+## 0.3.2-beta.1
+
+>测试版
 
 ### 界面
 
