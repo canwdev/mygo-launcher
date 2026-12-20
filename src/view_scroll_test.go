@@ -296,3 +296,125 @@ func TestScrollViewNativeFrameOmitsTitle(t *testing.T) {
 		t.Fatalf("the native title bar already shows the title, texts %q", tt.Texts())
 	}
 }
+
+// TestScrollViewKeyboardKeepsShortSection 验证卷轴视图里下面一组短到滚不到顶时，
+// 键盘从上一组跨进它后仍留在这一组，而不会被卷轴顶端的组拉回去。
+func TestScrollViewKeyboardKeepsShortSection(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	addPage(app, "second", "Second", "c")
+	app.store.Apps["d"] = &AppItem{GUID: "d", Name: "Delta", Path: "C:/tools/delta.exe"}
+	app.store.Categories[1].Slots = append(app.store.Categories[1].Slots, ptrString("d"))
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+	if v.scrollState.MaxY() > 0 {
+		t.Fatalf("the two short sections must fit the window, MaxY=%v", v.scrollState.MaxY())
+	}
+
+	tt.Key(0, ui.KeyDown)
+	if v.keySel != 0 || v.keySelTab != app.store.Categories[0].GUID {
+		t.Fatalf("Down chooses the first item, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+	tt.Key(0, ui.KeyDown) // the only row: the keys turn to the second page
+	if v.keySel != 0 || v.keySelTab != "second" {
+		t.Fatalf("Down on the last row must choose the second page's first item, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+	tt.Key(0, ui.KeyRight)
+	if v.keySel != 1 || v.keySelTab != "second" {
+		t.Fatalf("Right must stay in the second page, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+	tt.Key(0, ui.KeyQ)
+	if v.keySel != 0 || v.keySelTab != "second" {
+		t.Fatalf("Q must choose the second page's first slot, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+	tt.Key(0, ui.KeyLeft)
+	if v.keySel != 0 || v.keySelTab != app.store.Categories[0].GUID {
+		t.Fatalf("Left on the second page's first item must turn back a page, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+}
+
+// TestScrollViewKeyboardSkipsEmptySection 验证卷轴视图里顶部是空页面时，方向键跨
+// 过它选到后面的条目。
+func TestScrollViewKeyboardSkipsEmptySection(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	app.store.Categories[0].Slots = nil
+	addPage(app, "second", "Second", "c")
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	tt.Key(0, ui.KeyDown)
+	if v.keySel != 0 || v.keySelTab != "second" {
+		t.Fatalf("Down must skip the empty page and choose the second page's item, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+}
+
+// TestScrollViewKeyboardFollowsVisibleSection 验证选中项被滚出视野后，方向键回到
+// 卷轴顶部可见的那一组，而不是把视野拉回旧选中项。
+func TestScrollViewKeyboardFollowsVisibleSection(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 380)
+	addFillerItems(t, app, 20)
+	addPage(app, "second", "Second", "c")
+	for i := range 20 {
+		guid := fmt.Sprintf("more-%d", i)
+		app.store.Apps[guid] = &AppItem{GUID: guid, Name: guid, Path: "C:/tools/more.exe"}
+		app.store.Categories[1].Slots = append(app.store.Categories[1].Slots, ptrString(guid))
+	}
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	tt.Key(0, ui.KeyDown)
+	if v.keySelTab != app.store.Categories[0].GUID {
+		t.Fatalf("Down chooses in the first section, tab=%q", v.keySelTab)
+	}
+	m := v.icons()
+	cols, _ := v.gridGeometry(m)
+	v.scrollState.ScrollTo(0, v.scrollSectionTop("second", cols, m.cellHeight))
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	if v.keySelTab != "second" {
+		t.Fatalf("after scrolling to the second section the keys must choose there, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+}
+
+// TestScrollViewKeyboardKeepsColumnAcrossSections 验证卷轴视图里上下键跨分组时沿
+// 同一列落到相邻分组：从上一组最后一行的条目按向下，选中的是下一组第一行同一列
+// 的条目（而不是下一组的第一个），向上则回到上一组最后一行对应的列。
+func TestScrollViewKeyboardKeepsColumnAcrossSections(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	m := v.icons()
+	cols, _ := v.gridGeometry(m)
+	if cols < 2 {
+		t.Fatalf("the test needs at least two columns, got %d", cols)
+	}
+	fill := func(tab *CategoryNode, prefix string, n int) {
+		for i := range n {
+			guid := fmt.Sprintf("%s-%d", prefix, i)
+			app.store.Apps[guid] = &AppItem{GUID: guid, Name: guid, Path: "C:/tools/" + prefix + ".exe"}
+			tab.Slots = append(tab.Slots, ptrString(guid))
+		}
+	}
+	first := &app.store.Categories[0]
+	first.Slots = nil
+	fill(first, "top", 2*cols)
+	addPage(app, "second", "Second", "c")
+	second := &app.store.Categories[1]
+	second.Slots = nil
+	fill(second, "bottom", cols)
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	// The item at the right end of the first section's last row.
+	v.setSelection(first, 2*cols-1)
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	if v.keySel != cols-1 || v.keySelTab != "second" {
+		t.Fatalf("Down from the first section's last row must choose the same column in the second section, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+	tt.Key(0, ui.KeyUp)
+	if v.keySel != 2*cols-1 || v.keySelTab != first.GUID {
+		t.Fatalf("Up from the second section's first row must return to the same column in the previous section, sel=%d tab=%q", v.keySel, v.keySelTab)
+	}
+}

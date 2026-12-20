@@ -114,13 +114,45 @@ func (v *view) switchPageKey(delta int) {
 		return
 	}
 	at := 0
-	for i := range tabs {
-		if tabs[i].GUID == v.prefs.ActiveTab {
-			at = i
-			break
+	if tab := v.keyboardTab(); tab != nil {
+		for i := range tabs {
+			if tabs[i].GUID == tab.GUID {
+				at = i
+				break
+			}
 		}
 	}
 	v.gotoPage((at + delta%len(tabs) + len(tabs)) % len(tabs))
+}
+
+// keyboardTab is the page the keyboard works on: the page of the chosen cell,
+// while that cell is on screen, and otherwise the page the window shows. The
+// scroll layout shows every page, so a section near the bottom cannot always
+// reach the top of the scroll (a short last section, or content shorter than
+// the window); the keys must stay in the chosen section there rather than fall
+// back to the section at the top. A chosen cell scrolled out of view yields to
+// the section the wheel brought to the top.
+func (v *view) keyboardTab() *CategoryNode {
+	if tab := v.app.tab(v.keySelTab); tab != nil && v.selectedSlot(tab) >= 0 {
+		if !v.prefs.ScrollView || v.cellOnScreen(tab, v.keySel) {
+			return tab
+		}
+	}
+	return v.tab()
+}
+
+// cellOnScreen reports whether a scroll-layout cell overlaps the content area
+// under the top bar.
+func (v *view) cellOnScreen(tab *CategoryNode, slot int) bool {
+	if v.ctx == nil {
+		return true
+	}
+	size := v.ctx.Size().Peek()
+	if size.Width <= 0 || size.Height <= 0 {
+		return true
+	}
+	r := v.cellRect(tab, slot, v.icons())
+	return r.Y+r.H > headerHeight && r.Y < size.Height
 }
 
 // selectedSlot is the slot the keyboard chose on tab, or -1 when it chose none
@@ -139,7 +171,7 @@ func (v *view) selectedSlot(tab *CategoryNode) int {
 // index but has nothing to choose.
 func (v *view) selectSlot(index int) {
 	v.keyboardNav.Set(true)
-	tab := v.tab()
+	tab := v.keyboardTab()
 	if tab == nil || index < 0 || index >= len(tab.Slots) || tab.Slots[index] == nil {
 		return
 	}
@@ -172,18 +204,29 @@ func (v *view) setSelection(tab *CategoryNode, index int) {
 // page instead.
 func (v *view) moveSelection(axis, dir int) {
 	v.keyboardNav.Set(true)
-	tab := v.tab()
-	if tab == nil || len(tab.Slots) == 0 {
+	tab := v.keyboardTab()
+	if tab == nil {
+		return
+	}
+	if len(tab.Slots) == 0 {
+		v.selectEmptyScrollSection(tab, dir)
 		return
 	}
 	cur := v.selectedSlot(tab)
 	if cur < 0 {
 		if index := firstItemSlot(tab); index >= 0 {
 			v.setSelection(tab, index)
+			return
 		}
+		v.selectEmptyScrollSection(tab, dir)
 		return
 	}
 	cols, _ := v.gridGeometry(v.icons())
+
+	if v.prefs.ScrollView && axis == 1 {
+		v.moveSelectionScroll(tab, cur, cols, dir)
+		return
+	}
 
 	if axis == 0 {
 		if dir < 0 {
@@ -219,6 +262,92 @@ func (v *view) moveSelection(axis, dir int) {
 		}
 	}
 	v.switchPageKey(dir)
+}
+
+// moveSelectionScroll moves the chosen cell up or down across the joined
+// scroll sections: within a section it takes the nearest item of the next row
+// in the same column; leaving a section it enters the section above or below
+// at the item of the first or last row holding one closest to that column, so
+// the keys read the sections as one grid rather than jumping to a page's
+// first item.
+func (v *view) moveSelectionScroll(tab *CategoryNode, cur, cols, dir int) {
+	col := cur % cols
+	row := cur / cols
+	lastRow := (len(tab.Slots) - 1) / cols
+	for r := row + dir; r >= 0 && r <= lastRow; r += dir {
+		if index := nearestItemInRow(tab, r, col, cols); index >= 0 {
+			v.setSelection(tab, index)
+			return
+		}
+	}
+	tabs := v.app.store.Categories
+	at := -1
+	for i := range tabs {
+		if tabs[i].GUID == tab.GUID {
+			at = i
+			break
+		}
+	}
+	if at < 0 || len(tabs) < 2 {
+		return
+	}
+	for n := 1; n < len(tabs); n++ {
+		i := ((at+dir*n)%len(tabs) + len(tabs)) % len(tabs)
+		target := &tabs[i]
+		if len(target.Slots) == 0 {
+			continue
+		}
+		last := (len(target.Slots) - 1) / cols
+		if dir > 0 {
+			for r := 0; r <= last; r++ {
+				if index := nearestItemInRow(target, r, col, cols); index >= 0 {
+					v.setSelection(target, index)
+					return
+				}
+			}
+			continue
+		}
+		for r := last; r >= 0; r-- {
+			if index := nearestItemInRow(target, r, col, cols); index >= 0 {
+				v.setSelection(target, index)
+				return
+			}
+		}
+	}
+}
+
+// selectEmptyScrollSection moves the keys past a scroll section with no items
+// (empty, or holding only blanks) to the nearest section in dir that has one.
+// The paged layout keeps an empty page empty instead.
+func (v *view) selectEmptyScrollSection(from *CategoryNode, dir int) {
+	if !v.prefs.ScrollView {
+		return
+	}
+	tabs := v.app.store.Categories
+	if len(tabs) == 0 {
+		return
+	}
+	at := -1
+	for i := range tabs {
+		if tabs[i].GUID == from.GUID {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return
+	}
+	step := 1
+	if dir < 0 {
+		step = -1
+	}
+	for n := 1; n <= len(tabs); n++ {
+		i := ((at+step*n)%len(tabs) + len(tabs)) % len(tabs)
+		if slot := firstItemSlot(&tabs[i]); slot >= 0 {
+			v.setSelection(&tabs[i], slot)
+			return
+		}
+	}
 }
 
 // firstItemSlot and lastItemSlot are the first and last slots holding an item.
@@ -282,7 +411,7 @@ func nearestItemInRow(tab *CategoryNode, row, col, cols int) int {
 
 // activateSelected runs the chosen item as a click would.
 func (v *view) activateSelected() {
-	tab := v.tab()
+	tab := v.keyboardTab()
 	index := v.selectedSlot(tab)
 	if index < 0 {
 		return

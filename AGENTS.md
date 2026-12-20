@@ -277,6 +277,9 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 
 - 选中项是 `sel` 信号（`cellRef{tab, slot}`），空白不参与；`keySel`/`keySelTab` 是它的镜像，
   只给「走格子」的代码读（它们只在 `choose` 里写）。方向键到边缘时 `switchPageKey` 翻页。
+  键盘经 `keyboardTab()` 决定作用于哪一页：优先选中项所在页（卷轴视图里选中格还在屏幕内时），
+  否则用卷轴顶端/当前页。卷轴视图的上下键走 `moveSelectionScroll`，按列跨组（进入相邻组
+  第一行或最后一行时选最接近原列的条目），空页 / 空行跳过，不整组跳回第一个条目。
 - 悬停等同选中（`pointerOn` 在写 `hover` 的同时 `choose`），但键盘导航（`keyboardNav`）期间
   不画悬停、指针也不夺选中，鼠标一动或一按就 `pointerBack` 交还给它停着的那个格子。
 - 键盘选中时，被选的格子里放一个 0×0 的 `key-focus` 盒子（`FocusBind(v.keyFocus, key)`）抢
