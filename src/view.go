@@ -67,8 +67,16 @@ type view struct {
 	// busy is the line shown while a long task runs.
 	busy string
 
-	// customAccentOpen says the settings' custom accent picker shows.
+	// customAccentOpen says the settings' custom accent picker shows, and
+	// customAccent is the color that picker edits. The signal lives with the
+	// view, not the popover: changing the accent rebuilds the main window while
+	// the picker stays open, and the picker must keep its drag and its field.
 	customAccentOpen *ui.Signal[bool]
+	customAccent     *ui.Signal[s.Color]
+	// accentCancel stops the pending preview after the picker settles, and
+	// accentDirty says there is a picked color not yet saved and shown.
+	accentCancel func()
+	accentDirty  bool
 
 	// material says a vibrancy material shows behind this frame's window, so
 	// the panes paint see-through and leave it visible.
@@ -316,9 +324,10 @@ type view struct {
 }
 
 func newView(app *App) *view {
+	prefs := loadPrefs()
 	v := &view{
 		app:               app,
-		prefs:             loadPrefs(),
+		prefs:             prefs,
 		structRev:         ui.NewSignal(0),
 		settingsRev:       ui.NewSignal(0),
 		states:            map[string]ItemState{},
@@ -337,6 +346,7 @@ func newView(app *App) *view {
 		searchQuery:       ui.NewSignal(""),
 		searchChosen:      ui.NewSignal(0),
 		customAccentOpen:  ui.NewSignal(false),
+		customAccent:      ui.NewSignal(accentColor(prefs.Accent, false)),
 		shortcutRecording: ui.NewSignal(false),
 		shortcutDraft:     ui.NewSignal(""),
 		searchScroll:      ui.NewScrollState(),

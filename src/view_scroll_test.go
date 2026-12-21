@@ -297,6 +297,58 @@ func TestScrollViewNativeFrameOmitsTitle(t *testing.T) {
 	}
 }
 
+// TestScrollViewSearchLocateSelectsAndScrolls 验证卷轴视图里从搜索结果定位会滚到目标
+// 分组里目标条目所在的行，并把它设为键盘选择和焦点；目标不在顶部时不能因为当前滚动
+// 位置而在错误的页面里找。
+func TestScrollViewSearchLocateSelectsAndScrolls(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 300)
+	first := &app.store.Categories[0]
+	first.Slots = nil
+	for i := range 20 {
+		guid := fmt.Sprintf("top-%02d", i)
+		app.store.Apps[guid] = &AppItem{GUID: guid, Name: guid, Path: "C:/tools/" + guid + ".exe"}
+		first.Slots = append(first.Slots, ptrString(guid))
+	}
+	addPage(app, "second", "Second", "target")
+	app.store.Apps["target"].Name = "Locate Target"
+	second := &app.store.Categories[1]
+	second.Slots = nil
+	for i := range 25 {
+		guid := fmt.Sprintf("low-%02d", i)
+		app.store.Apps[guid] = &AppItem{GUID: guid, Name: guid, Path: "C:/tools/" + guid + ".exe"}
+		second.Slots = append(second.Slots, ptrString(guid))
+	}
+	targetSlot := 25
+	second.Slots = append(second.Slots, ptrString("target"))
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	v.openSearch()
+	tt.Frame()
+	tt.Type("Locate Target")
+	tt.Frame()
+	if err := tt.Click("Locate in page"); err != nil {
+		t.Fatalf("locate the hit: %v", err)
+	}
+	tt.Frame()
+
+	want := cellRef{tab: "second", slot: targetSlot}
+	if v.scrollState.Y() <= 0 {
+		t.Fatalf("locating a cell below the fold must scroll the view, Y=%v", v.scrollState.Y())
+	}
+	if v.sel.Peek() != want || v.keyFocus.Peek() != want {
+		t.Fatalf("locating must choose and focus the cell, sel %+v focus %+v want %+v", v.sel.Peek(), v.keyFocus.Peek(), want)
+	}
+	if !v.keyboardNav.Peek() || v.keySelTab != "second" || v.keySel != targetSlot {
+		t.Fatalf("the located cell must be the keyboard's choice, nav=%v tab=%q slot=%d", v.keyboardNav.Peek(), v.keySelTab, v.keySel)
+	}
+	r := v.cellRect(v.app.tab("second"), targetSlot, v.icons())
+	if r.Y < headerHeight || r.Y+r.H > 300 {
+		t.Fatalf("the located cell must show in the window, rect %+v", r)
+	}
+}
+
 // TestScrollViewKeyboardKeepsShortSection 验证卷轴视图里下面一组短到滚不到顶时，
 // 键盘从上一组跨进它后仍留在这一组，而不会被卷轴顶端的组拉回去。
 func TestScrollViewKeyboardKeepsShortSection(t *testing.T) {

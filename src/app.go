@@ -224,6 +224,22 @@ func (a *App) saveTo(target toastTarget) {
 // the frame that shows it follows. Without a window, as in tests, the view is
 // built at once.
 func (a *App) refresh() {
+	a.refreshMain()
+	if a.settingsWin != nil {
+		a.settingsWin.Update(func() {
+			if a.view != nil {
+				a.view.refreshSettings()
+			}
+		})
+	} else if a.win == nil && a.view != nil {
+		a.view.refreshSettings()
+	}
+}
+
+// refreshMain rebuilds only the main window. The settings' accent picker calls
+// it so the launcher previews a color as it is dragged without rebuilding the
+// settings window that holds the picker.
+func (a *App) refreshMain() {
 	if a.win != nil {
 		a.win.Update(func() {
 			if a.view != nil {
@@ -232,14 +248,6 @@ func (a *App) refresh() {
 		})
 	} else if a.view != nil {
 		a.view.refresh()
-		a.view.refreshSettings()
-	}
-	if a.settingsWin != nil {
-		a.settingsWin.Update(func() {
-			if a.view != nil {
-				a.view.refreshSettings()
-			}
-		})
 	}
 }
 

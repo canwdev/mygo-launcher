@@ -314,6 +314,53 @@ func TestViewSearchHoverChoosesOneRow(t *testing.T) {
 	}
 }
 
+// TestViewSearchLocateSelectsAndScrolls 验证分页视图里从搜索结果定位会切到目标页面、
+// 把目标格滚进视野，并把它设为键盘选择和焦点，后续回车与方向键从它出发。
+func TestViewSearchLocateSelectsAndScrolls(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 300)
+	addPage(app, "second", "Second", "target")
+	app.store.Apps["target"].Name = "Locate Target"
+	second := &app.store.Categories[1]
+	second.Slots = nil
+	for i := range 25 {
+		guid := fmt.Sprintf("fill-%02d", i)
+		app.store.Apps[guid] = &AppItem{GUID: guid, Name: guid, Path: "C:/tools/" + guid + ".exe"}
+		second.Slots = append(second.Slots, ptrString(guid))
+	}
+	targetSlot := 25
+	second.Slots = append(second.Slots, ptrString("target"))
+	v.refresh()
+	tt.Frame()
+
+	v.openSearch()
+	tt.Frame()
+	tt.Type("Locate Target")
+	tt.Frame()
+	if err := tt.Click("Locate in page"); err != nil {
+		t.Fatalf("locate the hit: %v", err)
+	}
+	tt.Frame()
+
+	want := cellRef{tab: "second", slot: targetSlot}
+	if v.prefs.ActiveTab != "second" {
+		t.Fatalf("locating must show the item's page, active %q", v.prefs.ActiveTab)
+	}
+	if v.sel.Peek() != want || v.keyFocus.Peek() != want {
+		t.Fatalf("locating must choose and focus the cell, sel %+v focus %+v want %+v", v.sel.Peek(), v.keyFocus.Peek(), want)
+	}
+	if !v.keyboardNav.Peek() || v.keySelTab != "second" || v.keySel != targetSlot {
+		t.Fatalf("the located cell must be the keyboard's choice, nav=%v tab=%q slot=%d", v.keyboardNav.Peek(), v.keySelTab, v.keySel)
+	}
+	pv := v.pageState(v.app.tab("second"))
+	if pv.gridScroll.Y() <= 0 {
+		t.Fatalf("locating a cell below the fold must scroll the page, Y=%v", pv.gridScroll.Y())
+	}
+	r := v.cellRect(v.app.tab("second"), targetSlot, v.icons())
+	if r.Y < headerHeight || r.Y+r.H > 300 {
+		t.Fatalf("the located cell must show in the window, rect %+v", r)
+	}
+}
+
 // addFillerItems puts n extra items named "Hit 00"… in the first tab: more
 // cells than one screen of the grid holds, and more search hits than the
 // results list shows at once.
@@ -1480,8 +1527,85 @@ func TestViewSettingsCustomAccent(t *testing.T) {
 	if !strings.HasPrefix(v.prefs.Accent, "#") {
 		t.Fatalf("the custom accent must be a hex color, got %q", v.prefs.Accent)
 	}
+	settings.Advance(2 * accentPreviewDelay)
 	if got := loadPrefs().Accent; got != v.prefs.Accent {
 		t.Fatalf("the custom accent must be saved, got %q", got)
+	}
+}
+
+// TestViewSettingsCustomAccentKeepsPickerInteractive 验证自定义强调色的取色器在拖动
+// 色盘和逐字输入十六进制颜色时不会被设置页重建打断：主窗口跟着预览颜色，设置页和
+// 取色器留在原地，输入框保留焦点与内容；关闭取色器后设置页再刷新成新颜色。
+func TestViewSettingsCustomAccentKeepsPickerInteractive(t *testing.T) {
+	_, v, _ := newTestView(t, 720, 460)
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Appearance")
+	if err := settings.Click("Custom accent color"); err != nil {
+		t.Fatalf("open the custom accent picker: %v", err)
+	}
+	settings.Frame()
+	if !v.customAccentOpen.Peek() {
+		t.Fatal("the custom accent picker must open")
+	}
+	rev, mainRev := v.settingsRev.Peek(), v.structRev.Peek()
+
+	sq, ok := settings.AccessByRole(ui.RoleSlider, "Saturation and brightness")
+	if !ok || sq.Bounds.W <= 0 || sq.Bounds.H <= 0 {
+		t.Fatalf("the picker must show its saturation and brightness square: %+v", sq.Bounds)
+	}
+	center := ui.Point{X: sq.Bounds.X + sq.Bounds.W/2, Y: sq.Bounds.Y + sq.Bounds.H/2}
+	corner := ui.Point{X: sq.Bounds.X + 1, Y: sq.Bounds.Y + sq.Bounds.H - 1}
+	settings.PressButton(center, 0, 1)
+	settings.MoveTo(corner)
+	settings.ReleaseButton(corner, 0)
+	if got := v.settingsRev.Peek(); got != rev {
+		t.Fatalf("dragging the picker must not rebuild the settings window, rev %d to %d", rev, got)
+	}
+	if got := v.structRev.Peek(); got != mainRev {
+		t.Fatalf("dragging the picker must settle before rebuilding the main window, rev %d to %d", mainRev, got)
+	}
+	dragged, ok := parseAccentHex(v.prefs.Accent)
+	if !ok || dragged.R > 16 || dragged.G > 16 || dragged.B > 16 {
+		t.Fatalf("dragging to the dark corner must pick a dark color, got %q", v.prefs.Accent)
+	}
+	settings.Advance(2 * accentPreviewDelay)
+	if got := v.structRev.Peek(); got == mainRev {
+		t.Fatal("the settled accent must rebuild the main window")
+	}
+	if got := loadPrefs().Accent; got != v.prefs.Accent {
+		t.Fatalf("the picked accent must be saved once it settles, got %q", got)
+	}
+	mainRev = v.structRev.Peek()
+
+	if err := settings.Click("Hex"); err != nil {
+		t.Fatalf("focus the hex field: %v", err)
+	}
+	settings.Key(ui.Cmd, ui.KeyA)
+	for _, r := range "#00ff0080" {
+		settings.Type(string(r))
+	}
+	field, ok := settings.AccessByRole(ui.RoleTextField, "Hex")
+	if !ok || field.Value != "#00ff0080" {
+		t.Fatalf("the hex field must keep the typed color, got %q", field.Value)
+	}
+	if v.prefs.Accent != "#00ff00" {
+		t.Fatalf("the custom accent must be the picked rgb color, got %q", v.prefs.Accent)
+	}
+	if got := v.settingsRev.Peek(); got != rev {
+		t.Fatalf("typing in the picker must not rebuild the settings window, rev %d to %d", rev, got)
+	}
+	settings.Advance(2 * accentPreviewDelay)
+	if got := loadPrefs().Accent; got != v.prefs.Accent {
+		t.Fatalf("the typed accent must be saved once it settles, got %q", got)
+	}
+	if got := v.structRev.Peek(); got == mainRev {
+		t.Fatal("the typed accent must rebuild the main window")
+	}
+
+	v.customAccentOpen.Set(false)
+	settings.Frame()
+	if got := v.settingsRev.Peek(); got == rev {
+		t.Fatal("closing the picker must refresh the settings window with the picked color")
 	}
 }
 

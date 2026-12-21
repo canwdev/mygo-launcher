@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -108,6 +109,19 @@ func (v *view) settingsBody() {
 	p := applyPalette(v.prefs.Accent, v.prefs.Theme)
 	v.pal = p
 	m := v.msgs()
+	// The custom accent picker edits a signal of the view and changes the main
+	// window's accent while it stays open: closing it rebuilds the settings
+	// window, whose well and palette now show the picked color. Opening starts
+	// from the color the accent has now.
+	ui.Watch(v.customAccentOpen.Get, func(open, was bool) {
+		if open && !was {
+			v.customAccent.Set(accentColor(v.prefs.Accent, p.dark))
+		}
+		if !open && was {
+			v.flushAccentPreview()
+			v.refreshSettings()
+		}
+	})
 	c.Root().Style(style.Background(p.bg))
 	ui.Shortcut(ui.Cmd, ui.KeyW, v.closeSettings)
 	// Escape closes the settings window; a dialog or popover on top takes it
@@ -297,11 +311,9 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 					ui.Icon(iconEdit).Style(style.Width(11), style.Height(11), style.TextColor(accentText(custom)))
 				})
 				ui.Popover(well, v.customAccentOpen, func(panel ui.Element) {
-					picked := ui.NewSignal(custom)
-					ui.ColorPicker(picked).OnChange(func() {
-						v.prefs.Accent = hexColor(picked.Peek())
-						v.changedSettings()
-						v.scheduleAppIconUpdate()
+					ui.ColorPicker(v.customAccent).OnChange(func() {
+						v.prefs.Accent = hexColor(v.customAccent.Peek())
+						v.accentChanged()
 					})
 				})
 			})
@@ -782,6 +794,57 @@ func localeTag(pref string) string {
 func (v *view) changedSettings() {
 	savePrefs(v.prefs)
 	v.app.refresh()
+}
+
+// accentPreviewDelay is how long the accent picker rests before its color is
+// written and shown in the main window. A drag changes the color every pointer
+// move; rebuilding the main window and writing the file on each would stall
+// the drag, so the work waits until the pointer and keys settle.
+const accentPreviewDelay = 160 * time.Millisecond
+
+// accentChanged queues the picked accent to be saved and shown once the picker
+// settles. It touches neither the settings window (whose picker stays under
+// the pointer) nor disk on each move.
+func (v *view) accentChanged() {
+	v.accentDirty = true
+	if v.accentCancel != nil {
+		v.accentCancel()
+		v.accentCancel = nil
+	}
+	ctx := v.settingsCtx
+	if ctx == nil {
+		ctx = v.ctx
+	}
+	if ctx == nil {
+		v.applyAccentPreview()
+		return
+	}
+	v.accentCancel = ctx.After(accentPreviewDelay, func() {
+		v.accentCancel = nil
+		v.applyAccentPreview()
+	})
+}
+
+// applyAccentPreview writes the pending accent and rebuilds the main window to
+// show it; the settings window is rebuilt separately when the picker closes.
+func (v *view) applyAccentPreview() {
+	if !v.accentDirty {
+		return
+	}
+	v.accentDirty = false
+	v.savePrefs()
+	v.app.refreshMain()
+	v.scheduleAppIconUpdate()
+}
+
+// flushAccentPreview applies a pending picked accent at once, as when the
+// picker closes.
+func (v *view) flushAccentPreview() {
+	if v.accentCancel != nil {
+		v.accentCancel()
+		v.accentCancel = nil
+	}
+	v.applyAccentPreview()
 }
 
 // setWheelPages keeps the wheel preference and forgets the hover it was

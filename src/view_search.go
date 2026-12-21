@@ -309,12 +309,29 @@ func (v *view) locateItem(guid, tabGUID string) {
 			}
 		})
 	}
-	v.later(func() { v.scrollTo(guid) })
+	// The located cell becomes the keyboard's choice and focus, so Enter runs
+	// it and the arrows go on from it in either layout.
+	if tab := v.app.tab(tabGUID); tab != nil {
+		for i, slot := range tab.Slots {
+			if slot == nil || *slot != guid {
+				continue
+			}
+			ref := cellRef{tab: tab.GUID, slot: i}
+			v.keyboardNav.Set(true)
+			v.choose(ref, false)
+			v.keyFocus.Set(ref)
+			break
+		}
+	}
+	v.later(func() { v.scrollTo(guid, tabGUID) })
 }
 
 // scrollTo brings an item's row, or cell, into the middle of the view.
-func (v *view) scrollTo(guid string) {
-	tab := v.tab()
+func (v *view) scrollTo(guid, tabGUID string) {
+	tab := v.app.tab(tabGUID)
+	if tab == nil {
+		tab = v.tab()
+	}
 	if tab == nil {
 		return
 	}
