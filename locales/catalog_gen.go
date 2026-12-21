@@ -814,6 +814,18 @@ func (msgs Messages) MoreActions() string {
 	return Catalog.Format(msgs.locale, "moreActions", nil)
 }
 
+// IconActions says "Icon actions"
+// in the language the app shows.
+func IconActions() string {
+	return Catalog.Say("iconActions", nil)
+}
+
+// IconActions says "Icon actions"
+// in the language of msgs.
+func (msgs Messages) IconActions() string {
+	return Catalog.Format(msgs.locale, "iconActions", nil)
+}
+
 // EditItem says "Edit item"
 // in the language the app shows.
 func EditItem() string {

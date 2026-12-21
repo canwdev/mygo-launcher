@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,8 +34,12 @@ func iconPixels() int {
 // attached.
 func iconPixelsFor(dip float32) int {
 	scale := 1.0
-	for _, d := range mygo.Screen.Displays() {
-		scale = max(scale, d.ScaleFactor)
+	// Without a running app, as in headless tests, MyGo has no displays to
+	// ask; a scale of 1 still gives a usable icon size.
+	if mygo.App.IsReady() {
+		for _, d := range mygo.Screen.Displays() {
+			scale = max(scale, d.ScaleFactor)
+		}
 	}
 	return int(dip * float32(scale))
 }
@@ -69,14 +74,182 @@ func saveIconIn(dir string, data []byte, ext, nameBase string) string {
 	return "./" + filepath.ToSlash(filepath.Join(dir, name))
 }
 
-// writeIcon extracts the icon the file manager shows for path and caches it as
-// a PNG.
+// writeIcon extracts path's icon and caches it as a PNG. Programs, libraries
+// and .ico files are read straight from their icon resources, as Explorer and
+// Rust Launcher do: the shell's image factory adds a light frame around some
+// old icons when it scales them. Everything else — shortcuts, folders, shell
+// namespaces — asks the shell for the icon it draws.
 func writeIcon(path string) string {
-	data, err := mygo.Shell.FileIcon(path, iconPixels())
+	path = resolveIconPath(absPath(path))
+	px := iconPixels()
+	if iconTakesIndex(path) {
+		if data := extractIconResource(path, px, 0); len(data) > 0 {
+			return saveIcon(data, ".png", filepath.Base(path))
+		}
+	}
+	data, err := mygo.Shell.FileIcon(path, px)
 	if err != nil || len(data) == 0 {
 		return ""
 	}
 	return saveIcon(data, ".png", filepath.Base(path))
+}
+
+// cachedIconFor builds an item's automatic icon in cached-icons from the
+// source it launches and returns its stored path. A shortcut that still exists
+// gives the icon Explorer draws for it; otherwise the launch path, its content
+// or its resources are used. A Chrome app (chrome_proxy.exe --app-id=…) gets
+// the icon Chrome keeps for the app, since chrome_proxy.exe has no icon
+// resource of its own.
+func (a *App) cachedIconFor(link, path, args string) (string, error) {
+	link = strings.TrimSpace(link)
+	path = strings.TrimSpace(path)
+	linkPath := ""
+	if link != "" {
+		linkPath = absPath(link)
+	}
+	launchPath := ""
+	if path != "" {
+		if isShellNamespace(path) {
+			launchPath = path
+		} else {
+			launchPath = resolveLaunchPath(path)
+		}
+	}
+	if linkPath != "" && fileExists(linkPath) {
+		if icon := contentIcon(linkPath); icon != "" {
+			return icon, nil
+		}
+		if icon := writeIcon(linkPath); icon != "" {
+			return icon, nil
+		}
+	}
+	if launchPath != "" {
+		if isShellNamespace(launchPath) {
+			if icon := writeIcon(launchPath); icon != "" {
+				return icon, nil
+			}
+			return "", errors.New(locales.IconFailed())
+		}
+		if fileExists(launchPath) {
+			if icon := chromeAppIcon(launchPath, args); icon != "" {
+				return icon, nil
+			}
+			if icon := contentIcon(launchPath); icon != "" {
+				return icon, nil
+			}
+			if icon := writeIcon(launchPath); icon != "" {
+				return icon, nil
+			}
+			return "", errors.New(locales.IconFailed())
+		}
+	}
+	if link != "" || path != "" {
+		return "", errors.New(locales.PathMissing())
+	}
+	return "", errors.New(locales.NoIconPath())
+}
+
+// chromeAppIcon finds the icon of a Chrome app (or PWA) in the Chrome profile
+// named by the item's arguments. Chrome stores a shortcut icon in
+// Web Applications/_crx_<id>/ and the manifest's PNG icons in
+// Web Applications/Manifest Resources/<id>/Icons/; the app's icon is cached
+// there even when the desktop .lnk is gone and chrome_proxy.exe only gives a
+// generic stub through the shell.
+func chromeAppIcon(path, args string) string {
+	base := strings.ToLower(filepath.Base(path))
+	if base != "chrome_proxy.exe" && base != "chrome.exe" {
+		return ""
+	}
+	appID, profile, userData := chromeAppArgs(args)
+	if appID == "" {
+		return ""
+	}
+	if userData == "" {
+		local := os.Getenv("LOCALAPPDATA")
+		if local == "" {
+			return ""
+		}
+		userData = filepath.Join(local, "Google", "Chrome", "User Data")
+	} else {
+		userData = absPath(userData)
+	}
+	if profile == "" {
+		profile = "Default"
+	}
+	web := filepath.Join(userData, profile, "Web Applications")
+	// The shortcut's own .ico comes first, as Chrome names the icon next to
+	// it; then a picture from the manifest resource folder.
+	if entries, err := os.ReadDir(filepath.Join(web, "_crx_"+appID)); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			ext := strings.ToLower(filepath.Ext(e.Name()))
+			if ext != ".ico" && ext != ".png" {
+				continue
+			}
+			if icon := contentIcon(filepath.Join(web, "_crx_"+appID, e.Name())); icon != "" {
+				return icon
+			}
+		}
+	}
+	if p := bestManifestIcon(filepath.Join(web, "Manifest Resources", appID, "Icons")); p != "" {
+		if icon := contentIcon(p); icon != "" {
+			return icon
+		}
+	}
+	return ""
+}
+
+// chromeAppArgs reads --app-id, --profile-directory and --user-data-dir from
+// an item's arguments. Values may be quoted (--profile-directory="Profile 3").
+func chromeAppArgs(args string) (appID, profile, userData string) {
+	for _, arg := range splitArgs(args) {
+		arg = strings.Trim(arg, `"'`)
+		switch {
+		case strings.HasPrefix(arg, "--app-id="):
+			appID = strings.Trim(strings.TrimPrefix(arg, "--app-id="), `"'`)
+		case strings.HasPrefix(arg, "--profile-directory="):
+			profile = strings.Trim(strings.TrimPrefix(arg, "--profile-directory="), `"'`)
+		case strings.HasPrefix(arg, "--user-data-dir="):
+			userData = strings.Trim(strings.TrimPrefix(arg, "--user-data-dir="), `"'`)
+		}
+	}
+	return appID, profile, userData
+}
+
+// bestManifestIcon picks the PNG in dir nearest the 256 pixel icon we would
+// keep, preferring one no larger than that, and returns its path.
+func bestManifestIcon(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	best, bestSize := "", 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".png") {
+			continue
+		}
+		size, err := strconv.Atoi(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())))
+		if err != nil || size <= 0 {
+			continue
+		}
+		better := best == ""
+		if !better {
+			switch {
+			case size <= maxIconSide && bestSize <= maxIconSide:
+				better = size > bestSize
+			case size <= maxIconSide:
+				better = true
+			case bestSize > maxIconSide:
+				better = size < bestSize
+			}
+		}
+		if better {
+			best, bestSize = filepath.Join(dir, e.Name()), size
+		}
+	}
+	return best
 }
 
 // iconImageExts are the files the icon field reads as images; other files hold

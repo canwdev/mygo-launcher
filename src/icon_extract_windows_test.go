@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -68,5 +69,49 @@ func TestIconImageReportsImages(t *testing.T) {
 		if isIconImage(path) {
 			t.Errorf("%q must be extracted from", path)
 		}
+	}
+}
+
+// TestWriteIconUsesResourceDirectly 验证自动图标直接从程序资源取图，而不是走
+// Shell 的图片工厂：后者给某些旧图标缩放时会画一圈浅色边框，Rust Launcher 没有。
+func TestWriteIconUsesResourceDirectly(t *testing.T) {
+	newTestApp(t)
+	path := filepath.Join(os.Getenv("SystemRoot"), "System32", "notepad.exe")
+	if _, err := os.Stat(path); err != nil {
+		t.Skipf("no %s: %v", path, err)
+	}
+	want := extractIconResource(path, iconPixels(), 0)
+	if len(want) == 0 {
+		t.Skip("notepad has no icon resource")
+	}
+	stored := writeIcon(path)
+	if stored == "" {
+		t.Fatal("writeIcon must write the icon")
+	}
+	got, err := os.ReadFile(absPath(stored))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("writeIcon must use the icon resource directly, got %d bytes, want %d", len(got), len(want))
+	}
+}
+
+// TestResolveIconPathFollowsAppExecAlias 验证 WindowsApps 下 pwsh 这样的
+// 应用执行别名会被解析到包内的真实 exe，图标才能取到 PowerShell 自己的图标。
+func TestResolveIconPathFollowsAppExecAlias(t *testing.T) {
+	alias := filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "pwsh.exe")
+	if _, err := os.Stat(alias); err != nil {
+		t.Skipf("no pwsh alias: %v", err)
+	}
+	target := resolveIconPath(alias)
+	if target == alias {
+		t.Fatalf("the App Execution Alias must resolve to its package exe, got %q", target)
+	}
+	if !strings.HasSuffix(strings.ToLower(target), "pwsh.exe") {
+		t.Fatalf("the resolved target must be pwsh.exe, got %q", target)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("the resolved target must exist: %v", err)
 	}
 }

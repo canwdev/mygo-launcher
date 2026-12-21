@@ -65,6 +65,7 @@
   "convertToAbsolute": "转为绝对路径",
   "convertToRelative": "转为便携",
   "moreActions": "更多操作",
+  "iconActions": "图标操作",
   "editItem": "编辑条目",
   "createItem": "创建条目",
   "itemID": "id: {id}",

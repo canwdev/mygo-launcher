@@ -115,11 +115,12 @@ type view struct {
 	pointerX float32
 	pointerY float32
 
-	// fileOver says which half of a cell, or which page's chip, has files from
-	// another app over it, by the key of the half, so that it shows it would
-	// take them. A drag from another app is the system's, and a build does not
-	// end it, so this still shows by rebuilding.
-	fileOver map[string]bool
+	// fileMark is the half of a cell, or the page chip, that files from another
+	// app are over, by the key of that target, or "" when none is. It is a
+	// signal so the indicator changes by binding rather than a build: rebuilding
+	// the tree during a native drag would replace the drop targets MyGo holds,
+	// losing the "left" calls that clear the mark and leaving stale lines.
+	fileMark *ui.Signal[string]
 
 	// sel is the chosen cell, which the keyboard, the pointer and a search all
 	// come to; hover is the cell the pointer rests on; keyFocus the cell the
@@ -366,7 +367,7 @@ func newView(app *App) *view {
 		chipOver:          ui.NewSignal(""),
 		chipDragging:      ui.NewSignal(""),
 		launchAt:          map[string]time.Time{},
-		fileOver:          map[string]bool{},
+		fileMark:          ui.NewSignal(""),
 		settingsScroll:    map[string]*ui.ScrollState{},
 		editName:          ui.NewSignal(""),
 		editPath:          ui.NewSignal(""),
@@ -757,27 +758,48 @@ func (v *view) tabGUID() string {
 }
 
 // fileDropHalf makes half of an item a target for files dragged from another
-// app, inserting them at at, and shows the insertion line on the item it is
-// half of. A native drop says which element it is over, not where in it, so
-// the halves say before or after. It reports whether files are over it, for
-// the cell to show it would take them.
-func (v *view) fileDropHalf(parent, half ui.Element, key string, tabGUID string, at int, vertical, after bool, p palette) bool {
+// app, inserting them at at. A native drop says which element it is over, not
+// where in it, so the halves say before or after; the line each half shows is
+// fileDropLine, bound to fileMark.
+func (v *view) fileDropHalf(half ui.Element, key string, tabGUID string, at int) {
 	half.OnFileDrop(func(files []string) {
-		del := key
-		v.fileOver[del] = false
+		v.setFileOver(key, false)
 		v.later(func() { v.app.addPathsAt(files, tabGUID, at) })
 	})
-	half.OnFileDragOver(func(over bool) {
-		if v.fileOver[key] != over {
-			v.fileOver[key] = over
-			v.refresh()
+	half.OnFileDragOver(func(over bool) { v.setFileOver(key, over) })
+}
+
+// setFileOver records that files from another app are over key, or left it.
+// Only one target can be under a native drag, so a new target replaces the
+// old mark even if MyGo lost the old target's "left" call to a rebuild.
+func (v *view) setFileOver(key string, over bool) {
+	switch {
+	case over:
+		if v.fileMark.Peek() != key {
+			v.fileMark.Set(key)
 		}
-	})
-	over := v.fileOver[key]
-	if over {
-		insertLine(parent, vertical, after, p)
+	case v.fileMark.Peek() == key:
+		v.fileMark.Set("")
 	}
-	return over
+}
+
+// fileOver reports whether files from another app are over key, for a cell
+// that lights, as a blank, or a chip that outlines.
+func (v *view) fileOver(key string) bool { return v.fileMark.Get() == key }
+
+// fileOverCell reports whether files are over either half of the cell named
+// name.
+func (v *view) fileOverCell(name string) bool {
+	key := v.fileMark.Get()
+	return key == name+"<" || key == name+">" || key == name+"@"
+}
+
+// fileDropLine shows where files from another app would land, with the same
+// bar an item drag draws: at the cell's left or right edge, bound to the file
+// mark so crossing cells changes a binding and never rebuilds the grid under
+// the drag.
+func (v *view) fileDropLine(key string, after bool, p palette) {
+	v.dropBar(after, p).Hidden(func() bool { return !v.fileOver(key) })
 }
 
 // The insertion line a drag shows is a single round accent bar centered between
@@ -794,33 +816,6 @@ const (
 // between neighbors and half its own width, so it is centered in the gap and
 // either neighbor shows it at the same place.
 func dropLineInset(gap float32) float32 { return gap/2 + dropLineWidth/2 }
-
-// insertLine shows where a drop lands: a vertical line at the left or right
-// edge of side-by-side items, as between a grid's cells, or a horizontal line
-// above or below a row, as between a list's rows. It paints over the element
-// instead of drawing a border, so it takes no room from the icon or the text
-// and does not bend around the element's rounded corners; the line stops short
-// of the corners.
-func insertLine(e ui.Element, vertical, after bool, p palette) {
-	e.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-		const width, end float32 = 2, 6
-		var line ui.Rect
-		if vertical {
-			x := r.X
-			if after {
-				x = r.X + r.W - width
-			}
-			line = ui.Rect{X: x, Y: r.Y + end, W: width, H: max(0, r.H-2*end)}
-		} else {
-			y := r.Y
-			if after {
-				y = r.Y + r.H - width
-			}
-			line = ui.Rect{X: r.X + end, Y: y, W: max(0, r.W-2*end), H: width}
-		}
-		pt.Fill(line, p.accent, width/2)
-	})
-}
 
 // dropTo turns the side a drop aims at into the index moveSlot takes: at is
 // index when left of the slot, index+1 when right, in the slots as they are; a

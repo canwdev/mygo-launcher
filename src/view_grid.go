@@ -318,8 +318,8 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		// Files land before or after the cell, as its two halves take them.
 		left := ui.Box().Key("file-before").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(s.Percent(50)))
 		right := ui.Box().Key("file-after").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(s.Percent(50)))
-		v.fileDropHalf(card, left, name+"<", tab.GUID, index, true, false, p)
-		v.fileDropHalf(card, right, name+">", tab.GUID, index+1, true, true, p)
+		v.fileDropHalf(left, name+"<", tab.GUID, index)
+		v.fileDropHalf(right, name+">", tab.GUID, index+1)
 
 		// The runtime shows in a cell's corner only while the pointer is over
 		// it, or while the process behind it runs, and only for an item that is
@@ -329,9 +329,12 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		// drop names the element it lands on by its ID.
 		runtime := v.runtimeField(item, st, key).Style(s.Position(s.Absolute), s.Top(2), s.Left(4)).
 			Hidden(func() bool { return !v.showsRuntime(key, item, st) })
-		v.fileDropHalf(card, runtime, name+"@", tab.GUID, index, true, false, p)
+		v.fileDropHalf(runtime, name+"@", tab.GUID, index)
 
 		v.dropLines(key, p)
+		v.fileDropLine(name+"<", false, p)
+		v.fileDropLine(name+">", true, p)
+		v.fileDropLine(name+"@", false, p)
 	})
 	v.itemTooltip(card, key, item.Name, p)
 }
@@ -370,19 +373,25 @@ func (v *view) showsRuntime(key cellRef, item *AppItem, st ItemState) bool {
 // over. The bars are part of the cell, bound to the mark, rather than a paint
 // over it, so that a drag over the cell changes a binding and nothing else.
 func (v *view) dropLines(key cellRef, p palette) {
-	inset := dropLineInset(0) // cells sit side by side with no gap: straddle the edge
 	for _, after := range [2]bool{false, true} {
-		e := ui.Box().Style(
-			s.Position(s.Absolute), s.Top(10), s.Bottom(10), s.Width(dropLineWidth),
-			s.Radius(dropLineRadius), s.Background(p.accent),
-		)
-		if after {
-			e.Style(s.Right(-inset))
-		} else {
-			e.Style(s.Left(-inset))
-		}
-		e.IgnoreInput(true).Hidden(func() bool { return !v.dropLineAt(key, after) })
+		v.dropBar(after, p).Hidden(func() bool { return !v.dropLineAt(key, after) })
 	}
+}
+
+// dropBar is the round accent bar marking a drop at a cell's left or right
+// edge, shared by item drags and files dragged from another app.
+func (v *view) dropBar(after bool, p palette) ui.Element {
+	inset := dropLineInset(0) // cells sit side by side with no gap: straddle the edge
+	e := ui.Box().Style(
+		s.Position(s.Absolute), s.Top(10), s.Bottom(10), s.Width(dropLineWidth),
+		s.Radius(dropLineRadius), s.Background(p.accent),
+	)
+	if after {
+		e.Style(s.Right(-inset))
+	} else {
+		e.Style(s.Left(-inset))
+	}
+	return e.IgnoreInput(true)
 }
 
 // dropLineAt reports whether the cell shows the insertion line on its side: the
@@ -481,9 +490,11 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 	box.Children(func() {
 		left := ui.Box().Key("file-before").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Width(s.Percent(50)))
 		right := ui.Box().Key("file-after").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0), s.Width(s.Percent(50)))
-		v.fileDropHalf(box, left, name+"<", tab.GUID, index, true, false, p)
-		v.fileDropHalf(box, right, name+">", tab.GUID, index+1, true, true, p)
+		v.fileDropHalf(left, name+"<", tab.GUID, index)
+		v.fileDropHalf(right, name+">", tab.GUID, index+1)
 		v.dropLines(key, p)
+		v.fileDropLine(name+"<", false, p)
+		v.fileDropLine(name+">", true, p)
 		// A blank draws nothing of its own, so while it is carried an outline
 		// stands for it: the ghost under the pointer shows the cell, and the
 		// cell it leaves keeps the same outline faded, as an item's does.
@@ -496,7 +507,7 @@ func (v *view) emptyCell(tab *CategoryNode, index int, m iconMetrics) {
 	// from another app: that is what says it would take them. Its own floating
 	// over it is no drop, and the item it carries draws the line.
 	box.Style(s.Background(func() s.Color {
-		if v.dragMark.Get().cell == key && v.dragSource.Peek() != key || v.fileOver[name+"<"] || v.fileOver[name+">"] {
+		if v.dragMark.Get().cell == key && v.dragSource.Peek() != key || v.fileOverCell(name) {
 			return p.hover
 		}
 		return s.Color{}

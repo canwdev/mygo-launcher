@@ -110,14 +110,11 @@ func (v *view) tabChip(tab *CategoryNode) {
 		// Files from Explorer dropped on a tab are added to it, rather than
 		// to the active tab.
 		b.OnFileDrop(func(files []string) {
+			v.setFileOver("tab:"+guid, false)
 			v.app.addPaths(files, guid)
 		})
 		b.OnFileDragOver(func(over bool) {
-			key := "tab:" + guid
-			if v.fileOver[key] != over {
-				v.fileOver[key] = over
-				v.refresh()
-			}
+			v.setFileOver("tab:"+guid, over)
 		})
 
 		// An item dragged over the tab: dropping moves it there, Cmd/Ctrl
@@ -268,7 +265,7 @@ func (v *view) showPage(guid string) {
 // chipTakes reports whether a chip would take what is dragged over it: an item
 // for its page, or files from another app.
 func (v *view) chipTakes(guid string) bool {
-	return v.chipOver.Get() == guid || v.fileOver["tab:"+guid]
+	return v.chipOver.Get() == guid || v.fileOver("tab:"+guid)
 }
 
 // chipLifted reports whether a chip is being carried, by the pointer or by a

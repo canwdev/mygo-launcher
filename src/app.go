@@ -842,46 +842,9 @@ func (a *App) updateIcon(guid string) error {
 	if isCustomIcon(item.Icon) {
 		return nil // already kept in the app's folder
 	}
-	// A shell folder, as the Recycle Bin, has no file to check: the shell draws
-	// its icon from the parsing name.
-	if isShellNamespace(item.Path) {
-		icon := writeIcon(item.Path)
-		if icon == "" {
-			return errors.New(locales.IconFailed())
-		}
-		a.replaceIcon(item, icon)
-		return nil
-	}
-	if item.Path == "" && item.Link == "" {
-		return errors.New(locales.NoIconPath())
-	}
-	linkPath, launchPath := "", ""
-	if item.Link != "" {
-		linkPath = absPath(item.Link)
-	}
-	if item.Path != "" {
-		launchPath = resolveLaunchPath(item.Path)
-	}
-	if !fileExists(linkPath) && !fileExists(launchPath) {
-		return errors.New(locales.PathMissing())
-	}
-	// A shortcut's own icon is the one Explorer draws; its target's may be a
-	// blank stub. An image or an .ico shows its own content.
-	icon := ""
-	if linkPath != "" {
-		icon = contentIcon(linkPath)
-		if icon == "" {
-			icon = writeIcon(linkPath)
-		}
-	}
-	if icon == "" && launchPath != "" {
-		icon = contentIcon(launchPath)
-		if icon == "" {
-			icon = writeIcon(launchPath)
-		}
-	}
-	if icon == "" {
-		return errors.New(locales.IconFailed())
+	icon, err := a.cachedIconFor(item.Link, item.Path, item.Args)
+	if err != nil {
+		return err
 	}
 	a.replaceIcon(item, icon)
 	return nil
@@ -959,6 +922,10 @@ func (a *App) pickIcon(dir string) string {
 
 // showIconPicker is the shell's own icon picker; tests replace it.
 var showIconPicker = pickIconFromShell
+
+// pickIconFile is the item dialog's icon Browse button; tests replace it so
+// choosing a file does not open the system dialog.
+var pickIconFile = func(a *App, dir string) string { return a.pickIcon(dir) }
 
 // appIconFilter is iconFilter without SVG: the window and tray icons take
 // PNG only, which a vector would have to be drawn at their size first.

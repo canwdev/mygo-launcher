@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -557,7 +559,7 @@ func TestItemMenuReportsMissingFileActions(t *testing.T) {
 		t.Fatalf("open the item menu again: %v", err)
 	}
 	chooseMenu(t, tt, "Edit")
-	if err := clickMenu(tt, "More actions", "Update icon"); err != nil {
+	if err := clickMenu(tt, "Icon actions", "Update icon"); err != nil {
 		t.Fatalf("choose Update icon: %v", err)
 	}
 	if !tt.HasText(missing) {
@@ -585,7 +587,7 @@ func TestDialogsFitNarrowWindow(t *testing.T) {
 		_, v, tt := newTestView(t, int(width), 460)
 		v.openEdit("a")
 		tt.Frame()
-		fit(t, tt, "Browse…", "Clear", "System icons…", "Cancel", "Save")
+		fit(t, tt, "Browse…", "System icons…", "Cancel", "Save", "More actions")
 	})
 	t.Run("rename", func(t *testing.T) {
 		_, v, tt := newTestView(t, int(width), 460)
@@ -692,39 +694,29 @@ func TestViewHidesRuntimeForNonPrograms(t *testing.T) {
 	}
 }
 
-// TestViewOffersUpdateIconOutsideFolders 验证路径外的图标可以从菜单「更新图标」
-// 收进来，已经自定义的图标则没有这一项。
-func TestViewOffersUpdateIconOutsideFolders(t *testing.T) {
-	t.Run("outside", func(t *testing.T) {
-		app, _, tt := newTestView(t, 720, 460)
-		app.store.Apps["a"].Icon = `C:\pictures\a.png`
-		tt.Frame()
-		if err := tt.RightClick("Alpha"); err != nil {
-			t.Fatalf("open the item menu: %v", err)
-		}
-		chooseMenu(t, tt, "Edit")
-		if err := tt.Click("More actions"); err != nil {
-			t.Fatalf("open the actions menu: %v", err)
-		}
-		if !tt.HasText("Update icon") {
-			t.Fatalf("an icon outside the folders must offer Update icon, texts %q", tt.Texts())
-		}
-	})
-	t.Run("custom", func(t *testing.T) {
-		app, _, tt := newTestView(t, 720, 460)
-		app.store.Apps["a"].Icon = "./" + customIconsDir + "/a.png"
-		tt.Frame()
-		if err := tt.RightClick("Alpha"); err != nil {
-			t.Fatalf("open the item menu: %v", err)
-		}
-		chooseMenu(t, tt, "Edit")
-		if err := tt.Click("More actions"); err != nil {
-			t.Fatalf("open the actions menu: %v", err)
-		}
-		if tt.HasText("Update icon") {
-			t.Fatalf("a custom icon needs no update entry, texts %q", tt.Texts())
-		}
-	})
+// TestViewOffersUpdateIcon 验证编辑条目的操作菜单始终提供「更新图标」，
+// 不管当前图标是自动缓存、自定义还是应用目录外的路径。
+func TestViewOffersUpdateIcon(t *testing.T) {
+	for _, tc := range []struct{ name, icon string }{
+		{"outside", `C:\pictures\a.png`},
+		{"custom", "./" + customIconsDir + "/a.png"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, _, tt := newTestView(t, 720, 460)
+			app.store.Apps["a"].Icon = tc.icon
+			tt.Frame()
+			if err := tt.RightClick("Alpha"); err != nil {
+				t.Fatalf("open the item menu: %v", err)
+			}
+			chooseMenu(t, tt, "Edit")
+			if err := tt.Click("Icon actions"); err != nil {
+				t.Fatalf("open the icon actions menu: %v", err)
+			}
+			if !tt.HasText("Update icon") {
+				t.Fatalf("the icon actions menu must offer Update icon, texts %q", tt.Texts())
+			}
+		})
+	}
 }
 
 // TestViewShowsIconIndexForPrograms 验证图标是程序或 DLL 时才显示序号输入框。
@@ -2985,5 +2977,164 @@ func TestViewActionsWriteNoSignalsInOwnedScopes(t *testing.T) {
 	}
 	if got := tt.StoreWrites(); len(got) != 0 {
 		t.Fatalf("the store was changed outside Update: %v", got)
+	}
+}
+
+// TestViewUpdateIconUsesDraftPath 验证对话框里的「更新图标」按草稿路径重新生成，
+// 不等保存就更新图标字段，并把图标放进 cached-icons。
+func TestViewUpdateIconUsesDraftPath(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 520)
+	notepad := filepath.Join(os.Getenv("SystemRoot"), "System32", "notepad.exe")
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths")
+	}
+	if _, err := os.Stat(notepad); err != nil {
+		t.Skipf("no %s: %v", notepad, err)
+	}
+	v.openEdit("a")
+	tt.Frame()
+	v.editPath.Set(notepad)
+	v.editIcon.Set("")
+	v.updateIconFromDialog()
+	icon := v.editIcon.Peek()
+	if !isAutoIcon(icon) || !strings.Contains(icon, "cached-icons") {
+		t.Fatalf("update icon must regenerate into cached-icons, got %q", icon)
+	}
+	if _, err := os.Stat(absPath(icon)); err != nil {
+		t.Fatalf("the generated icon must exist: %v", err)
+	}
+	if got := app.store.Apps["a"].Icon; got != "" {
+		t.Fatalf("the stored item must stay unchanged until Save, got %q", got)
+	}
+}
+
+// TestViewUpdateIconResolvesBarePwsh 验证路径只填 pwsh 时，「更新图标」按 PATH
+// 找到程序并取出真实的图标资源，而不是给通用空白图标。
+func TestViewUpdateIconResolvesBarePwsh(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths")
+	}
+	if _, err := exec.LookPath("pwsh"); err != nil {
+		t.Skipf("pwsh is not on PATH: %v", err)
+	}
+	app, v, tt := newTestView(t, 720, 520)
+	v.openEdit("a")
+	tt.Frame()
+	v.editPath.Set("pwsh")
+	v.editIcon.Set("")
+	v.updateIconFromDialog()
+	icon := v.editIcon.Peek()
+	if !isAutoIcon(icon) || !strings.Contains(icon, "cached-icons") {
+		t.Fatalf("pwsh icon must be cached in cached-icons, got %q", icon)
+	}
+	data, err := os.ReadFile(absPath(icon))
+	if err != nil || len(data) == 0 {
+		t.Fatalf("pwsh icon must be written: %v", err)
+	}
+	if got := app.store.Apps["a"].Icon; got != "" {
+		t.Fatalf("the stored item must stay unchanged until Save, got %q", got)
+	}
+}
+
+// TestViewUpdateIconFindsChromeAppIcon 验证 Chrome 应用的 .lnk 不在时，更新图标
+// 仍能从 Chrome 配置的 Web Applications 里找到应用图标并写进 cached-icons。
+func TestViewUpdateIconFindsChromeAppIcon(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths")
+	}
+	app, v, tt := newTestView(t, 720, 520)
+	base := t.TempDir()
+	const appID = "hlkiljennkpbmeljijnckllnkcgfehij"
+	iconDir := filepath.Join(base, "Profile 3", "Web Applications", "Manifest Resources", appID, "Icons")
+	if err := os.MkdirAll(iconDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestPNG(t, filepath.Join(iconDir, "64.png"), 64, 64)
+	proxy := filepath.Join(base, "chrome_proxy.exe")
+	if err := os.WriteFile(proxy, []byte("stub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	item := app.store.Apps["a"]
+	item.Path = proxy
+	item.Link = filepath.Join(base, "missing.lnk")
+	item.Args = `--user-data-dir="` + base + `" --profile-directory="Profile 3" --app-id=` + appID
+	v.openEdit("a")
+	tt.Frame()
+	v.editIcon.Set("")
+	v.updateIconFromDialog()
+	icon := v.editIcon.Peek()
+	if !isAutoIcon(icon) || !strings.Contains(icon, "cached-icons") {
+		t.Fatalf("Chrome app icon must be cached in cached-icons, got %q", icon)
+	}
+	if _, err := os.Stat(absPath(icon)); err != nil {
+		t.Fatalf("the Chrome app icon file must exist: %v", err)
+	}
+}
+
+// TestViewFileDragMarksClear 验证从资源管理器拖文件经过多个格子后，标记始终只有
+// 当前一个，离开窗口后清空，且拖动过程不重建界面（否则旧目标收不到离开通知，
+// 会留下多条消不掉的 |）。
+func TestViewFileDragMarksClear(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 520)
+	tt.Frame()
+	alpha, ok := tt.Find("Alpha")
+	if !ok {
+		t.Fatal("no Alpha cell")
+	}
+	beta, ok := tt.Find("Beta")
+	if !ok {
+		t.Fatal("no Beta cell")
+	}
+	tab := app.store.Categories[0].GUID
+	rev := v.structRev.Peek()
+	rightAlpha := ui.Point{X: alpha.X + alpha.W/2 + 20, Y: alpha.Y + alpha.H/2}
+	if !tt.DragFiles(rightAlpha) {
+		t.Fatal("the right half of Alpha must take files")
+	}
+	want := cellKey(tab, 0) + ">"
+	if got := v.fileMark.Peek(); got != want {
+		t.Fatalf("file mark after Alpha = %q, want %q", got, want)
+	}
+	tt.Frame()
+	leftBeta := ui.Point{X: beta.X + beta.W/2 - 15, Y: beta.Y + beta.H/2}
+	if !tt.DragFiles(leftBeta) {
+		t.Fatal("the left half of Beta must take files")
+	}
+	want = cellKey(tab, 1) + "<"
+	if got := v.fileMark.Peek(); got != want {
+		t.Fatalf("file mark after Beta = %q, want %q", got, want)
+	}
+	tt.Frame()
+	if got := v.structRev.Peek(); got != rev {
+		t.Fatalf("dragging files must change only bindings, struct rev %d to %d", rev, got)
+	}
+	tt.DragFilesOut()
+	tt.Frame()
+	if got := v.fileMark.Peek(); got != "" {
+		t.Fatalf("file mark must clear when the drag leaves, got %q", got)
+	}
+}
+
+// TestViewBrowseIconImportsToCustomIcons 验证在图标字段里浏览选择的文件会立刻
+// 复制进 custom-icons，字段显示的是相对路径而不是用户的原文件。
+func TestViewBrowseIconImportsToCustomIcons(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 520)
+	src := filepath.Join(t.TempDir(), "picked.png")
+	writeTestPNG(t, src, 64, 64)
+	v.openEdit("a")
+	tt.Frame()
+	v.importIconFile(src)
+	icon := v.editIcon.Peek()
+	if !isCustomIcon(icon) || !strings.HasPrefix(icon, "./") || strings.Contains(icon, `\`) {
+		t.Fatalf("a browsed icon must be stored as a relative custom-icons path, got %q", icon)
+	}
+	if _, err := os.Stat(absPath(icon)); err != nil {
+		t.Fatalf("the copied icon must exist: %v", err)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("the user's own file must stay: %v", err)
+	}
+	if v.editIconIndex.Peek() != "0" {
+		t.Fatalf("the icon index must reset to 0, got %q", v.editIconIndex.Peek())
 	}
 }

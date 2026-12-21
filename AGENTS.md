@@ -242,7 +242,8 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   松手就是右键（MyGo 的触摸手势在抬起时补右键），菜单在手指下也能开。
 - **菜单项惰性构建**：`contextMenu` 收的是返回 `[]menuEntry` 的函数，`ContextMenu` 的构建回调只在
   菜单打开时才跑。别改回先建好再传——那会给每个格子每次建树都建一套菜单和闭包。条目对话框的
-  「更多操作」是 MyGo 自绘的 `PopoverMenuButton`，同样按打开那一刻的图标草稿决定要不要出现。
+  「图标操作」是图标行末尾 MyGo 自绘的 `PopoverMenuButton`，菜单里有「清除」「更新图标」；原
+  按钮行最左侧的「更多操作」菜单保留路径转换。清除只改对话框草稿。
 - 条目菜单始终有「插入空白」；菜单项不预先查磁盘，路径不存在时由 `App.reveal` /
   `App.updateIcon` 返回 `PathMissing` 再提示。
 - 单元单击即启动（文件夹条目例外，单击开 `src/view_folder.go` 的面板：逐层进入、文件用系统
@@ -307,24 +308,37 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   `Hidden(func() bool { return !v.dropLineAt(key, after) })` 读 `dragMark`；两半用
   `dropLineInset` 把线摆在两个格或两个胶囊的正中间：格子无间距，线骑在边界上；胶囊的线落在
   `chipGap` 的中央。线统一 2.5 DIP 宽、圆头，格子上下各留 10 DIP，胶囊高 20 DIP。原生的文件
-  拖入仍用 `insertLine` + `DrawOver` 画在半个格子上（`fileOver`）。线都不设 border，不占空间、
-  不随圆角弯曲；**正在拖动的元素自己不画线**，否则会带到跟着指针的预览上。
+  拖入用 `fileMark` 信号记录当前半格/胶囊的键，`fileDropLine` 的线按绑定显示；不能写成
+  `fileOver` map + `v.refresh()`：重建会换掉 MyGo 持有的放置目标，旧目标收不到 `over=false`，
+  就会出现多条消不掉的 `|`。线都不设 border，不占空间、不随圆角弯曲；**正在拖动的元素自己不画线**，
+  否则会带到跟着指针的预览上。
 - 页面全都常挂（见「布局」），所以指针停到另一页的胶囊上切页时，源元素不会被卸载，按下状态和
   拖动都还在。跟着指针的那份预览由 MyGo 从被拖的格子画；手指的预览是自绘的 `ui.Overlay`。
 - 原生文件拖入：每个条目用左右两个透明绝对定位盒子（`fileDropHalf`，带固定 `Key`）区分插在前
   还是后；卡片里子元素数量一变就会让两半的 ID 错位。调 `OnFileDrop` / `OnFileDragOver` 才算
-  注册成放置目标，盒子自己报「文件是否在其上」，空白据此点亮。
+  注册成放置目标，事件只写 `fileMark` 信号、绝不重建，盒子自己报「文件是否在其上」，空白据此
+  点亮。
 
 ### 图标
 
-`mygo.Shell.FileIcon(path, px)` 写缓存、`ui.DecodeImage` 读成图片；没有手工提取图标的路径。
-指向 `cached-icons/` 的算自动图标（`isAutoIcon`）：更新时从 `link` / `path` 重画；自定义图标
-在 `custom-icons/` 里则不动。
+`writeIcon` 写缓存、`ui.DecodeImage` 读成图片；没有手工提取图标的路径。
+指向 `cached-icons/` 的算自动图标（`isAutoIcon`）：更新时从草稿的 `link` / `path` / `args` 重画；
+自定义图标在 `custom-icons/` 里则不动。
 
-- 添加时先试 `contentIcon`：图片（含 SVG）按 `normalizeIconImage` 缩小、`.ico` 用
-  `extractIconResource`，都存进 cached-icons；取不到才 `writeIcon`。
+- 添加或更新时先试 `contentIcon`：图片（含 SVG）按 `normalizeIconImage` 缩小、`.ico` 用
+  `extractIconResource`，都存进 cached-icons；取不到才 `writeIcon`。`writeIcon` 对程序、库和
+  `.ico` 直接用 `extractIconResource`（`SHDefExtractIconW` / `ExtractIconExW`），别改回只走
+  `mygo.Shell.FileIcon`：Shell 的图片工厂给某些旧图标缩放时会加一圈浅色边框，Rust Launcher 没有。
+- 裸命令路径用 `resolveLaunchPath`（`exec.LookPath` + PATHEXT）解析；`pwsh` 命中的
+  `WindowsApps\pwsh.exe` 是应用执行别名，`resolveIconPath` 读 `IO_REPARSE_TAG_APPEXECLINK`
+  找到包内真实 exe，Shell 对别名本身只给通用图标。
+- Chrome 应用（`chrome_proxy.exe --app-id=…`）在 `.lnk` 不在时由 `chromeAppIcon` 从 Chrome 配置的
+  `Web Applications/_crx_<id>/` 或 `Manifest Resources/<id>/Icons/` 取应用图标，存进
+  cached-icons；Chrome 的 `.ico`/PNG 目录由 `--profile-directory` 和 `--user-data-dir` 定位。
 - 快捷方式图标取自 `.lnk` 本身（Explorer 画的那张带徽标的），取不到才退回目标程序；`.lnk`
   记在条目的 `link` 字段。`.url` 添加时解析 `URL=`，条目直接打开网址。
+- 编辑条目图标行的「浏览」选中后立刻用 `customIcon` 收进 `custom-icons/` 并把相对路径写进草稿；
+  「更新图标」用草稿字段按 `cachedIconFor` 重新生成到 cached-icons，不等保存就改草稿。
 - 只有 `custom-icons/` 和 `cached-icons/` 里的图标会显示（`allowedIcon`），外部路径保存时会被
   复制进来；删除只在两个目录里删，绝不删用户原件。`pruneIcons` 清理无人引用的文件。
 - 回收站这类状态图标放内存里的 `App.dynamicIcons`，不写缓存；用户换自定义图标时清掉。

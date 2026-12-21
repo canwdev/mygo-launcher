@@ -4,12 +4,85 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/png"
+	"os"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
+
+const (
+	fsctlGetReparsePoint     = 0x000900a8
+	ioReparseTagAppExecLink  = 0x8000001b
+	fileFlagOpenReparsePoint = 0x00200000
+)
+
+// resolveIconPath follows an App Execution Alias (the zero-byte reparse point
+// under %LOCALAPPDATA%\Microsoft\WindowsApps that makes "pwsh" work on PATH)
+// to the package executable it launches. The shell draws only a generic icon
+// for the alias itself; the real file has the program's icon resource.
+func resolveIconPath(path string) string {
+	if target := resolveAppExecLink(path); target != "" {
+		return target
+	}
+	return path
+}
+
+// resolveAppExecLink reads the IO_REPARSE_TAG_APPEXECLINK buffer of path and
+// returns the target executable when there is one that exists.
+func resolveAppExecLink(path string) string {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return ""
+	}
+	h, err := windows.CreateFile(p, 0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, fileFlagOpenReparsePoint, 0)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]byte, 16*1024)
+	var returned uint32
+	if err := windows.DeviceIoControl(h, fsctlGetReparsePoint, nil, 0,
+		&buf[0], uint32(len(buf)), &returned, nil); err != nil || returned < 12 {
+		return ""
+	}
+	if binary.LittleEndian.Uint32(buf[:4]) != ioReparseTagAppExecLink {
+		return ""
+	}
+	data := buf[12:returned]
+	// AppExecLink holds NUL-separated UTF-16 strings: package family name,
+	// app user model id, target executable, and a trailing argument string.
+	start, field := 0, 0
+	for i := 0; i+1 < len(data); i += 2 {
+		if data[i] != 0 || data[i+1] != 0 {
+			continue
+		}
+		if i > start {
+			field++
+			if field == 3 {
+				u := make([]uint16, 0, (i-start)/2)
+				for j := start; j < i; j += 2 {
+					u = append(u, binary.LittleEndian.Uint16(data[j:j+2]))
+				}
+				target := windows.UTF16ToString(u)
+				if target != "" {
+					if _, err := os.Stat(target); err == nil {
+						return target
+					}
+				}
+				return ""
+			}
+		}
+		start = i + 2
+	}
+	return ""
+}
 
 // Icons inside .ico files and the icon resources of .exe and .dll files: the
 // shell's file icon shows a generic document for a DLL, so its resources are
@@ -67,6 +140,7 @@ type dibHeader struct {
 // of an .exe or .dll, as PNG data at px pixels. It returns nil when the file
 // holds no icon at that index.
 func extractIconResource(path string, px, index int) []byte {
+	path = resolveIconPath(path)
 	p, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return nil

@@ -199,20 +199,26 @@ func (v *view) openEdit(guid string) {
 	v.editAdmin.Set(item.RunAsAdmin)
 }
 
-// updateIconFromDialog redraws the edited item's icon and shows the stored
-// icon in the dialog.
+// updateIconFromDialog regenerates the icon from the fields as they are in the
+// dialog, not from the stored item, and puts the cached path in the icon field.
+// A shortcut kept for the item is used while the path still names that item;
+// editing the path drops the old shortcut from the source.
 func (v *view) updateIconFromDialog() {
-	if v.editGUID == "" {
-		return
+	path := strings.TrimSpace(v.editPath.Peek())
+	link := ""
+	if !v.editNew && v.editGUID != "" {
+		if item := v.app.item(v.editGUID); item != nil &&
+			path == strings.TrimSpace(item.Path) {
+			link = item.Link
+		}
 	}
-	if err := v.app.updateIcon(v.editGUID); err != nil {
+	icon, err := v.app.cachedIconFor(link, path, v.editArgs.Peek())
+	if err != nil {
 		v.app.notify(err.Error())
 		return
 	}
-	if item := v.app.item(v.editGUID); item != nil {
-		v.editIcon.Set(item.Icon)
-		v.editIconIndex.Set("0")
-	}
+	v.editIcon.Set(icon)
+	v.editIconIndex.Set("0")
 }
 
 // convertFromDialog stores the edited item's paths absolute or relative, and
@@ -333,9 +339,10 @@ func (v *view) itemFields(guid, name string) itemFields {
 // on a goroutine, and the result is applied back on the main thread.
 func (v *view) batchUpdateIcons() {
 	type job struct {
-		guid string
-		path string
-		icon bool // the item's own icon, outside the app's folders
+		guid             string
+		link, path, args string
+		customPath       string
+		icon             bool // the item's own icon, outside the app's folders
 	}
 	var jobs []job
 	for guid, item := range v.app.store.Apps {
@@ -344,18 +351,12 @@ func (v *view) batchUpdateIcons() {
 		}
 		switch {
 		case item.Icon != "" && !allowedIcon(item.Icon):
-			jobs = append(jobs, job{guid: guid, path: absPath(item.Icon), icon: true})
+			jobs = append(jobs, job{guid: guid, customPath: absPath(item.Icon), icon: true})
 		case isAutoIcon(item.Icon):
-			path := ""
-			switch {
-			case item.Link != "":
-				path = absPath(item.Link)
-			case item.Path != "":
-				path = resolveLaunchPath(item.Path)
+			if item.Link == "" && item.Path == "" {
+				continue
 			}
-			if path != "" {
-				jobs = append(jobs, job{guid: guid, path: path})
-			}
+			jobs = append(jobs, job{guid: guid, link: item.Link, path: item.Path, args: item.Args})
 		}
 	}
 	v.app.setBusy(v.msgs().UpdatingIcons())
@@ -365,12 +366,9 @@ func (v *view) batchUpdateIcons() {
 		for _, j := range jobs {
 			icon := ""
 			if j.icon {
-				icon, _ = v.app.customIcon(j.path, 0)
+				icon, _ = v.app.customIcon(j.customPath, 0)
 			} else {
-				icon = contentIcon(j.path)
-				if icon == "" {
-					icon = writeIcon(j.path)
-				}
+				icon, _ = v.app.cachedIconFor(j.link, j.path, j.args)
 			}
 			if icon != "" {
 				results = append(results, result{j.guid, icon})

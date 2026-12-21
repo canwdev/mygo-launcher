@@ -65,6 +65,7 @@
   "convertToAbsolute": "Convert to absolute path",
   "convertToRelative": "Make portable",
   "moreActions": "More actions",
+  "iconActions": "Icon actions",
   "editItem": "Edit item",
   "createItem": "Create item",
   "itemID": "id: {id}",

@@ -40,6 +40,38 @@ func (v *view) browseButton(label string, pick func() string, set func(string)) 
 	})
 }
 
+// browseIconButton asks for an icon file and keeps it in custom-icons at once:
+// the dialog shows the relative stored path, not the file the user picked.
+func (v *view) browseIconButton(label string) {
+	ui.Button(label).OnClick(func() {
+		go func() {
+			start := dirname(absPath(v.editIcon.Peek()))
+			if start == "" {
+				start = dirname(v.editPath.Peek())
+			}
+			picked := pickIconFile(v.app, start)
+			if picked == "" {
+				return
+			}
+			v.importIconFile(picked)
+		}()
+	})
+}
+
+// importIconFile keeps a picked icon in custom-icons and puts its relative
+// stored path into the draft.
+func (v *view) importIconFile(picked string) {
+	icon, err := v.app.customIcon(picked, 0)
+	v.app.dispatch(func() {
+		if err != nil {
+			v.app.notify(err.Error())
+			return
+		}
+		v.editIcon.Set(icon)
+		v.editIconIndex.Set("0")
+	})
+}
+
 // pickIconWithShell opens the shell's own icon picker for the icon field,
 // which returns the file and the index in one go. The dialog blocks, so it
 // runs on a goroutine; the answer comes back on the main thread, and without a
@@ -95,9 +127,6 @@ func (v *view) itemDialog() {
 				})
 			})
 
-			// The actions that change the stored item, moved here from its
-			// context menu, sit behind the icon button at the start of the
-			// button row, so the dialog keeps a single row of buttons.
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				if !v.editNew {
 					v.itemActionsButton()
@@ -110,25 +139,35 @@ func (v *view) itemDialog() {
 	})
 }
 
-// itemActionsButton is the icon button at the start of the dialog's button
-// row: its menu holds the actions that change the stored item. The menu is
-// built when it opens, so what it offers follows the icon draft as it is then:
-// an icon the launcher drew can be redrawn, one the user chose cannot, and the
-// entry is left out rather than offered and refused.
+// itemActionsButton is the "…" button at the start of the dialog's button
+// row: its menu holds the actions that change the stored item's paths.
 func (v *view) itemActionsButton() {
 	m := v.msgs()
 	b := iconButton(iconMenu, 16, v.pal.muted, m.MoreActions())
 	b.Tooltip(m.MoreActions())
 	b.PopoverMenuButton(func(menu *ui.Menu) {
-		if icon := v.editIcon.Peek(); isAutoIcon(icon) || !allowedIcon(icon) {
-			menu.Item(m.UpdateIcon()).OnClick(v.updateIconFromDialog)
-		}
 		menu.Item(m.ConvertToAbsolute()).OnClick(func() {
 			v.convertFromDialog(true)
 		})
 		menu.Item(m.ConvertToRelative()).OnClick(func() {
 			v.convertFromDialog(false)
 		})
+	})
+}
+
+// iconActionsButton is the "…" button at the end of the icon row: its menu
+// holds Clear and Update icon for the draft. Update icon works whatever icon
+// the draft holds, since it regenerates the icon from the path.
+func (v *view) iconActionsButton() {
+	m := v.msgs()
+	b := iconButton(iconMenu, 16, v.pal.muted, m.IconActions())
+	b.Tooltip(m.IconActions())
+	b.PopoverMenuButton(func(menu *ui.Menu) {
+		menu.Item(m.Clear()).OnClick(func() {
+			v.editIcon.Set("")
+			v.editIconIndex.Set("0")
+		})
+		menu.Item(m.UpdateIcon()).OnClick(v.updateIconFromDialog)
 	})
 }
 
@@ -209,17 +248,8 @@ func (v *view) itemDialogFields() {
 				Tooltip(m.SystemIcon()).OnClick(func() {
 				v.pickIconWithShell()
 			})
-			v.browseButton(m.Browse(), func() string {
-				start := dirname(absPath(v.editIcon.Peek()))
-				if start == "" {
-					start = dirname(v.editPath.Peek())
-				}
-				return v.app.pickIcon(start)
-			}, func(p string) { v.editIcon.Set(p); v.editIconIndex.Set("0") })
-			ui.Button(m.Clear()).OnClick(func() {
-				v.editIcon.Set("")
-				v.editIconIndex.Set("0")
-			})
+			v.browseIconButton(m.Browse())
+			v.iconActionsButton()
 		})
 	})
 }
