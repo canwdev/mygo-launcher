@@ -239,9 +239,18 @@ func (v *view) convertFromDialog(absolute bool) {
 }
 
 func (v *view) openCreate() {
-	if v.tab() == nil {
+	v.openCreateIn(v.tabGUID())
+}
+
+// openCreateIn opens the item dialog for a new item on the named page, so the
+// add menu can create on the page the user right-clicked rather than wherever
+// the current scroll position later says.
+func (v *view) openCreateIn(tabGUID string) {
+	if !v.app.hasTab(tabGUID) {
 		v.addTab()
+		tabGUID = v.tabGUID()
 	}
+	v.editNewTab = tabGUID
 	v.editOpen.Set(true)
 	v.editNew, v.editGUID = true, ""
 	v.editName.Set("")
@@ -268,7 +277,7 @@ func (v *view) saveItemDialog() {
 		RunAsAdmin: v.editAdmin.Peek(),
 	}
 	if v.editNew {
-		v.createItem(fields)
+		v.createItemIn(v.editNewTab, fields)
 	} else {
 		v.updateItem(v.editGUID, fields)
 	}
@@ -282,6 +291,7 @@ func (v *view) openItemRename(guid, name string) {
 	v.renameGUID = guid
 	v.renameTabGUID = ""
 	v.renameNewTab = false
+	v.renameNewAfter = ""
 }
 
 // applyRename saves the name the rename dialog holds.
@@ -295,8 +305,9 @@ func (v *view) applyRename() {
 	}
 	switch {
 	case v.renameNewTab:
-		v.addTabNamed(name)
+		v.addTabNamedAfter(name, v.renameNewAfter)
 		v.renameNewTab = false
+		v.renameNewAfter = ""
 	case v.renameGUID != "":
 		v.updateItem(v.renameGUID, v.itemFields(v.renameGUID, name))
 	case v.renameTabGUID != "":
@@ -334,10 +345,33 @@ func (v *view) itemFields(guid, name string) itemFields {
 
 // === Store-wide actions ===
 
+// beginDataAction takes the settings' Data page busy flag, or reports false
+// when another action there is still running.
+func (v *view) beginDataAction() bool {
+	if v.dataBusy == nil {
+		return true
+	}
+	if v.dataBusy.Peek() {
+		return false
+	}
+	v.dataBusy.Set(true)
+	return true
+}
+
+// endDataAction lets the settings' Data page buttons be pressed again.
+func (v *view) endDataAction() {
+	if v.dataBusy != nil {
+		v.dataBusy.Set(false)
+	}
+}
+
 // batchUpdateIcons draws every auto icon again, and takes in the icons still
 // outside the app's folders: the paths are read on the main thread, the icons
 // on a goroutine, and the result is applied back on the main thread.
 func (v *view) batchUpdateIcons() {
+	if !v.beginDataAction() {
+		return
+	}
 	type job struct {
 		guid             string
 		link, path, args string
@@ -375,6 +409,7 @@ func (v *view) batchUpdateIcons() {
 			}
 		}
 		v.app.dispatch(func() {
+			v.endDataAction()
 			v.app.setBusy("")
 			for _, r := range results {
 				item := v.app.item(r.guid)
@@ -399,6 +434,9 @@ func (v *view) batchUpdateIcons() {
 // network path may be slow, and dims the items that are gone. Items the check
 // no longer covers, as shell targets, lose their dimming.
 func (v *view) checkAvailability() {
+	if !v.beginDataAction() {
+		return
+	}
 	type check struct{ guid, path string }
 	var checks []check
 	missing := map[string]bool{}
@@ -426,6 +464,7 @@ func (v *view) checkAvailability() {
 			}
 		}
 		v.app.dispatch(func() {
+			v.endDataAction()
 			v.app.setBusy("")
 			v.app.missing = missing
 			v.app.refresh()
@@ -441,6 +480,10 @@ func (v *view) checkAvailability() {
 }
 
 func (v *view) convertPaths(absolute bool) {
+	if !v.beginDataAction() {
+		return
+	}
+	defer v.endDataAction()
 	m := v.msgs()
 	v.app.setBusy(m.ConvertingPaths())
 	v.app.convertPaths(absolute)
@@ -454,6 +497,10 @@ func (v *view) convertPaths(absolute bool) {
 
 // refreshData applies an edit made by hand and says so, as "Refresh" does.
 func (v *view) refreshData() {
+	if !v.beginDataAction() {
+		return
+	}
+	defer v.endDataAction()
 	if msg := v.app.storeFileEventMessage(); msg != "" {
 		v.app.notifySettings(msg)
 	}

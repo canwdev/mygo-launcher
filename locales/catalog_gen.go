@@ -70,6 +70,18 @@ func (msgs Messages) AddTab() string {
 	return Catalog.Format(msgs.locale, "addTab", nil)
 }
 
+// NewMenu says "New"
+// in the language the app shows.
+func NewMenu() string {
+	return Catalog.Say("newMenu", nil)
+}
+
+// NewMenu says "New"
+// in the language of msgs.
+func (msgs Messages) NewMenu() string {
+	return Catalog.Format(msgs.locale, "newMenu", nil)
+}
+
 // Search says "Search"
 // in the language the app shows.
 func Search() string {
@@ -502,25 +514,13 @@ func (msgs Messages) ShortcutUnavailable(shortcut string) string {
 	return Catalog.Format(msgs.locale, "shortcutUnavailable", map[string]any{"shortcut": shortcut})
 }
 
-// NoFilesTitle says "No files added yet"
-// in the language the app shows.
-func NoFilesTitle() string {
-	return Catalog.Say("noFilesTitle", nil)
-}
-
-// NoFilesTitle says "No files added yet"
-// in the language of msgs.
-func (msgs Messages) NoFilesTitle() string {
-	return Catalog.Format(msgs.locale, "noFilesTitle", nil)
-}
-
-// NoFilesHint says "Click + to pick files or create an item, or drop files here"
+// NoFilesHint says "Right-click blank space to add files or create an item"
 // in the language the app shows.
 func NoFilesHint() string {
 	return Catalog.Say("noFilesHint", nil)
 }
 
-// NoFilesHint says "Click + to pick files or create an item, or drop files here"
+// NoFilesHint says "Right-click blank space to add files or create an item"
 // in the language of msgs.
 func (msgs Messages) NoFilesHint() string {
 	return Catalog.Format(msgs.locale, "noFilesHint", nil)
@@ -1246,18 +1246,6 @@ func (msgs Messages) UntitledTabName() string {
 	return Catalog.Format(msgs.locale, "untitledTabName", nil)
 }
 
-// CopyName says "{name} (copy)"
-// in the language the app shows.
-func CopyName(name string) string {
-	return Catalog.Say("copyName", map[string]any{"name": name})
-}
-
-// CopyName says "{name} (copy)"
-// in the language of msgs.
-func (msgs Messages) CopyName(name string) string {
-	return Catalog.Format(msgs.locale, "copyName", map[string]any{"name": name})
-}
-
 // ItemCreated says "Item created"
 // in the language the app shows.
 func ItemCreated() string {
@@ -1748,6 +1736,30 @@ func ToggleItemNameFit() string {
 // in the language of msgs.
 func (msgs Messages) ToggleItemNameFit() string {
 	return Catalog.Format(msgs.locale, "toggleItemNameFit", nil)
+}
+
+// ShowFab says "Show add button"
+// in the language the app shows.
+func ShowFab() string {
+	return Catalog.Say("showFab", nil)
+}
+
+// ShowFab says "Show add button"
+// in the language of msgs.
+func (msgs Messages) ShowFab() string {
+	return Catalog.Format(msgs.locale, "showFab", nil)
+}
+
+// ToggleShowFab says "Toggle showing the add button"
+// in the language the app shows.
+func ToggleShowFab() string {
+	return Catalog.Say("toggleShowFab", nil)
+}
+
+// ToggleShowFab says "Toggle showing the add button"
+// in the language of msgs.
+func (msgs Messages) ToggleShowFab() string {
+	return Catalog.Format(msgs.locale, "toggleShowFab", nil)
 }
 
 // ProgramIcon says "Program icon"

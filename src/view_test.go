@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,14 @@ func newTestView(t *testing.T, width, height int) (*App, *view, *ui.Tester) {
 	tt := ui.NewTester(v.view, float32(width), float32(height))
 	tt.SetFocused(true)
 	return app, v, tt
+}
+
+// showAddButton turns on the optional floating add button and rebuilds the
+// main window, as the settings switch does.
+func showAddButton(v *view, tt *ui.Tester) {
+	v.prefs.ShowFab = true
+	v.refresh()
+	tt.Frame()
 }
 
 // seedItems puts two items in the store's first tab.
@@ -504,8 +513,8 @@ func TestTabMenuLaunchesAllItems(t *testing.T) {
 		t.Fatalf("open the page menu: %v", err)
 	}
 	menu := tt.Menu()
-	if len(menu) != 3 || menu[0] != "Rename" || menu[1] != "Duplicate" || menu[2] != "Launch All Items" {
-		t.Fatalf("the launch entry must follow Duplicate without a separator, menu %q", menu)
+	if len(menu) != 4 || menu[0] != "Rename" || menu[1] != "Duplicate" || menu[2] != "Launch All Items" || menu[3] != "New" {
+		t.Fatalf("the launch entry must follow Duplicate without a separator and New must follow it, menu %q", menu)
 	}
 	chooseMenu(t, tt, "Launch All Items")
 	if !tt.HasText("Launch all items in page \"Default\"?") {
@@ -1647,6 +1656,148 @@ func TestViewSettingsFitsItemNames(t *testing.T) {
 	}
 	if v.prefs.ItemNameFit {
 		t.Fatal("the toggle must turn fitting names off")
+	}
+}
+
+// TestViewSettingsShowsFab 验证设置 → 外观可以显示右下角的 FAB 添加按钮：
+// 默认隐藏，开关写回 ui-state.json，开启后主窗口才画出该按钮。
+func TestViewSettingsShowsFab(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	if v.prefs.ShowFab {
+		t.Fatal("the add button must be hidden by default")
+	}
+	if _, ok := tt.Find("Add"); ok {
+		t.Fatalf("the hidden add button must not be drawn by default, texts %q", tt.Texts())
+	}
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Appearance")
+	settings.Resize(780, 820)
+	settings.Frame()
+	if err := settings.Click("Toggle showing the add button"); err != nil {
+		t.Fatalf("show the add button: %v", err)
+	}
+	if !v.prefs.ShowFab || !loadPrefs().ShowFab {
+		t.Fatal("showing the add button must be saved")
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Add"); !ok {
+		t.Fatalf("the shown add button must be drawn, texts %q", tt.Texts())
+	}
+	if err := settings.Click("Toggle showing the add button"); err != nil {
+		t.Fatalf("hide the add button again: %v", err)
+	}
+	if v.prefs.ShowFab || loadPrefs().ShowFab {
+		t.Fatal("hiding the add button again must be saved")
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Add"); ok {
+		t.Fatalf("the hidden add button must not be drawn again, texts %q", tt.Texts())
+	}
+}
+
+// TestPageMenuHasNewSubmenu 验证页面标签右键菜单在移除下面提供「新建」子菜单，
+// 内容复用添加菜单，并作用于该页面。
+func TestPageMenuHasNewSubmenu(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 460)
+	addPage(app, "second", "Second", "c")
+	v.refresh()
+	tt.Frame()
+
+	if err := tt.RightClick("Default"); err != nil {
+		t.Fatalf("open the page menu: %v", err)
+	}
+	menu := tt.Menu()
+	removeAt, newAt := -1, -1
+	for i, label := range menu {
+		if label == "Remove" {
+			removeAt = i
+		}
+		if label == "New" {
+			newAt = i
+		}
+	}
+	if removeAt < 0 || newAt != removeAt+1 {
+		t.Fatalf("New must follow Remove in the page menu, menu %q", menu)
+	}
+	labels := submenuLabels(t, tt, "New")
+	for _, want := range []string{"Add page", "Running windows", "System locations", "Pick files…", "Create…"} {
+		if !slices.Contains(labels, want) {
+			t.Fatalf("the New submenu must reuse the add menu with %q, labels %v", want, labels)
+		}
+	}
+	if err := tt.ChooseMenuItem("New", "Create…"); err != nil {
+		t.Fatalf("choose New > Create…: %v", err)
+	}
+	fillCreateDialog(t, tt, "Gamma")
+
+	if got := tabSlots(app, 0); len(got) != 3 {
+		t.Fatalf("the new item must be created on the page whose menu opened, got %v", got)
+	}
+	if got := tabSlots(app, 1); len(got) != 1 || got[0] != "c" {
+		t.Fatalf("the other page must stay unchanged, got %v", got)
+	}
+}
+
+// TestSettingsDataButtonsDisableWhileBusy 验证设置数据页的操作按钮在数据操作
+// 运行期间全部禁用，结束后恢复。
+func TestSettingsDataButtonsDisableWhileBusy(t *testing.T) {
+	_, v, _ := newTestView(t, 720, 460)
+	settings := newTestSettings(t, v)
+	openSettingsPage(t, settings, "Data")
+	settings.Resize(780, 900)
+	settings.Frame()
+
+	labels := []string{"To absolute", "Make portable", "Refresh", "Update icons", "Check availability", "Choose CLaunch.ini…"}
+	button := func(label string) ui.AccessInfo {
+		t.Helper()
+		info, ok := settings.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("no %q button on the data page, texts %q", label, settings.Texts())
+		}
+		return info
+	}
+	for _, label := range labels {
+		if info := button(label); info.Disabled {
+			t.Fatalf("%q must be enabled while idle", label)
+		}
+	}
+	v.dataBusy.Set(true)
+	settings.Frame()
+	for _, label := range labels {
+		if info := button(label); !info.Disabled {
+			t.Fatalf("%q must be disabled while a data action runs", label)
+		}
+	}
+	v.dataBusy.Set(false)
+	settings.Frame()
+	for _, label := range labels {
+		if info := button(label); info.Disabled {
+			t.Fatalf("%q must be enabled again after the action", label)
+		}
+	}
+}
+
+// TestDuplicateKeepsOriginalNames 验证创建副本不再给条目和页面名称加「副本」后缀。
+func TestDuplicateKeepsOriginalNames(t *testing.T) {
+	app, v, _ := newTestView(t, 720, 460)
+	firstGUID := app.store.Categories[0].GUID
+	v.duplicateTab(firstGUID)
+	if len(app.store.Categories) != 2 || app.store.Categories[1].Name != "Default" {
+		t.Fatalf("a duplicated page must keep its name, got %+v", app.store.Categories)
+	}
+	v.duplicateItem("a", firstGUID, 0)
+	found := false
+	for guid, item := range app.store.Apps {
+		if guid == "a" || guid == "b" {
+			continue
+		}
+		if item.Name != "Alpha" {
+			t.Fatalf("a duplicated item must keep its name, got %q", item.Name)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("duplicating Alpha must create a copy")
 	}
 }
 

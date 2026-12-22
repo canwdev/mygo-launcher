@@ -8,9 +8,10 @@ import (
 // menuEntry is one row of a context menu: its icon, its label and what it
 // runs. A separator has no label.
 type menuEntry struct {
-	icon   *ui.SVG
-	label  string
-	action func()
+	icon    *ui.SVG
+	label   string
+	action  func()
+	submenu func(m *ui.Menu)
 }
 
 // menuIconCache keeps the menu icons made from the app's SVGs: MyGo asks for
@@ -43,6 +44,13 @@ func (v *view) contextMenu(target ui.Element, entries func() []menuEntry) {
 		for _, entry := range entries() {
 			if entry.label == "" {
 				m.Separator()
+				continue
+			}
+			if entry.submenu != nil {
+				sub := m.Submenu(entry.label, entry.submenu)
+				if ic := menuIcon(entry.icon); ic != nil {
+					sub.Icon(ic)
+				}
 				continue
 			}
 			item := m.Item(entry.label)

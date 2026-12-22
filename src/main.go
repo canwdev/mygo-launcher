@@ -136,6 +136,10 @@ func main() {
 		}
 		applyWindowFrame(&winOpts, v.prefs.CustomWindowFrame, headerHeight)
 		win := mygo.NewWindow(winOpts)
+		// With a material behind a self-drawn title bar, Windows would paint its
+		// own caption buttons through the transparent header; hide them while
+		// keeping the material over the whole window.
+		hideNativeCaptionButtons(win, winOpts.HideWindowButtons, v.prefs.WindowMaterial)
 
 		// The view builds after NewWindow returned, on the main loop's next
 		// turn, so both hold the window by then.

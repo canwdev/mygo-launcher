@@ -43,11 +43,19 @@ func (v *view) scrollBody() {
 		v.scrollState = ui.NewScrollState()
 	}
 	scroll := ui.ScrollView().TrackScroll(v.scrollState).Style(s.Grow(1))
+	// Blank space outside any section still belongs to the layout under the
+	// pointer; a section's own menu takes the click when there is one.
+	scroll.ContextMenu(func(m *ui.Menu) {
+		v.addMenuFor(m, v.scrollAddTab())
+	})
 	scroll.Children(func() {
 		content := ui.Box().Style(s.Width(s.Fill), s.Padding(0, 0, gridMargin[2], 0))
 		if v.backgroundShown() {
 			content.Draw(v.drawBackground)
 		}
+		content.ContextMenu(func(m *ui.Menu) {
+			v.addMenuFor(m, v.scrollAddTab())
+		})
 		content.Children(func() {
 			ui.For(func() []CategoryNode { return v.app.store.Categories },
 				func(tab CategoryNode) string { return tab.GUID },
@@ -66,6 +74,11 @@ func (v *view) scrollSection(tab *CategoryNode) {
 	guid, name := tab.GUID, tab.Name
 	beside := cellRef{tab: guid, slot: -1}
 	sec := ui.Column().Style(s.Width(s.Fill))
+	// A right click on the section's blank space opens the add menu for this
+	// section; its header and cells keep their own menus.
+	sec.ContextMenu(func(m *ui.Menu) {
+		v.addMenuFor(m, guid)
+	})
 	sec.OnDrop(func(dragged dragItem, _ ui.Point) {
 		v.dropDragged(dragged, v.app.tab(guid), len(tab.Slots), false)
 	})
@@ -283,6 +296,28 @@ func (v *view) scrollSectionIntoView(guid string) {
 	m := v.icons()
 	cols, _ := v.gridGeometry(m)
 	v.scrollState.ScrollTo(0, v.scrollSectionTop(guid, cols, m.cellHeight))
+}
+
+// scrollAddTab is the page an add menu on the scroll layout's blank space
+// belongs to: the section under the pointer, or the last section below all of
+// them, falling back to the current page.
+func (v *view) scrollAddTab() string {
+	if tab := v.scrollSectionAt(v.pointerX, v.pointerY); tab != nil {
+		return tab.GUID
+	}
+	if len(v.app.store.Categories) > 0 && v.scrollState != nil && v.ctx != nil {
+		m := v.icons()
+		cols, _ := v.gridGeometry(m)
+		y := v.pointerY - headerHeight + v.scrollState.Y()
+		var top float32
+		for i := range v.app.store.Categories {
+			top += scrollSectionHeight(&v.app.store.Categories[i], cols, m.cellHeight)
+		}
+		if y >= top {
+			return v.app.store.Categories[len(v.app.store.Categories)-1].GUID
+		}
+	}
+	return v.tabGUID()
 }
 
 // scrollSectionAt returns the page whose section covers a point of the window.

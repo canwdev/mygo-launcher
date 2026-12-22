@@ -21,6 +21,10 @@ type uiPrefs struct {
 	// it takes, so that a long name keeps one line instead of wrapping into
 	// two. It is off unless the settings turn it on.
 	ItemNameFit bool `json:"item_name_fit,omitempty"`
+	// ShowFab shows the round add button at the bottom right corner. It is off
+	// by default; the add menu is always available from a right click on blank
+	// space.
+	ShowFab bool `json:"show_fab,omitempty"`
 	// ScrollView stacks every page in one scroll with section headers instead
 	// of showing one page at a time.
 	ScrollView bool `json:"scroll_view,omitempty"`

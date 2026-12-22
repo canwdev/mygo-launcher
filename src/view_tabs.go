@@ -511,17 +511,28 @@ func (v *view) tabMenu(guid, name string) []menuEntry {
 			}},
 		)
 	}
+	entries = append(entries, menuEntry{
+		icon: iconPlus, label: msgs.NewMenu(),
+		submenu: func(m *ui.Menu) { v.addMenuFor(m, guid) },
+	})
 	return entries
 }
 
-// openAddTab asks for the new page's name before creating it.
+// openAddTab asks for the new page's name before creating it after the current
+// page.
 func (v *view) openAddTab() {
+	v.openAddTabAfter(v.tabGUID())
+}
+
+// openAddTabAfter asks for the new page's name and inserts it after page after.
+func (v *view) openAddTabAfter(after string) {
 	v.renameOpen.Set(true)
 	v.renameTitle = v.msgs().AddTab()
 	v.renameName.Set(v.msgs().NewTabName())
 	v.renameGUID = ""
 	v.renameTabGUID = ""
 	v.renameNewTab = true
+	v.renameNewAfter = after
 }
 
 // openTabRename asks for a tab's new name.
@@ -532,6 +543,7 @@ func (v *view) openTabRename(guid, name string) {
 	v.renameGUID = ""
 	v.renameTabGUID = guid
 	v.renameNewTab = false
+	v.renameNewAfter = ""
 }
 
 // requestDeleteTab deletes an empty tab at once, and asks about one with items.

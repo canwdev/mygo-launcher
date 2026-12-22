@@ -571,6 +571,7 @@ func TestWindowBackgroundColor(t *testing.T) {
 // 另一个窗口里 MyGo 自己画的东西（对话框、输入框、按钮）还留着旧色。
 func TestAccentReachesBothWindows(t *testing.T) {
 	_, v, tt := newTestView(t, 720, 460)
+	showAddButton(v, tt)
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "Appearance")
 

@@ -264,7 +264,7 @@ func (v *view) searchRow(hit searchHit, index, last int) ui.Element {
 		}
 		ui.Text(where).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(muted), s.MaxWidth(s.Percent(35)))
 		m := v.msgs()
-		locate := iconButton(iconCross, 13, p.text, m.LocateInTab())
+		locate := iconButton(iconCross, 13, p.onAccent, m.LocateInTab())
 		locate.Tooltip(m.LocateIn(hit.tabName))
 		locate.OnClick(func() { v.locateItem(hit.guid, hit.tabGUID) })
 		// The crosshair shows on the row the pointer rests on, and on the one

@@ -48,7 +48,8 @@ func TestItemMenuEndsWithoutSeparator(t *testing.T) {
 // 按钮行最左侧的原「更多操作」菜单保留路径转换；新建条目也有图标操作菜单，但没有
 // 原「更多操作」菜单。
 func TestItemDialogActions(t *testing.T) {
-	_, _, tt := newTestView(t, 720, 520)
+	_, v, tt := newTestView(t, 720, 520)
+	showAddButton(v, tt)
 	if err := tt.RightClick("Alpha"); err != nil {
 		t.Fatalf("open the item menu: %v", err)
 	}

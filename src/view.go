@@ -87,6 +87,9 @@ type view struct {
 	// id, as the page builds again whenever anything it shows changes.
 	settingsPage   string
 	settingsScroll map[string]*ui.ScrollState
+	// dataBusy is set while an action on the settings' Data page runs, so its
+	// buttons are disabled until the action finishes.
+	dataBusy *ui.Signal[bool]
 
 	// dragHoverTab is the page an item being dragged rests on, and
 	// dragHoverSince when it came to rest there: the page shows itself after
@@ -267,6 +270,7 @@ type view struct {
 	editOpen      *ui.Signal[bool]
 	editNew       bool
 	editGUID      string
+	editNewTab    string // the page a new item from the add menu belongs to
 	editName      *ui.Signal[string]
 	editPath      *ui.Signal[string]
 	editArgs      *ui.Signal[string]
@@ -281,12 +285,13 @@ type view struct {
 	runtimeGUID    string
 	runtimeMinutes *ui.Signal[string]
 
-	renameOpen    *ui.Signal[bool]
-	renameTitle   string
-	renameName    *ui.Signal[string]
-	renameGUID    string // an item, when set
-	renameTabGUID string // a tab, when set
-	renameNewTab  bool   // creates a named page instead
+	renameOpen     *ui.Signal[bool]
+	renameTitle    string
+	renameName     *ui.Signal[string]
+	renameGUID     string // an item, when set
+	renameTabGUID  string // a tab, when set
+	renameNewTab   bool   // creates a named page instead
+	renameNewAfter string // the page a new named page is inserted after
 
 	// titleOpen says the settings' window title dialog shows, titleDraft the
 	// title being typed.
@@ -381,6 +386,7 @@ func newView(app *App) *view {
 		titleDraft:        ui.NewSignal(""),
 		openAtLoginOn:     ui.NewSignal(false),
 		locate:            ui.NewSignal(""),
+		dataBusy:          ui.NewSignal(false),
 	}
 	// The page the window shows is the one the preferences kept, or the first
 	// when they kept none that is still there.
@@ -625,7 +631,9 @@ func (v *view) build() {
 			v.body()
 			v.folderMenu()
 			v.busyLine()
-			v.addFab()
+			if v.prefs.ShowFab {
+				v.addFab()
+			}
 		})
 	})
 	v.dialogs()
@@ -836,7 +844,7 @@ func dropTo(from, at int, copyItem bool) int {
 // page that painted would show through.
 func (v *view) body() {
 	if v.tab() == nil {
-		v.emptyState(nil)
+		v.emptyState()
 		return
 	}
 	if v.prefs.ScrollView {
@@ -872,6 +880,11 @@ func (v *view) page(tab *CategoryNode) {
 	if v.backgroundShown() {
 		page.Draw(v.drawBackground)
 	}
+	// A right click on the page's blank space opens the add menu, targeted at
+	// this page; cells and blank cells keep their own menus.
+	page.ContextMenu(func(m *ui.Menu) {
+		v.addMenuFor(m, tab.GUID)
+	})
 	page.Children(func() {
 		v.gridBody(tab)
 	})
@@ -1018,20 +1031,16 @@ func (v *view) runningCount() int {
 	return n
 }
 
-// emptyState says how to fill a tab without items.
-func (v *view) emptyState(tab *CategoryNode) {
+// emptyState says how to fill a page without items: one sentence telling
+// where the add menu is, under the page's icon.
+func (v *view) emptyState() {
 	p := v.pal
 	m := v.msgs()
-	ui.Column().Style(s.Grow(1), s.Padding(28), s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Padding(28), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Box().Style(s.Width(44), s.Height(44), s.Radius(12), s.Background(p.hover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Icon(iconBox).Style(s.Width(20), s.Height(20), s.TextColor(p.faint))
 		})
-		ui.Text(m.NoFilesTitle()).Style(s.FontSize(14), s.FontWeight(500), s.TextColor(p.text))
-		ui.Text(m.NoFilesHint()).
-			Style(s.FontSize(12), s.TextColor(p.muted))
-		if tab != nil {
-			ui.Text(tab.Name).Style(s.FontSize(11), s.TextColor(p.faint))
-		}
+		ui.Text(m.NoFilesHint()).Style(s.FontSize(13), s.TextColor(p.muted))
 	})
 }
 

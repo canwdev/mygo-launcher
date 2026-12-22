@@ -115,7 +115,7 @@ func anchorOf(r ui.Rect, x, y float32) (float32, float32) {
 // the add button instead of stopping above it.
 func (v *view) gridBody(tab *CategoryNode) {
 	if len(tab.Slots) == 0 {
-		v.emptyState(tab)
+		v.emptyState()
 		return
 	}
 	m := v.icons()

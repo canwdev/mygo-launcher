@@ -56,7 +56,8 @@ func submenuItem(t *testing.T, tt *ui.Tester, label, want string) {
 // TestWindowPickerAddsProgram 打开添加按钮的原生菜单，选择运行中的窗口后，
 // 程序被追加到当前页面。
 func TestWindowPickerAddsProgram(t *testing.T) {
-	app, _, tt := newTestView(t, 720, 460)
+	app, v, tt := newTestView(t, 720, 460)
+	showAddButton(v, tt)
 	old := listWindows
 	listWindows = func() []runningWindow {
 		return []runningWindow{{
@@ -109,13 +110,28 @@ func TestWindowPickerAddsProgram(t *testing.T) {
 	}
 }
 
+// TestAddMenuOrder 验证添加菜单的顺序：选择文件、手动创建、运行中的窗口、
+// 系统位置、新建页面，分组之间用分隔线隔开。
+func TestAddMenuOrder(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 460)
+	showAddButton(v, tt)
+	if err := tt.Click("Add"); err != nil {
+		t.Fatalf("open the add menu: %v", err)
+	}
+	want := []string{"Pick files…", "Create…", "-", "Running windows", "System locations", "-", "Add page"}
+	if got := tt.Menu(); !slices.Equal(got, want) {
+		t.Fatalf("add menu order = %v, want %v", got, want)
+	}
+}
+
 // TestWindowPickerAddsSystemLocation 在系统位置二级菜单里选择回收站后，它作为 shell
 // 目标条目加入当前页面，路径原样保存、不填工作目录。
 func TestWindowPickerAddsSystemLocation(t *testing.T) {
 	if len(systemLocations) == 0 {
 		t.Skip("no system locations on this platform")
 	}
-	app, _, tt := newTestView(t, 720, 460)
+	app, v, tt := newTestView(t, 720, 460)
+	showAddButton(v, tt)
 	old := listWindows
 	listWindows = func() []runningWindow { return nil }
 	t.Cleanup(func() { listWindows = old })
@@ -155,7 +171,8 @@ func TestWindowPickerMarksAddedLocation(t *testing.T) {
 	if len(systemLocations) == 0 {
 		t.Skip("no system locations on this platform")
 	}
-	app, _, tt := newTestView(t, 720, 460)
+	app, v, tt := newTestView(t, 720, 460)
+	showAddButton(v, tt)
 	old := listWindows
 	listWindows = func() []runningWindow { return nil }
 	t.Cleanup(func() { listWindows = old })
@@ -220,7 +237,8 @@ func TestWindowPickerReloadsRunningWindows(t *testing.T) {
 	}
 	t.Cleanup(func() { listWindows = old })
 
-	_, _, tt := newTestView(t, 720, 460)
+	_, v, tt := newTestView(t, 720, 460)
+	showAddButton(v, tt)
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("open the add menu: %v", err)
 	}
@@ -262,7 +280,8 @@ func TestBuildRunningItemKeepsPackageTarget(t *testing.T) {
 // TestWindowPickerEmpty 没有可添加的窗口时，菜单保留两个添加入口，并在运行中的窗口
 // 二级菜单里说明为空。
 func TestWindowPickerEmpty(t *testing.T) {
-	_, _, tt := newTestView(t, 720, 460)
+	_, v, tt := newTestView(t, 720, 460)
+	showAddButton(v, tt)
 	old := listWindows
 	listWindows = func() []runningWindow { return nil }
 	t.Cleanup(func() { listWindows = old })
@@ -289,7 +308,8 @@ func TestWindowPickerListsBothSubmenus(t *testing.T) {
 	if len(systemLocations) == 0 {
 		t.Skip("no system locations on this platform")
 	}
-	_, _, tt := newTestView(t, 720, 460)
+	_, v, tt := newTestView(t, 720, 460)
+	showAddButton(v, tt)
 	old := listWindows
 	listWindows = func() []runningWindow { return nil }
 	t.Cleanup(func() { listWindows = old })
@@ -304,4 +324,175 @@ func TestWindowPickerListsBothSubmenus(t *testing.T) {
 		t.Fatalf("system locations must list Recycle Bin, labels %v", labels)
 	}
 	tt.CloseMenu()
+}
+
+// fillCreateDialog fills the Create dialog and saves the item under name with
+// a path that is not on disk.
+func fillCreateDialog(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	if err := tt.Click("Name"); err != nil {
+		t.Fatalf("focus the name field: %v", err)
+	}
+	tt.Type(name)
+	if err := tt.Click("Path"); err != nil {
+		t.Fatalf("focus the path field: %v", err)
+	}
+	tt.Type("C:/tools/" + name + ".exe")
+	if err := tt.Click("Save"); err != nil {
+		t.Fatalf("save the new item: %v", err)
+	}
+	tt.Frame()
+}
+
+// createItemFromMenu fills the Create dialog the add menu opens and saves the
+// item under name with a path that is not on disk.
+func createItemFromMenu(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	chooseMenu(t, tt, "Create…")
+	fillCreateDialog(t, tt, name)
+}
+
+// TestBlankRightClickOpensAddMenuForCurrentPage 验证分页视图里在页面空白处
+// 单击右键弹出与 FAB 相同的添加菜单，并把新建条目加到当前页面。
+func TestBlankRightClickOpensAddMenuForCurrentPage(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 520)
+	addPage(app, "second", "Second", "c")
+	v.setActiveTab("second")
+	v.refresh()
+	tt.Frame()
+
+	tt.RightClickAt(ui.Point{X: 600, Y: 400})
+	tt.Frame()
+	for _, want := range []string{"Add page", "Running windows", "System locations", "Pick files…", "Create…"} {
+		if !menuHas(tt, want) {
+			t.Fatalf("right clicking blank space must open the add menu with %q, menu %q", want, tt.Menu())
+		}
+	}
+	createItemFromMenu(t, tt, "Gamma")
+
+	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("the other page must stay unchanged, got %v", got)
+	}
+	second := app.store.Categories[1]
+	if len(second.Slots) != 2 {
+		t.Fatalf("the item must be added to the page shown, slots %v", tabSlots(app, 1))
+	}
+	if item := app.store.Apps[*second.Slots[1]]; item == nil || item.Name != "Gamma" {
+		t.Fatalf("the new item must be Gamma, got %+v", item)
+	}
+}
+
+// TestScrollBlankRightClickTargetsSection 验证卷轴视图里在某一组的空白处
+// 右键打开添加菜单，并把新条目加到指针所在的分组而不是顶部当前页。
+func TestScrollBlankRightClickTargetsSection(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	addPage(app, "second", "Second", "c")
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	second := &app.store.Categories[1]
+	cell := v.cellRect(second, 0, v.icons())
+	tt.RightClickAt(ui.Point{X: 700, Y: cell.Y + cell.H/2})
+	tt.Frame()
+	for _, want := range []string{"Add page", "Running windows", "System locations", "Pick files…", "Create…"} {
+		if !menuHas(tt, want) {
+			t.Fatalf("right clicking a scroll section's blank space must open the add menu with %q, menu %q", want, tt.Menu())
+		}
+	}
+	createItemFromMenu(t, tt, "Gamma")
+
+	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("the first section must stay unchanged, got %v", got)
+	}
+	if got := tabSlots(app, 1); len(got) != 2 || got[0] != "c" {
+		t.Fatalf("the item must be added to the section under the pointer, got %v", got)
+	}
+	if item := app.store.Apps[*second.Slots[1]]; item == nil || item.Name != "Gamma" {
+		t.Fatalf("the new item must be Gamma, got %+v", item)
+	}
+}
+
+// TestScrollAddPageInsertsAfterCurrent 验证卷轴视图右键添加菜单里的「新建页面」
+// 把新页面直接插在右键分组之后，而不是追加到末尾。
+func TestScrollAddPageInsertsAfterCurrent(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	addPage(app, "second", "Second", "c")
+	addPage(app, "third", "Third", "d")
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	second := &app.store.Categories[1]
+	cell := v.cellRect(second, 0, v.icons())
+	tt.RightClickAt(ui.Point{X: 700, Y: cell.Y + cell.H/2})
+	tt.Frame()
+	chooseMenu(t, tt, "Add page")
+	if err := tt.Click("OK"); err != nil {
+		t.Fatalf("confirm the new page: %v", err)
+	}
+	tt.Frame()
+
+	names := make([]string, len(app.store.Categories))
+	for i, cat := range app.store.Categories {
+		names[i] = cat.Name
+	}
+	want := []string{"Default", "Second", "New Page", "Third"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("the new page must be inserted after Second, names %v want %v", names, want)
+	}
+}
+
+// TestScrollHeaderMenuNewTargetsSection 验证卷轴标题右键菜单的「新建」子菜单
+// 也作用于该分组。
+func TestScrollHeaderMenuNewTargetsSection(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 600)
+	addPage(app, "second", "Second", "c")
+	v.prefs.ScrollView = true
+	v.refresh()
+	tt.Frame()
+
+	if err := tt.RightClick("Second"); err != nil {
+		t.Fatalf("open the section header menu: %v", err)
+	}
+	if !menuHas(tt, "New") {
+		t.Fatalf("the section header menu must offer New, menu %q", tt.Menu())
+	}
+	if err := tt.ChooseMenuItem("New", "Create…"); err != nil {
+		t.Fatalf("choose New > Create…: %v", err)
+	}
+	fillCreateDialog(t, tt, "Gamma")
+
+	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("the first section must stay unchanged, got %v", got)
+	}
+	if got := tabSlots(app, 1); len(got) != 2 {
+		t.Fatalf("the new item must be created in the section whose header opened, got %v", got)
+	}
+}
+
+// TestPagedAddMenuAddsPageAfterCurrent 验证分页视图的添加菜单也提供新建页面，
+// 并把新页面插在当前页面之后。
+func TestPagedAddMenuAddsPageAfterCurrent(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 520)
+	addPage(app, "second", "Second", "c")
+	v.refresh()
+	tt.Frame()
+
+	tt.RightClickAt(ui.Point{X: 600, Y: 400})
+	tt.Frame()
+	chooseMenu(t, tt, "Add page")
+	if err := tt.Click("OK"); err != nil {
+		t.Fatalf("confirm the new page: %v", err)
+	}
+	tt.Frame()
+
+	names := make([]string, len(app.store.Categories))
+	for i, cat := range app.store.Categories {
+		names[i] = cat.Name
+	}
+	want := []string{"Default", "New Page", "Second"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("the new page must be inserted after the current page, names %v want %v", names, want)
+	}
 }

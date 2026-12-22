@@ -39,21 +39,26 @@ func (v *view) pickerMenuItemIcon(path string, fallback *ui.SVG) *mygo.MenuIcon 
 	return menuIcon(fallback)
 }
 
-// addMenu fills the add button's native menu: the running programs and system
-// locations as second-level menus, then picking files and creating an item by
-// hand. The system shows it above the button where it fits and handles the
-// submenus, scrolling and keys itself.
+// addMenu fills the add button's native menu for the page the window shows.
 func (v *view) addMenu(m *ui.Menu) {
+	v.addMenuFor(m, v.tabGUID())
+}
+
+// addMenuFor fills the add menu for the page with tabGUID: picking files and
+// creating an item by hand, the running programs and system locations as
+// second-level menus, then a new page. The FAB, a right click on blank space
+// and a page menu's New submenu open the same menu for the page they target.
+// The system shows it where it fits and handles the submenus, scrolling and keys.
+func (v *view) addMenuFor(m *ui.Menu, tab string) {
 	msgs := v.msgs()
-	tab := v.tabGUID()
-	if v.prefs.ScrollView {
-		// The paged strip's + is out of the scroll layout, so the add button
-		// offers a new page.
-		m.Item(msgs.AddTab()).Icon(menuIcon(iconPlus)).OnClick(func() {
-			v.later(v.openAddTab)
-		})
-		m.Separator()
-	}
+	m.Item(msgs.PickFiles()).Icon(menuIcon(iconBox)).OnClick(func() {
+		v.later(func() { v.app.addFiles(tab) })
+	})
+	m.Item(msgs.Create()).Icon(menuIcon(iconEdit)).OnClick(func() {
+		target := tab
+		v.later(func() { v.openCreateIn(target) })
+	})
+	m.Separator()
 	windows := m.Submenu(msgs.RunningWindows(), func(sub *ui.Menu) {
 		list := listWindows()
 		if len(list) == 0 {
@@ -86,11 +91,9 @@ func (v *view) addMenu(m *ui.Menu) {
 	})
 	locations.Icon(menuIcon(iconFolder))
 	m.Separator()
-	m.Item(msgs.PickFiles()).Icon(menuIcon(iconBox)).OnClick(func() {
-		v.later(func() { v.app.addFiles(v.tabGUID()) })
-	})
-	m.Item(msgs.Create()).Icon(menuIcon(iconEdit)).OnClick(func() {
-		v.later(v.openCreate)
+	m.Item(msgs.AddTab()).Icon(menuIcon(iconPlus)).OnClick(func() {
+		after := tab
+		v.later(func() { v.openAddTabAfter(after) })
 	})
 }
 

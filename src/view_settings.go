@@ -400,6 +400,11 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 				v.changedSettings()
 			})
 		})
+		row(m.ShowFab(), "", func() {
+			switchTo(&v.prefs.ShowFab, m.ToggleShowFab(), func() {
+				v.changedSettings()
+			})
+		})
 		row(m.ProgramIcon(), "", func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				if icon := v.aboutIconImage(); icon != nil {
@@ -523,10 +528,10 @@ func (v *view) settingsData(m locales.Messages, group settingsGroup, row setting
 		})
 		row(m.ConvertAllPaths(), "", func() {
 			ui.Row().Style(style.Gap(8)).Children(func() {
-				ui.Button(m.ToAbsolute()).OnClick(func() {
+				ui.Button(m.ToAbsolute()).Disabled(v.dataBusy).OnClick(func() {
 					v.convertPaths(true)
 				})
-				ui.Button(m.ToRelative()).OnClick(func() {
+				ui.Button(m.ToRelative()).Disabled(v.dataBusy).OnClick(func() {
 					v.convertPaths(false)
 				})
 			})
@@ -534,7 +539,7 @@ func (v *view) settingsData(m locales.Messages, group settingsGroup, row setting
 	})
 	group(m.Data(), func() {
 		row(m.Refresh(), m.RefreshHint(), func() {
-			ui.Button(m.Refresh()).OnClick(func() {
+			ui.Button(m.Refresh()).Disabled(v.dataBusy).OnClick(func() {
 				v.refreshData()
 			})
 		})
@@ -544,17 +549,17 @@ func (v *view) settingsData(m locales.Messages, group settingsGroup, row setting
 			})
 		})
 		row(m.Icons(), m.IconsHint(), func() {
-			ui.Button(m.UpdateIcons()).OnClick(func() {
+			ui.Button(m.UpdateIcons()).Disabled(v.dataBusy).OnClick(func() {
 				v.batchUpdateIcons()
 			})
 		})
 		row(m.CheckAvailability(), m.CheckAvailabilityHint(), func() {
-			ui.Button(m.CheckAvailability()).OnClick(func() {
+			ui.Button(m.CheckAvailability()).Disabled(v.dataBusy).OnClick(func() {
 				v.checkAvailability()
 			})
 		})
 		row(m.MigrateCLaunch(), v.migrateHint(m), func() {
-			ui.Button(m.ChooseCLaunchIni()).OnClick(func() {
+			ui.Button(m.ChooseCLaunchIni()).Disabled(v.dataBusy).OnClick(func() {
 				v.migrateCLaunch()
 			})
 		})
@@ -678,6 +683,9 @@ func (v *view) migrateCLaunch() {
 	if v.app.win == nil {
 		return // headless: there is no window to open the dialog on
 	}
+	if !v.beginDataAction() {
+		return
+	}
 	absolute := v.app.store.Settings.AbsolutePaths
 	v.migrateStatus = v.msgs().MigratingCLaunch()
 	v.app.setBusy(v.migrateStatus)
@@ -695,6 +703,7 @@ func (v *view) migrateCLaunch() {
 		})
 		if err != nil || len(paths) == 0 {
 			v.app.dispatch(func() {
+				v.endDataAction()
 				v.app.setBusy("")
 				v.migrateStatus = ""
 				v.app.refresh()
@@ -703,6 +712,7 @@ func (v *view) migrateCLaunch() {
 		}
 		imp, err := importCLaunchFile(paths[0], absolute, true)
 		v.app.dispatch(func() {
+			v.endDataAction()
 			v.app.setBusy("")
 			if err != nil {
 				v.migrateStatus = v.msgs().CLaunchImportFailed(err.Error())

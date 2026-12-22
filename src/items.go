@@ -62,16 +62,34 @@ func (v *view) setActiveTab(guid string) {
 // === Tabs ===
 
 func (v *view) addTab() {
-	v.addTabNamed(v.msgs().NewTabName())
+	v.addTabNamedAfter(v.msgs().NewTabName(), v.tabGUID())
 }
 
-// addTabNamed appends a page with the given name, shows it and saves it.
+// addTabNamed inserts a page with the given name after the current page, shows
+// it and saves it.
 func (v *view) addTabNamed(name string) {
+	v.addTabNamedAfter(name, v.tabGUID())
+}
+
+// addTabNamedAfter puts a page with the given name directly after the page
+// named by after, or at the end when that page is gone, shows it and saves it.
+func (v *view) addTabNamedAfter(name, after string) {
 	if name == "" {
 		name = v.msgs().NewTabName()
 	}
 	cat := CategoryNode{GUID: uuid.NewString(), Name: name, Slots: []*string{}}
-	v.app.store.Categories = append(v.app.store.Categories, cat)
+	cats := v.app.store.Categories
+	at := len(cats)
+	for i := range cats {
+		if cats[i].GUID == after {
+			at = i + 1
+			break
+		}
+	}
+	cats = append(cats, cat)
+	copy(cats[at+1:], cats[at:])
+	cats[at] = cat
+	v.app.store.Categories = cats
 	v.setActive(cat.GUID)
 	v.centerNav = true
 	v.savePrefs()
@@ -123,7 +141,7 @@ func (v *view) duplicateTab(guid string) {
 		}
 		copyTab := CategoryNode{
 			GUID:  uuid.NewString(),
-			Name:  v.msgs().CopyName(src.Name),
+			Name:  src.Name,
 			Slots: append([]*string{}, src.Slots...),
 		}
 		v.app.store.Categories = append(v.app.store.Categories, copyTab)
@@ -159,7 +177,16 @@ type itemFields struct {
 }
 
 func (v *view) createItem(fields itemFields) {
+	v.createItemIn(v.tabGUID(), fields)
+}
+
+// createItemIn adds the item to the named page, falling back to the current
+// page when that page vanished while the dialog was open.
+func (v *view) createItemIn(tabGUID string, fields itemFields) {
 	tab := v.tab()
+	if v.app.hasTab(tabGUID) {
+		tab = v.app.tab(tabGUID)
+	}
 	if tab == nil {
 		v.addTab()
 		tab = v.tab()
@@ -242,7 +269,6 @@ func (v *view) duplicateItem(guid string, tabGUID string, slot int) {
 	}
 	copyItem := *item
 	copyItem.GUID = uuid.NewString()
-	copyItem.Name = v.msgs().CopyName(item.Name)
 	copyItem.RuntimeMs = 0
 	v.app.store.Apps[copyItem.GUID] = &copyItem
 	v.app.runtimeStats[copyItem.GUID] = 0
@@ -345,7 +371,6 @@ func (v *view) reorderSlotsIn(tabGUID string, from, to int, copyItem bool) {
 		}
 		copyItem := *item
 		copyItem.GUID = uuid.NewString()
-		copyItem.Name = v.msgs().CopyName(item.Name)
 		copyItem.RuntimeMs = 0
 		v.app.store.Apps[copyItem.GUID] = &copyItem
 		v.app.runtimeStats[copyItem.GUID] = 0
