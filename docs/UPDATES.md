@@ -20,11 +20,15 @@ MyGo Music 相同：MyGo 的 updater 插件负责检查、展示和安装，`myg
 ## 测试版通道
 
 `ui-state.json` 的 `update_channel` 保存通道（`stable` 或 `beta`，缺省为 `stable`）。启动时在启用
-updater 插件之前调用 `mygo.Updater.SetPrereleases(channel == "beta")`，在设置里切换后立即生效。
+updater 插件之前调用 `mygo.Updater.SetSource(newReleaseSource())`，并按通道调用
+`mygo.Updater.SetPrereleases(channel == "beta")`，在设置里切换后立即生效。
 
-- 正式版检查 `releases/latest`，GitHub 不会把预发布版当成最新正式版；旧版本和没选测试版的
-  用户因此不会升级到测试版。
-- 测试版通过 GitHub API 查找版本号最高且不是 draft 的发布，既能收到后续测试版，也能收到之后
+- 更新源自己读 GitHub，不经过 GitHub REST API 列出 releases：未登录 API 每个 IP 每小时只有 60
+  次，共享代理/VPN 出口很容易耗尽，测试版检查就会得到 `403 Forbidden`。
+- 正式版检查 `releases/latest/download/update-<target>.json`，GitHub 不会把预发布版当成最新
+  正式版；旧版本和没选测试版的用户因此不会升级到测试版。
+- 测试版读取公开的 `releases.atom`（不含 draft，包含预发布版），按版本号选出最高版本，再下载
+  该 tag 的 `releases/download/<tag>/update-<target>.json`；既能收到后续测试版，也能收到之后
   的正式版；关闭测试版不会降级，等出现比当前测试版更新的正式版时再更新。
 - 发布测试版时必须把 GitHub Release 标为预发布（`gh release edit v0.3.0 --draft=false --prerelease`，
   或勾选「设为预发布版」），**不要**设为最新发布版；正式版才勾选「Set as the latest release」。
@@ -66,7 +70,8 @@ updater 插件之前调用 `mygo.Updater.SetPrereleases(channel == "beta")`，�
    - 把安装包、应用归档、`SHA256SUMS`、更新包和 `update-windows-*.json` 上传到 draft。
 4. 在 GitHub 上检查 draft 的附件，然后手动发布：正式版勾选 **Set as the latest
    release**；测试版标为预发布且不设为最新（`--prerelease`）。安装后的应用通过
-   `releases/latest/download/` 或（选择了测试版时）GitHub API 清单读取更新。
+   `releases/latest/download/` 或（选择了测试版时）`releases.atom` 加对应 tag 的
+   `releases/download/<tag>/` 读取更新。
 
 ## UPX（已弃用）
 
@@ -89,6 +94,8 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat /path/to/mygo-update.key)" \
 ## 代码位置
 
 - `src/updates.go` — updater 插件、偏好、更新通道和测试替换点。
+- `src/updates_source.go` — 直接从 GitHub 的 `releases/latest/download` 与 `releases.atom` 读更新，
+  绕开 GitHub REST API 的未登录频控。
 - `src/ui_state.go` — `ui-state.json` 里的 `update_channel`。
 - `src/view_settings.go` — 关于分组里的更新通道、更新设置与手动检查。
 - `src/main.go` — App.Run 前按通道设置预发布并启用插件。

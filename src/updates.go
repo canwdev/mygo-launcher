@@ -25,6 +25,7 @@ var (
 // App.Run. channel is the saved update channel: only "beta" takes prereleases,
 // so an installation that never chose it stays on official releases.
 func (a *App) useUpdater(channel string) {
+	mygo.Updater.SetSource(newReleaseSource())
 	setUpdateChannel(channel == "beta")
 	mygo.Use(updater.New(updater.Options{}))
 	a.updates = true

@@ -450,6 +450,9 @@ F1–F12 可单独用。按下时主窗口可见且聚焦就隐藏，否则 `sho
 `src/updates.go` 的 `useUpdater` 在 `App.Run` 前启用 MyGo 的原生更新插件；设置 → 关于 只在
 `app.updates` 为真时显示更新项，测试用 `fakeUpdater` 替换包级函数（没启用时直接调用会 panic）。
 启动约 10 秒后检查一次、之后每天一次，状态存在 MyGo 用户目录的 `updater.json`。
+更新源 `src/updates_source.go` 用 `SetSource` 直接读 GitHub：正式版走 `releases/latest/download`，
+测试版读 `releases.atom` 选最高版本再走 `releases/download/<tag>`，不走未登录 GitHub REST API
+（每 IP 每小时 60 次，共享代理会 403）。
 
 发布：推 `v<version>` 标签触发 CI 的 draft Release，两种架构各生成签名更新包，
 `CHANGELOG.md` 必须有 `## <version>` 小节。流程与密钥见 `docs/UPDATES.md`。
