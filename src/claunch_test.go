@@ -349,7 +349,7 @@ func TestCLaunchImportAddsTabs(t *testing.T) {
 			t.Fatalf("item %q must have a runtime", guid)
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(absBase, saveFile))
+	data, err := os.ReadFile(filepath.Join(absBase, dataFile))
 	if err != nil {
 		t.Fatalf("the import must write the store: %v", err)
 	}

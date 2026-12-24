@@ -41,6 +41,7 @@ type ItemState struct {
 // over through Window.Update, except for what the mutexes below name.
 type App struct {
 	store        AppStore
+	settings     Settings
 	runtimeStats map[string]int64
 	running      map[string]*runningProc
 
@@ -62,10 +63,11 @@ type App struct {
 	// updates reports whether the updater plugin is used.
 	updates bool
 
-	// fileMu guards the store file fingerprint, which the watch goroutine reads
-	// and writes.
+	// fileMu guards the fingerprints of the data and settings files, which
+	// the watch goroutine reads and writes.
 	fileMu    sync.Mutex
 	storeFile storeFileState
+	prefsFile storeFileState
 
 	// msgMu guards what goroutines hand to the next frame: the toasts to show
 	// and the busy line. A toast names the window it shows in, since one a
@@ -90,8 +92,10 @@ type App struct {
 
 func NewApp() *App {
 	_ = os.MkdirAll(filepath.Join(dataBase(), dataDir), 0o755)
+	migrateLegacyStorage()
 	app := &App{
 		store:        loadStore(),
+		settings:     loadPrefs(),
 		runtimeStats: map[string]int64{},
 		running:      map[string]*runningProc{},
 		icons:        map[string]ui.ImageSource{},
@@ -107,6 +111,7 @@ func NewApp() *App {
 	}
 	app.pruneIcons()
 	app.syncStoreFileState()
+	app.syncSettingsFileState()
 	return app
 }
 
@@ -191,13 +196,33 @@ func (a *App) hasTab(guid string) bool {
 	return false
 }
 
-// save writes the store, runtime stats included, and records the fingerprint
-// that keeps the watch from reading the file back as an edit made by hand.
+// save writes the data file, runtime stats included, and records the
+// fingerprint that keeps the watch from reading the file back as an edit made
+// by hand.
 func (a *App) save() { a.saveTo(toastMain) }
 
-// saveSettings is save for a change made in the settings window: a failure
-// says so there rather than over the launcher.
-func (a *App) saveSettings() { a.saveTo(toastSettings) }
+// saveSettings writes the settings file after a change made in the settings
+// window: a failure says so there rather than over the launcher.
+func (a *App) saveSettings() {
+	if err := a.writeSettings(); err != nil {
+		a.notifyTo(toastSettings, locales.SavingFailed(err.Error()))
+		return
+	}
+	a.refresh()
+}
+
+// writeSettings writes the settings file and records its fingerprint, without
+// redrawing the windows.
+func (a *App) writeSettings() error {
+	data, err := writeSettingsAtomic(a.settings)
+	if err != nil {
+		return err
+	}
+	a.fileMu.Lock()
+	a.rememberSettingsFile(data)
+	a.fileMu.Unlock()
+	return nil
+}
 
 func (a *App) saveTo(target toastTarget) {
 	for guid, ms := range a.runtimeStats {
@@ -438,7 +463,7 @@ func (a *App) planLaunch(guid string) (launchPlan, error) {
 	}
 	// With the timer off nothing is tracked, so the same program can run
 	// more than once and there is no process to stop.
-	timing := a.store.Settings.AutoTime
+	timing := a.settings.AutoTime
 	if timing {
 		if _, ok := a.running[guid]; ok {
 			return launchPlan{}, errAlreadyRunning
@@ -446,7 +471,7 @@ func (a *App) planLaunch(guid string) (launchPlan, error) {
 	}
 	plan := launchPlan{
 		guid:     guid,
-		hide:     a.store.Settings.AutoHide,
+		hide:     a.settings.AutoHide,
 		elevated: item.RunAsAdmin,
 		args:     splitArgs(item.Args),
 	}
@@ -496,7 +521,7 @@ func (a *App) runLaunch(plan launchPlan) {
 		a.dispatch(func() {
 			// The timer may have been turned off while the process started:
 			// it runs, but the window no longer tracks it.
-			if a.store.Settings.AutoTime {
+			if a.settings.AutoTime {
 				a.running[plan.guid] = p
 			} else {
 				p.timed = false
@@ -541,7 +566,7 @@ func (a *App) finishProcess(guid string, p *runningProc, elapsed int64) {
 	if p.cleanup != nil {
 		p.cleanup()
 	}
-	if !a.store.Settings.AutoTime || !p.timed {
+	if !a.settings.AutoTime || !p.timed {
 		a.refresh()
 		return
 	}
@@ -608,7 +633,7 @@ func (a *App) addPaths(paths []string, tabGUID string) {
 	if len(paths) == 0 {
 		return
 	}
-	absolute := a.store.Settings.AbsolutePaths
+	absolute := a.settings.AbsolutePaths
 	// Without a window, as in tests, the shell calls behind the icons would
 	// wait for a main thread that never runs: skip them.
 	withIcon := a.win != nil
@@ -632,7 +657,7 @@ func (a *App) addPathsAt(paths []string, tabGUID string, at int) {
 	if len(paths) == 0 {
 		return
 	}
-	absolute := a.store.Settings.AbsolutePaths
+	absolute := a.settings.AbsolutePaths
 	withIcon := a.win != nil
 	if !withIcon {
 		a.addItemsAt(buildItems(paths, absolute, false), tabGUID, at)
@@ -653,7 +678,7 @@ func (a *App) addRunningWindow(w runningWindow, tabGUID string) {
 	if w.Path == "" {
 		return
 	}
-	absolute := a.store.Settings.AbsolutePaths
+	absolute := a.settings.AbsolutePaths
 	withIcon := a.win != nil
 	if !withIcon {
 		if item := buildRunningItem(w, absolute, false); item != nil {
@@ -968,7 +993,7 @@ func (a *App) storedPick(picked string) string {
 	if picked == "" {
 		return ""
 	}
-	if a.store.Settings.AbsolutePaths {
+	if a.settings.AbsolutePaths {
 		return picked
 	}
 	return toStoredPath(picked)
@@ -1006,8 +1031,7 @@ func (a *App) convertPaths(absolute bool) {
 	for _, item := range a.store.Apps {
 		convertItemPaths(item, absolute)
 	}
-	a.saveSettings()
-	a.refresh()
+	a.save()
 }
 
 func (a *App) convertItemPath(guid string, absolute bool) error {
@@ -1021,9 +1045,9 @@ func (a *App) convertItemPath(guid string, absolute bool) error {
 	return nil
 }
 
-// setAlwaysOnTop applies the window setting and keeps it in the store.
+// setAlwaysOnTop applies the window setting and keeps it in the settings.
 func (a *App) setAlwaysOnTop(on bool) {
-	a.store.Settings.AlwaysOnTop = on
+	a.settings.AlwaysOnTop = on
 	if a.win != nil {
 		a.win.SetAlwaysOnTop(on)
 	}

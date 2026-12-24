@@ -361,7 +361,7 @@ func (v *view) pointerOff(key cellRef) {
 // so that resting on a cell shows the time in that frame, without the grid being
 // built again.
 func (v *view) showsRuntime(key cellRef, item *AppItem, st ItemState) bool {
-	if !timeableItem(item) || !v.app.store.Settings.AutoTime {
+	if !timeableItem(item) || !v.app.settings.AutoTime {
 		return false
 	}
 	return st.Running || v.hover.Get() == key && !v.keyboardNav.Get()

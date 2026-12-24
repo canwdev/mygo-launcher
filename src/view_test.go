@@ -119,7 +119,7 @@ func TestViewOpensItemEditor(t *testing.T) {
 	if !tt.HasText("Edit item") {
 		t.Fatalf("the item dialog must open, texts %q", tt.Texts())
 	}
-	if !tt.HasText("Run as administrator") || !tt.HasText("Working directory") {
+	if !tt.HasText("Run as administrator") || !tt.HasText("Working directory") || !tt.HasText("Path or command") {
 		t.Fatalf("the dialog must show every field, texts %q", tt.Texts())
 	}
 
@@ -638,7 +638,7 @@ func TestViewRunReportsMissingPath(t *testing.T) {
 // TestViewRuntimeFieldIsClickable 验证网格单元左上角的时长可以点开编辑。
 func TestViewRuntimeFieldIsClickable(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	app.view.refresh()
 	tt.Frame()
 
@@ -676,7 +676,7 @@ func TestViewHidesRuntimeForNonPrograms(t *testing.T) {
 	app.store.Categories[0].Slots = []*string{
 		ptrString("dir"), ptrString("file"), ptrString("url"), ptrString("prog"),
 	}
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	app.view.refresh()
 	app.runtimeStats["dir"], app.runtimeStats["prog"] = 7_200_000, 3_600_000
 	tt.Frame()
@@ -859,7 +859,7 @@ func TestViewSettingsChangesWindowTitle(t *testing.T) {
 	}
 }
 
-// TestViewSettingsChoosesLanguage 验证语言下拉框把选择写进 ui-state.json；
+// TestViewSettingsChoosesLanguage 验证语言下拉框把选择写进 launcher-settings.json；
 // 无头环境没有应用语言可改，所以只检查偏好。
 func TestViewSettingsChoosesLanguage(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
@@ -894,7 +894,7 @@ func TestViewSettingsChoosesLanguage(t *testing.T) {
 // 写回 store。
 func TestViewSettingsTogglesBackgroundOnClose(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
-	if !app.store.Settings.BackgroundOnClose {
+	if !app.settings.BackgroundOnClose {
 		t.Fatal("running in the background must be on by default")
 	}
 	settings := newTestSettings(t, v)
@@ -906,21 +906,21 @@ func TestViewSettingsTogglesBackgroundOnClose(t *testing.T) {
 	if err := settings.Click("Toggle keep running in the tray"); err != nil {
 		t.Fatalf("run in background: %v", err)
 	}
-	if app.store.Settings.BackgroundOnClose {
+	if app.settings.BackgroundOnClose {
 		t.Fatal("the toggle must turn running in the background off")
 	}
-	if loadStore().Settings.BackgroundOnClose {
+	if loadPrefs().BackgroundOnClose {
 		t.Fatal("the setting must be saved")
 	}
 	if err := settings.Click("Toggle keep running in the tray"); err != nil {
 		t.Fatalf("run in background again: %v", err)
 	}
-	if !app.store.Settings.BackgroundOnClose {
+	if !app.settings.BackgroundOnClose {
 		t.Fatal("the toggle must turn running in the background back on")
 	}
 }
 
-// TestViewSettingsTogglesTrayOnly 验证「不在任务栏显示」写回 ui-state.json，并且需要
+// TestViewSettingsTogglesTrayOnly 验证「不在任务栏显示」写回 launcher-settings.json，并且需要
 // 「关闭后在托盘运行」：关掉后台运行时模式一起关掉，后台关闭时开关无效。
 func TestViewSettingsTogglesTrayOnly(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
@@ -940,7 +940,7 @@ func TestViewSettingsTogglesTrayOnly(t *testing.T) {
 	}
 
 	v.setBackgroundOnClose(false)
-	if app.store.Settings.BackgroundOnClose || v.prefs.TrayOnly || loadPrefs().TrayOnly {
+	if app.settings.BackgroundOnClose || v.prefs.TrayOnly || loadPrefs().TrayOnly {
 		t.Fatal("the tray-only mode must go with running in the background")
 	}
 
@@ -957,8 +957,8 @@ func TestTrayOnlyNeedsBackgroundAtStartup(t *testing.T) {
 	app, _, _ := newTestView(t, 720, 460)
 	prefs := loadPrefs()
 	prefs.TrayOnly = true
+	prefs.BackgroundOnClose = false
 	savePrefs(prefs)
-	app.store.Settings.BackgroundOnClose = false
 	app.view.refresh()
 
 	v := newView(app)
@@ -967,7 +967,7 @@ func TestTrayOnlyNeedsBackgroundAtStartup(t *testing.T) {
 	}
 }
 
-// TestViewSettingsTogglesGPU 验证设置里的 GPU 绘制开关写回 ui-state.json、默认开启，
+// TestViewSettingsTogglesGPU 验证设置里的 GPU 绘制开关写回 launcher-settings.json、默认开启，
 // 换绘图方式要重启才生效，所以开关一动就重启程序。关掉的值必须写进文件：默认值也是
 // 布尔真时，omitempty 会让「关」在下次启动时变回「开」。
 func TestViewSettingsTogglesGPU(t *testing.T) {
@@ -994,7 +994,7 @@ func TestViewSettingsTogglesGPU(t *testing.T) {
 }
 
 // TestViewSettingsTogglesCustomWindowFrame 验证「自绘窗口边框」默认开启，开关写回
-// ui-state.json，并且像背景材质和 GPU 绘制一样需要重启应用才生效。关掉的值必须
+// launcher-settings.json，并且像背景材质和 GPU 绘制一样需要重启应用才生效。关掉的值必须
 // 写进文件：默认值是布尔真时，omitempty 会让「关」在下次启动时变回「开」。
 func TestViewSettingsTogglesCustomWindowFrame(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
@@ -1097,7 +1097,7 @@ func TestCustomFrameOpensSystemMenu(t *testing.T) {
 }
 
 // TestViewSettingsTogglesWheelPages 验证滚轮切换页面默认开启，开关写回
-// ui-state.json。
+// launcher-settings.json。
 func TestViewSettingsTogglesWheelPages(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
 	if !v.prefs.WheelPages {
@@ -1292,14 +1292,14 @@ func TestViewCloseHidesWhenRunningInBackground(t *testing.T) {
 		t.Fatal("closing the window must hide it while the app runs in the background")
 	}
 
-	app.store.Settings.BackgroundOnClose = false
+	app.settings.BackgroundOnClose = false
 	e = &mygo.CloseEvent{}
 	v.handleClose(e)
 	if e.DefaultPrevented() {
 		t.Fatal("with running in the background off the window must close")
 	}
 
-	app.store.Settings.BackgroundOnClose = true
+	app.settings.BackgroundOnClose = true
 	v.refresh()
 	v.refresh()
 	app.quitting = true
@@ -1313,7 +1313,7 @@ func TestViewCloseHidesWhenRunningInBackground(t *testing.T) {
 // TestViewSettingsTogglesAutoHide 验证设置窗口里的开关写回 store。
 func TestViewSettingsTogglesAutoHide(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
-	app.store.Settings.AutoHide = true
+	app.settings.AutoHide = true
 	v.refresh()
 	v.refresh()
 	settings := newTestSettings(t, v)
@@ -1322,13 +1322,13 @@ func TestViewSettingsTogglesAutoHide(t *testing.T) {
 	if err := settings.Click("Toggle minimize after launching an item"); err != nil {
 		t.Fatalf("auto-hide: %v", err)
 	}
-	if app.store.Settings.AutoHide {
+	if app.settings.AutoHide {
 		t.Fatal("the auto-hide toggle must turn the setting off")
 	}
 	if err := settings.Click("Toggle minimize after launching an item"); err != nil {
 		t.Fatalf("auto-hide again: %v", err)
 	}
-	if !app.store.Settings.AutoHide {
+	if !app.settings.AutoHide {
 		t.Fatal("the auto-hide toggle must turn the setting back on")
 	}
 }
@@ -1392,7 +1392,7 @@ func TestViewRuntimeDialogAdjustsByHour(t *testing.T) {
 // TestViewSettingsTogglesAutoTiming 验证设置窗口里的计时器开关写回 store。
 func TestViewSettingsTogglesAutoTiming(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	v.refresh()
 	v.refresh()
 	v.runtimeOpen.Set(true)
@@ -1402,7 +1402,7 @@ func TestViewSettingsTogglesAutoTiming(t *testing.T) {
 	if err := settings.Click("Toggle timer"); err != nil {
 		t.Fatalf("timer: %v", err)
 	}
-	if app.store.Settings.AutoTime {
+	if app.settings.AutoTime {
 		t.Fatal("the timer toggle must turn the setting off")
 	}
 	if v.runtimeOpen.Peek() {
@@ -1411,7 +1411,7 @@ func TestViewSettingsTogglesAutoTiming(t *testing.T) {
 	if err := settings.Click("Toggle timer"); err != nil {
 		t.Fatalf("timer again: %v", err)
 	}
-	if !app.store.Settings.AutoTime {
+	if !app.settings.AutoTime {
 		t.Fatal("the auto timing toggle must turn the setting back on")
 	}
 }
@@ -1611,7 +1611,7 @@ func TestViewSettingsCustomAccentKeepsPickerInteractive(t *testing.T) {
 }
 
 // TestViewSettingsChoosesIconSize 验证图标大小的三个挡位：默认中，选择小或大后记住
-// 并写回 ui-state.json。
+// 并写回 launcher-settings.json。
 func TestViewSettingsChoosesIconSize(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
 	if v.prefs.IconSize != "medium" {
@@ -1635,7 +1635,7 @@ func TestViewSettingsChoosesIconSize(t *testing.T) {
 	}
 }
 
-// TestViewSettingsFitsItemNames 验证「名称适应宽度」默认关闭，开关写回 ui-state.json。
+// TestViewSettingsFitsItemNames 验证「名称适应宽度」默认关闭，开关写回 launcher-settings.json。
 func TestViewSettingsFitsItemNames(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
 	if v.prefs.ItemNameFit {
@@ -1660,7 +1660,7 @@ func TestViewSettingsFitsItemNames(t *testing.T) {
 }
 
 // TestViewSettingsShowsFab 验证设置 → 外观可以显示右下角的 FAB 添加按钮：
-// 默认隐藏，开关写回 ui-state.json，开启后主窗口才画出该按钮。
+// 默认隐藏，开关写回 launcher-settings.json，开启后主窗口才画出该按钮。
 func TestViewSettingsShowsFab(t *testing.T) {
 	_, v, tt := newTestView(t, 720, 460)
 	if v.prefs.ShowFab {
@@ -1747,7 +1747,7 @@ func TestSettingsDataButtonsDisableWhileBusy(t *testing.T) {
 	settings.Resize(780, 900)
 	settings.Frame()
 
-	labels := []string{"To absolute", "Make portable", "Refresh", "Update icons", "Check availability", "Choose CLaunch.ini…"}
+	labels := []string{"To absolute", "Make portable", "Update icons", "Check availability", "Choose CLaunch.ini…"}
 	button := func(label string) ui.AccessInfo {
 		t.Helper()
 		info, ok := settings.AccessByRole(ui.RoleButton, label)
@@ -1919,7 +1919,7 @@ func TestViewItemTitleShrinksWhatOneLineCannotHold(t *testing.T) {
 // 才出现；没有时长的条目只画计时图标，不画占位的「--」。
 func TestViewGridShowsRuntimeOnHover(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	app.view.refresh()
 	tt.Frame()
 	if tt.HasText("1h") {
@@ -2044,7 +2044,7 @@ func TestViewHoverLightsOneItem(t *testing.T) {
 // TestViewHidesTimerWhenOff 验证计时器关闭后，格子里不再显示时长，运行中也不显示。
 func TestViewHidesTimerWhenOff(t *testing.T) {
 	app, _, tt := newTestView(t, 720, 460)
-	app.store.Settings.AutoTime = false
+	app.settings.AutoTime = false
 	app.view.refresh()
 	tt.Frame()
 
@@ -2222,7 +2222,7 @@ func TestSettingsEscapeClosesWindow(t *testing.T) {
 // TestAutoTimingGatesRuntime 验证关掉自动计时后，运行中的进程不再显示增量。
 func TestAutoTimingGatesRuntime(t *testing.T) {
 	app, v, _ := newTestView(t, 720, 460)
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	v.refresh()
 	v.refresh()
 	app.running["a"] = &runningProc{start: time.Now().Add(-time.Hour)}
@@ -2231,7 +2231,7 @@ func TestAutoTimingGatesRuntime(t *testing.T) {
 	if got := v.runtimeText("a"); !strings.Contains(got, "(+ ") {
 		t.Fatalf("the running time must show while auto timing is on, got %q", got)
 	}
-	app.store.Settings.AutoTime = false
+	app.settings.AutoTime = false
 	v.refresh()
 	v.refresh()
 	if got := v.runtimeText("a"); got != "1h" {
@@ -2246,7 +2246,7 @@ func TestFinishProcessRespectsAutoTiming(t *testing.T) {
 	app.runtimeStats["a"] = 5_000
 	first := &runningProc{}
 	app.running["a"] = first
-	app.store.Settings.AutoTime = false
+	app.settings.AutoTime = false
 
 	app.finishProcess("a", first, time.Hour.Milliseconds())
 	if _, ok := app.running["a"]; ok {
@@ -2258,7 +2258,7 @@ func TestFinishProcessRespectsAutoTiming(t *testing.T) {
 
 	second := &runningProc{timed: true}
 	app.running["a"] = second
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	app.finishProcess("a", second, 60_000)
 	if got := app.runtimeStats["a"]; got != 65_000 {
 		t.Fatalf("with auto timing on the time must be added, got %dms", got)
@@ -3287,5 +3287,24 @@ func TestViewBrowseIconImportsToCustomIcons(t *testing.T) {
 	}
 	if v.editIconIndex.Peek() != "0" {
 		t.Fatalf("the icon index must reset to 0, got %q", v.editIconIndex.Peek())
+	}
+}
+
+// TestViewItemDialogIDSelectableAndCopyable 验证编辑条目右侧的 id 可以选中并用
+// Ctrl+C 复制到剪贴板。
+func TestViewItemDialogIDSelectableAndCopyable(t *testing.T) {
+	_, v, tt := newTestView(t, 720, 520)
+	v.openEdit("a")
+	tt.Frame()
+	id, ok := tt.Find("id: a")
+	if !ok {
+		t.Fatalf("the item dialog must show the id, texts %q", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: id.X + id.W/2, Y: id.Y + id.H/2})
+	tt.SetClipboard("")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyC)
+	if got := tt.Clipboard(); got != "id: a" {
+		t.Fatalf("Ctrl+C on the selected id must copy it, got %q", got)
 	}
 }

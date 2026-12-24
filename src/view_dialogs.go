@@ -113,9 +113,10 @@ func (v *view) itemDialog() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(title).Style(s.FontSize(17), s.FontWeight(700))
 				if !v.editNew {
-					// The guid identifies the item in the data file; it is
-					// not editable, so it is a caption rather than a field.
-					ui.Text(m.ItemID(v.editGUID)).Style(s.FontSize(10.5), s.TextColor(p.faint), s.SingleLine(true))
+					// The guid identifies the item in the data file; it is not
+					// editable, but can be selected and copied from the caption.
+					ui.Box().Style(s.Grow(1))
+					ui.Text(m.ItemID(v.editGUID)).Style(s.FontSize(10.5), s.TextColor(p.faint), s.SingleLine(true)).Selectable()
 				}
 			})
 
@@ -206,9 +207,9 @@ func (v *view) itemDialogFields() {
 		}).Label(m.Name())
 	})
 
-	v.labeled(m.Path(), func() {
+	v.labeled(m.PathOrCommand(), func() {
 		ui.Row().Style(s.Gap(6)).Children(func() {
-			ui.TextInput(v.editPath).Label(m.Path()).Style(s.Grow(1))
+			ui.TextInput(v.editPath).Label(m.PathOrCommand()).Style(s.Grow(1))
 			v.browseButton(m.Browse(), func() string {
 				return v.app.pickFile(dirname(v.editPath.Peek()))
 			}, func(p string) { v.editPath.Set(p) })

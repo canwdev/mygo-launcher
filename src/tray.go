@@ -15,7 +15,7 @@ func (v *view) syncTray() {
 	if v.app.win == nil {
 		return // tests: there is no app to add a tray icon to
 	}
-	if !v.app.store.Settings.BackgroundOnClose {
+	if !v.app.settings.BackgroundOnClose {
 		v.destroyTray()
 		return
 	}
@@ -171,7 +171,7 @@ func (v *view) handleClose(e *mygo.CloseEvent) {
 // keepInBackground reports whether closing the main window should hide it in
 // the tray rather than quit the app.
 func (a *App) keepInBackground() bool {
-	return a.store.Settings.BackgroundOnClose && !a.quitting
+	return a.settings.BackgroundOnClose && !a.quitting
 }
 
 // hideWindow hides the main window, if there is one.
@@ -189,7 +189,7 @@ func (a *App) hideWindow() {
 // back once the tray is gone. The tray-only mode goes first: without the
 // background setting there is no tray to open its window from.
 func (v *view) setBackgroundOnClose(on bool) {
-	v.app.store.Settings.BackgroundOnClose = on
+	v.app.settings.BackgroundOnClose = on
 	v.app.saveSettings()
 	if !on && v.prefs.TrayOnly {
 		v.setTrayOnly(false)
@@ -205,7 +205,7 @@ func (v *view) setBackgroundOnClose(on bool) {
 // It needs running in the background, since closing would otherwise leave no
 // way back to it.
 func (v *view) setTrayOnly(on bool) {
-	if on && !v.app.store.Settings.BackgroundOnClose {
+	if on && !v.app.settings.BackgroundOnClose {
 		return
 	}
 	v.prefs.TrayOnly = on

@@ -2,6 +2,22 @@
 
 版本号保存在 `mygo.json`（`version`）和 `src/version.go`（`appVersion`）；发版时两处一起改。
 
+## 0.3.2-beta.6
+
+>测试版
+
+### 界面
+
+- **视图切换**：设置 → 外观 → 自定义里的「卷轴视图」改为「视图」，右侧用分段按钮在分页与卷轴两个视图之间切换。
+- **编辑条目**：路径字段改名为「路径或命令」；标题右侧的条目 id 可以选中并用 Ctrl+C 复制。
+- **日志文件名**：崩溃与卡死报告改用 `session-YYYYMMDD-HHMMSS.log`，不再用容易让人以为出故障的 `crash-` 前缀；旧的 `crash-` 时间戳日志在启动时自动改名。
+
+### 功能
+
+- **存储分离**：数据与设置拆成 `launcher-data.json`（版本 2，去掉与 `apps` 键重复的条目 `guid`）和 `launcher-settings.json`（行为设置与窗口偏好在 `settings` 下平铺）；旧版 `go-launcher-data.json` 和 `ui-state.json` 启动时自动升级并删除。
+- **设置窗口**：不再记住上次位置，打开时自动摆在主窗口旁边并尽量不遮挡，没有可见主窗口时按「窗口位置」设置弹出；`window-state.json` 里遗留的 `settings` / `settings-sections` 会被清掉。
+- **文件监听**：同时监听数据和设置文件，手工修改任一 JSON 都会自动生效；数据页的「刷新」按钮移除。
+
 ## 0.3.2-beta.5
 
 >测试版

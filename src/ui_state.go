@@ -7,11 +7,28 @@ import (
 	"strings"
 )
 
-// uiPrefs are the view's own settings, which the store does not hold: they
-// belong to this window rather than to the launcher's data, and the Wails build
-// kept them in the page's localStorage. They live in ui-state.json beside the
-// store.
-type uiPrefs struct {
+// Settings holds everything the user chooses: the launcher's own behavior and
+// the window's appearance. It all lives in launcher-settings.json, flat under
+// "settings", while launcher-data.json holds only pages and items.
+type Settings struct {
+	// AbsolutePaths stores new item paths as absolute instead of relative to
+	// the data folder.
+	AbsolutePaths bool `json:"absolute_paths"`
+	// AutoTime shows and accumulates an item's runtime while its process runs.
+	// With it off the runtime is hidden and the clock never moves: the item
+	// still starts and stops.
+	AutoTime bool `json:"auto_time"`
+	// AutoHide minimizes the launcher when an item is launched. It is the
+	// master switch of the window hiding: with it off nothing is minimized at
+	// all, and nothing brings the window back either way.
+	AutoHide bool `json:"auto_hide"`
+	// AlwaysOnTop keeps the window above the others (the app menu's "Always on
+	// top"), restored at startup and applied as it is toggled.
+	AlwaysOnTop bool `json:"always_on_top"`
+	// BackgroundOnClose hides the window in the tray instead of quitting when
+	// it is closed, and keeps the tray icon shown.
+	BackgroundOnClose bool `json:"background_on_close"`
+
 	Theme     string `json:"theme"`               // auto, light or dark
 	ActiveTab string `json:"active_tab"`          // guid of the tab shown
 	Accent    string `json:"accent,omitempty"`    // preset id or #rrggbb; empty is blue
@@ -78,8 +95,12 @@ type uiPrefs struct {
 	UpdateChannel string `json:"update_channel,omitempty"`
 }
 
-func defaultPrefs() uiPrefs {
-	return uiPrefs{
+// uiPrefs is kept as the old name for code and tests that speak of the view's
+// preferences; it is the same combined settings struct.
+type uiPrefs = Settings
+
+func defaultSettings() Settings {
+	return Settings{
 		Theme:             "auto",
 		GPU:               true,
 		CustomWindowFrame: true,
@@ -90,28 +111,61 @@ func defaultPrefs() uiPrefs {
 		WindowOpacity:     1,
 		WindowPosition:    "cursor",
 		UpdateChannel:     "stable",
+		AbsolutePaths:     true,
+		AutoHide:          true,
+		BackgroundOnClose: true,
 	}
 }
 
-func loadPrefs() uiPrefs {
+// The file wraps the flat settings object under "settings".
+type settingsFileJSON struct {
+	Settings Settings `json:"settings"`
+}
+
+func loadPrefs() Settings {
 	p, _ := readPrefs()
 	return p
 }
 
-// readPrefs reads the preferences and reports whether the file was there and
-// valid. Callers that delete files the preferences may name must know: an
+// readPrefs reads the settings and reports whether the file was there and
+// valid. Callers that delete files the settings may name must know: an
 // unreadable file is not a file with no choices.
-func readPrefs() (uiPrefs, bool) {
-	p := defaultPrefs()
-	data, err := os.ReadFile(filepath.Join(dataBase(), uiStateFile))
+func readPrefs() (Settings, bool) {
+	p := defaultSettings()
+	data, err := os.ReadFile(filepath.Join(dataBase(), settingsFile))
 	if err != nil {
 		// No file is no choices, which pruning may take as it is; a file
 		// that cannot be read or parsed is not.
 		return p, os.IsNotExist(err)
 	}
-	if err := json.Unmarshal(withoutBOM(data), &p); err != nil {
-		return defaultPrefs(), false
+	parsed, ok := parseSettings(data)
+	if !ok {
+		return defaultSettings(), false
 	}
+	return parsed, true
+}
+
+// parseSettings reads launcher-settings.json: missing keys keep the defaults,
+// values are checked the same way for hand edits and for the app's own writes.
+func parseSettings(data []byte) (Settings, bool) {
+	file := settingsFileJSON{Settings: defaultSettings()}
+	if err := json.Unmarshal(withoutBOM(data), &file); err != nil {
+		return defaultSettings(), false
+	}
+	return normalizeSettings(file.Settings), true
+}
+
+// parseLegacyPrefs reads the old ui-state.json, whose fields were flat at the
+// top level, during the one-time upgrade to launcher-settings.json.
+func parseLegacyPrefs(data []byte) (Settings, bool) {
+	p := defaultSettings()
+	if err := json.Unmarshal(withoutBOM(data), &p); err != nil {
+		return defaultSettings(), false
+	}
+	return normalizeSettings(p), true
+}
+
+func normalizeSettings(p Settings) Settings {
 	switch p.Theme {
 	case "auto", "light", "dark":
 	default:
@@ -162,7 +216,7 @@ func readPrefs() (uiPrefs, bool) {
 	default:
 		p.UpdateChannel = "stable"
 	}
-	return p, true
+	return p
 }
 
 // appTitle is the title the main window, the settings window and the tray
@@ -174,18 +228,30 @@ func (v *view) appTitle() string {
 	return appName
 }
 
-func savePrefs(p uiPrefs) {
-	data, err := json.MarshalIndent(p, "", "  ")
+// writeSettingsAtomic writes launcher-settings.json and returns the bytes
+// written, so the watcher can tell the app's own writes from hand edits.
+func writeSettingsAtomic(p Settings) ([]byte, error) {
+	data, err := json.MarshalIndent(settingsFileJSON{Settings: p}, "", "  ")
 	if err != nil {
-		return
+		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Join(dataBase(), dataDir), 0o755); err != nil {
-		return
+	dir := filepath.Join(dataBase(), dataDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
 	}
-	path := filepath.Join(dataBase(), uiStateFile)
+	path := filepath.Join(dataBase(), settingsFile)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return
+		return nil, err
 	}
-	_ = os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// savePrefs writes the settings file without touching the app's fingerprint;
+// the app's own saves go through App.writeSettings instead.
+func savePrefs(p Settings) {
+	_, _ = writeSettingsAtomic(p)
 }

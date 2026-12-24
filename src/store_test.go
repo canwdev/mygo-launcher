@@ -21,29 +21,31 @@ func newTestApp(t *testing.T) *App {
 	if err := os.MkdirAll(filepath.Join(absBase, dataDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	migrateLegacyStorage()
 	app := &App{
 		store:        loadStore(),
+		settings:     loadPrefs(),
 		runtimeStats: map[string]int64{},
 		running:      map[string]*runningProc{},
 		icons:        map[string]ui.ImageSource{},
 	}
 	app.syncStoreFileState()
+	app.syncSettingsFileState()
 	return app
 }
 
 func ptrString(s string) *string { return &s }
 
-// TestStoreDefaultsBackgroundOnClose 验证旧数据文件没有该键时默认开启后台运行，
+// TestStoreDefaultsBackgroundOnClose 验证设置文件没有该键时默认开启后台运行，
 // 文件里写了 false 时保持关闭。
 func TestStoreDefaultsBackgroundOnClose(t *testing.T) {
-	data := []byte(`{"apps":{},"categories":[{"name":"T","slots":[]}],"settings":{"auto_time":true}}`)
-	store, ok := parseStore(data)
-	if !ok || !store.Settings.BackgroundOnClose {
-		t.Fatalf("a missing key must default to on, got %+v (ok=%v)", store.Settings, ok)
+	settings, ok := parseSettings([]byte(`{"settings":{"auto_time":true}}`))
+	if !ok || !settings.BackgroundOnClose {
+		t.Fatalf("a missing key must default to on, got %+v (ok=%v)", settings, ok)
 	}
-	data = []byte(`{"apps":{},"categories":[{"name":"T","slots":[]}],"settings":{"background_on_close":false}}`)
-	if store, ok = parseStore(data); !ok || store.Settings.BackgroundOnClose {
-		t.Fatalf("an explicit false must stay off, got %+v (ok=%v)", store.Settings, ok)
+	settings, ok = parseSettings([]byte(`{"settings":{"background_on_close":false}}`))
+	if !ok || settings.BackgroundOnClose {
+		t.Fatalf("an explicit false must stay off, got %+v (ok=%v)", settings, ok)
 	}
 }
 
@@ -56,7 +58,7 @@ func TestStorePersistsRunAsAdmin(t *testing.T) {
 	app.store.Categories[0].Slots = []*string{ptrString("admin"), ptrString("plain")}
 	app.save()
 
-	data, err := os.ReadFile(filepath.Join(absBase, saveFile))
+	data, err := os.ReadFile(filepath.Join(absBase, dataFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +71,9 @@ func TestStorePersistsRunAsAdmin(t *testing.T) {
 	}
 	if got, _ := raw.Apps["admin"]["run_as_admin"].(bool); !got {
 		t.Fatalf("run_as_admin must be persisted, got %v", raw.Apps["admin"])
+	}
+	if _, ok := raw.Apps["admin"]["guid"]; ok {
+		t.Fatalf("an item must not repeat its map key as guid, got %v", raw.Apps["admin"])
 	}
 	if _, ok := raw.Apps["plain"]["run_as_admin"]; ok {
 		t.Fatalf("items without the flag must omit run_as_admin, got %v", raw.Apps["plain"])
@@ -106,19 +111,20 @@ func TestParseStore(t *testing.T) {
 		t.Fatal("parseStore must reject invalid JSON")
 	}
 
-	// 旧文件缺 auto_time / auto_hide：计时器默认关闭，自动隐藏默认打开
+	// 旧文件缺 auto_time / auto_hide 的语义已在设置迁移里；数据文件只保留
+	// 条目与页面，旧文件里的 settings 会被忽略。
 	store, ok := parseStore([]byte(`{"apps":{"a":{"guid":"a","path":"C:/a.exe"}},"categories":[{"guid":"c","name":"Main"}]}`))
 	if !ok {
 		t.Fatal("parseStore rejected valid JSON")
-	}
-	if store.Settings.AutoTime || !store.Settings.AutoHide {
-		t.Fatalf("legacy file should default auto_time off and auto_hide on, got %+v", store.Settings)
 	}
 	if store.Categories[0].Slots == nil {
 		t.Fatal("nil slots must be normalized to an empty slice")
 	}
 	if store.Apps["a"].Name == "" {
 		t.Fatal("items without a name must get one from their path")
+	}
+	if store.Apps["a"].GUID != "a" {
+		t.Fatalf("the map key must be the item's identity, got %q", store.Apps["a"].GUID)
 	}
 
 	// 空 store 回退默认（与 loadStore 的既有语义一致）
@@ -128,9 +134,6 @@ func TestParseStore(t *testing.T) {
 	}
 	if len(empty.Categories) != 1 || len(empty.Apps) != 0 {
 		t.Fatalf("empty store should fall back to the default store, got %+v", empty)
-	}
-	if empty.Settings.AutoTime {
-		t.Fatalf("a new store must leave the timer off, got %+v", empty.Settings)
 	}
 }
 
@@ -222,9 +225,6 @@ func TestStoreToleratesBOM(t *testing.T) {
 	if item == nil || item.Name != "Alpha" {
 		t.Fatalf("the item must read through the BOM, got %+v", item)
 	}
-	if withBOM.Settings.AutoHide != plain.Settings.AutoHide {
-		t.Fatalf("the settings must read the same, %+v != %+v", withBOM.Settings, plain.Settings)
-	}
 }
 
 // TestLoadStoreQuarantinesInvalidJSON 验证损坏的 store 被改名留底：启动拿到空
@@ -238,7 +238,7 @@ func TestLoadStoreQuarantinesInvalidJSON(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(absBase, saveFile)
+	path := filepath.Join(absBase, dataFile)
 	broken := []byte(`{"apps": {"a": {"guid": "a"`)
 	if err := os.WriteFile(path, broken, 0o644); err != nil {
 		t.Fatal(err)
@@ -257,7 +257,7 @@ func TestLoadStoreQuarantinesInvalidJSON(t *testing.T) {
 	}
 	var kept string
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), filepath.Base(saveFile)+".corrupt-") {
+		if strings.HasPrefix(e.Name(), filepath.Base(dataFile)+".corrupt-") {
 			kept = filepath.Join(dir, e.Name())
 		}
 	}
@@ -270,6 +270,7 @@ func TestLoadStoreQuarantinesInvalidJSON(t *testing.T) {
 
 	app := &App{
 		store:        store,
+		settings:     loadPrefs(),
 		runtimeStats: map[string]int64{},
 		running:      map[string]*runningProc{},
 		icons:        map[string]ui.ImageSource{},
@@ -292,7 +293,7 @@ func TestLoadStoreQuarantinesUnreadableStore(t *testing.T) {
 	t.Cleanup(func() { absBase = old })
 
 	dir := filepath.Join(absBase, dataDir)
-	path := filepath.Join(absBase, saveFile)
+	path := filepath.Join(absBase, dataFile)
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +311,7 @@ func TestLoadStoreQuarantinesUnreadableStore(t *testing.T) {
 	}
 	var kept bool
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), filepath.Base(saveFile)+".corrupt-") {
+		if strings.HasPrefix(e.Name(), filepath.Base(dataFile)+".corrupt-") {
 			kept = true
 		}
 	}
@@ -325,7 +326,7 @@ func TestStoreWritesVersion(t *testing.T) {
 	app := newTestApp(t)
 	app.save()
 
-	data, err := os.ReadFile(filepath.Join(absBase, saveFile))
+	data, err := os.ReadFile(filepath.Join(absBase, dataFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,8 +350,5 @@ func TestStoreWritesVersion(t *testing.T) {
 	}
 	if legacy.Version != 0 {
 		t.Fatalf("a file without the field must read as version 0, got %d", legacy.Version)
-	}
-	if !legacy.Settings.AutoHide || !legacy.Settings.BackgroundOnClose {
-		t.Fatalf("the oldest defaults must still apply, got %+v", legacy.Settings)
 	}
 }

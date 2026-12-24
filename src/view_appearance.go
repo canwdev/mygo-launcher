@@ -101,7 +101,7 @@ func (v *view) clearBackground() {
 // reactive flush, and pruning the old picture before the rebuild could delete
 // a file the frame still holds. Pruning follows on a later main-thread turn.
 func (v *view) saveAppearancePrefs() {
-	savePrefs(v.prefs)
+	v.writePrefs()
 	v.app.refresh()
 	v.app.dispatch(v.app.pruneIcons)
 }

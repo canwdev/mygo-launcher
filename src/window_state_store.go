@@ -33,6 +33,19 @@ func (windowStateStore) LoadWindowStates() (map[string]mygo.WindowState, error) 
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, nil // an unreadable file: the window's options apply
 	}
+	// The settings window keeps no geometry; older versions left its state
+	// under "settings" and "settings-sections". Drop those and write the
+	// cleaned map back so the file stops carrying them.
+	cleaned := false
+	for key := range file.Windows {
+		if key != windowStateKey {
+			delete(file.Windows, key)
+			cleaned = true
+		}
+	}
+	if cleaned {
+		_ = (windowStateStore{}).SaveWindowStates(file.Windows)
+	}
 	return file.Windows, nil
 }
 

@@ -19,7 +19,7 @@ Download the installer or portable build for your architecture from [Releases](h
 ## Features
 
 - **Pages**: group frequently used programs, files, and folders into pages; pages can be created, renamed, duplicated, removed, and reordered by dragging, and right-clicking a page tab or scroll header offers a New submenu that reuses the add menu and launches all page items after confirmation
-- **Scroll view**: click the app icon at the top left or press `Ctrl+L` to switch between paginated pages and a single scroll with all pages stacked and sticky section headers; also available in Settings → Appearance → Custom
+- **Scroll view**: click the app icon at the top left or press `Ctrl+L` to switch between paginated pages and a single scroll with all pages stacked and sticky section headers; Settings → Appearance → Custom also has a Paged / Scroll segmented control under View
 - **Grid**: icon size in three steps (small, medium, large), with blank cells to control placement; item names wrap automatically, up to two lines
 - **Launching**: single click launches an item, and running programs can be stopped; a folder item shows its contents instead, and its folders can be entered one level at a time; `.lnk` shortcuts launch with their saved target and arguments, and `.url` files are added as the page they name; items can run as administrator, prompting Windows UAC on launch
 - **Adding**: drop files from Explorer to add them; the `+` button adds running windows, files, or hand-made items, and can also add common locations such as the Recycle Bin, This PC, Control Panel, your user folder, and the network; right-clicking blank space opens the same add menu, targeting the section under the pointer in scroll view; the add menu can also create a page right after the current one
@@ -40,9 +40,12 @@ Download the installer or portable build for your architecture from [Releases](h
 
 The portable build keeps its data in `mygo-launcher-data/` next to the executable; the installed build keeps it in
 `%LOCALAPPDATA%\MyGo Launcher\mygo-launcher-data\`. Old data is migrated on upgrade, and uninstalling asks whether
-to delete it. Manual edits to `go-launcher-data.json` take effect immediately. Only if the app crashes or its window
-stops responding does it write a timestamped report with goroutine stacks to `crash-YYYYMMDD-HHMMSS.log` in the same
-data folder; a normal exit leaves none behind.
+to delete it. `launcher-data.json` holds pages, items, and runtimes, while `launcher-settings.json` keeps all
+settings (flat under `settings`); the old `go-launcher-data.json` and `ui-state.json` are upgraded automatically
+and removed on first launch. Manual edits to either JSON file take effect immediately, with no refresh needed.
+Only if the app crashes or its window
+stops responding does it write a timestamped report with goroutine stacks to `session-YYYYMMDD-HHMMSS.log` in the same
+data folder; old `crash-` timestamped logs are renamed on startup; a normal exit leaves none behind.
 
 ## Command line
 

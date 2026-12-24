@@ -96,17 +96,17 @@ func TestPlaceWindowAtCursor(t *testing.T) {
 // 未知值改回默认。
 func TestPrefsWindowPosition(t *testing.T) {
 	newTestApp(t)
-	path := filepath.Join(dataBase(), uiStateFile)
+	path := filepath.Join(dataBase(), settingsFile)
 	if got := loadPrefs().WindowPosition; got != "cursor" {
 		t.Fatalf("without a value the position defaults to the cursor, got %q", got)
 	}
-	if err := os.WriteFile(path, []byte(`{"window_position":"center"}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{"window_position":"center"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPrefs().WindowPosition; got != "center" {
 		t.Fatalf("the saved position must load, got %q", got)
 	}
-	if err := os.WriteFile(path, []byte(`{"window_position":"nowhere"}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{"window_position":"nowhere"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPrefs().WindowPosition; got != "cursor" {
@@ -118,17 +118,17 @@ func TestPrefsWindowPosition(t *testing.T) {
 // 超出范围的记录收进可用的区间。
 func TestPrefsWindowOpacity(t *testing.T) {
 	newTestApp(t)
-	path := filepath.Join(dataBase(), uiStateFile)
+	path := filepath.Join(dataBase(), settingsFile)
 	if got := loadPrefs().WindowOpacity; got != 1 {
 		t.Fatalf("without a value the window is opaque, got %v", got)
 	}
-	if err := os.WriteFile(path, []byte(`{"window_opacity":0.6}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{"window_opacity":0.6}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPrefs().WindowOpacity; got != 0.6 {
 		t.Fatalf("the saved opacity must load, got %v", got)
 	}
-	if err := os.WriteFile(path, []byte(`{"window_opacity":0.01}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{"window_opacity":0.01}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPrefs().WindowOpacity; got != minWindowOpacity {
@@ -140,17 +140,17 @@ func TestPrefsWindowOpacity(t *testing.T) {
 // 读到的未知材质改回没有。
 func TestPrefsWindowMaterial(t *testing.T) {
 	newTestApp(t)
-	path := filepath.Join(dataBase(), uiStateFile)
+	path := filepath.Join(dataBase(), settingsFile)
 	if got := loadPrefs().WindowMaterial; got != "" {
 		t.Fatalf("without a value there is no material, got %q", got)
 	}
-	if err := os.WriteFile(path, []byte(`{"window_material":"mica"}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{"window_material":"mica"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPrefs().WindowMaterial; got != "mica" {
 		t.Fatalf("the saved material must load, got %q", got)
 	}
-	if err := os.WriteFile(path, []byte(`{"window_material":"wood"}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{"window_material":"wood"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPrefs().WindowMaterial; got != "" {
@@ -259,5 +259,63 @@ func TestShowMainKeepsMaximized(t *testing.T) {
 	}
 	if showMainNeedsPlace(placeLast, false) {
 		t.Fatal("placeLast leaves a normal window where it was")
+	}
+}
+
+// TestPlaceSettingsNearMain 验证设置窗口优先放在主窗口旁边，尽量不遮住主窗口，
+// 并留在工作区内；四周都放不下时选重叠最少的一边。
+func TestPlaceSettingsNearMain(t *testing.T) {
+	work := mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1080}
+	const w, h = 780, 640
+
+	// Room on the right.
+	main := mygo.Rectangle{X: 100, Y: 200, Width: 720, Height: 520}
+	if x, y := placeSettingsNearMain(w, h, main, work); x != 832 || y != 140 {
+		t.Fatalf("right placement = (%d, %d), want (832, 140)", x, y)
+	}
+	// No room on the right; room on the left.
+	main = mygo.Rectangle{X: 1000, Y: 200, Width: 720, Height: 520}
+	if x, y := placeSettingsNearMain(w, h, main, work); x != 208 || y != 140 {
+		t.Fatalf("left placement = (%d, %d), want (208, 140)", x, y)
+	}
+	// A wide window leaves no side room; below fits.
+	wideWork := mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1600}
+	main = mygo.Rectangle{X: 460, Y: 100, Width: 1000, Height: 400}
+	if x, y := placeSettingsNearMain(w, h, main, wideWork); x != 570 || y != 512 {
+		t.Fatalf("below placement = (%d, %d), want (570, 512)", x, y)
+	}
+	// Below does not fit; above does.
+	main = mygo.Rectangle{X: 460, Y: 700, Width: 1000, Height: 300}
+	if x, y := placeSettingsNearMain(w, h, main, work); x != 570 || y != 48 {
+		t.Fatalf("above placement = (%d, %d), want (570, 48)", x, y)
+	}
+	// When every side overlaps, the result still stays inside the work area.
+	tiny := mygo.Rectangle{X: 0, Y: 0, Width: 1000, Height: 700}
+	main = mygo.Rectangle{X: 100, Y: 100, Width: 800, Height: 500}
+	x, y := placeSettingsNearMain(w, h, main, tiny)
+	if x < tiny.X || y < tiny.Y || x+w > tiny.X+tiny.Width || y+h > tiny.Y+tiny.Height {
+		t.Fatalf("a cramped placement must stay inside the work area, got (%d, %d)", x, y)
+	}
+}
+
+// TestFallbackSettingsPosition 验证没有可见主窗口时设置窗口遵循 window_position：
+// 指针处、屏幕中央，上次位置用主窗口记下的矩形，没有记录则退回指针处。
+func TestFallbackSettingsPosition(t *testing.T) {
+	const w, h = 780, 640
+	cursor := mygo.Point{X: 300, Y: 200}
+	work := mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1080}
+	if x, y := fallbackSettingsPosition(w, h, placeCursor, cursor, work, nil, mygo.Rectangle{}); x != 0 || y != 0 {
+		t.Fatalf("cursor fallback = (%d, %d), want (0, 0)", x, y)
+	}
+	if x, y := fallbackSettingsPosition(w, h, placeCenter, cursor, work, nil, mygo.Rectangle{}); x != (1920-w)/2 || y != (1080-h)/2 {
+		t.Fatalf("center fallback = (%d, %d)", x, y)
+	}
+	last := &mygo.Rectangle{X: 100, Y: 200, Width: 720, Height: 520}
+	wantX, wantY := placeSettingsNearMain(w, h, *last, work)
+	if x, y := fallbackSettingsPosition(w, h, placeLast, cursor, work, last, work); x != wantX || y != wantY {
+		t.Fatalf("last fallback = (%d, %d), want (%d, %d)", x, y, wantX, wantY)
+	}
+	if x, y := fallbackSettingsPosition(w, h, placeLast, cursor, work, nil, mygo.Rectangle{}); x != 0 || y != 0 {
+		t.Fatalf("last without a saved window falls back to the cursor, got (%d, %d)", x, y)
 	}
 }

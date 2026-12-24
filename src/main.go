@@ -31,6 +31,7 @@ func main() {
 	// the user's folder for an installed copy, beside the executable for a
 	// portable one. Everything below reads the data.
 	prepareDataBase()
+	migrateLegacyStorage()
 	prefs := loadPrefs()
 
 	// The renderer is chosen when the window opens: draw with the graphics card
@@ -113,12 +114,12 @@ func main() {
 			// system's white shows for as long as the view takes to build,
 			// which reads as a white screen at startup. A window with a
 			// material behind it paints the material instead.
-			BackgroundColor: windowBackgroundColor(v.prefs),
+			BackgroundColor: windowBackgroundColor(*v.prefs),
 			// A remembered size, position and maximized state are applied on
 			// top of these, from window-state.json.
 			StateKey: windowStateKey,
 			// The store's always-on-top setting applies from the first frame.
-			AlwaysOnTop: app.store.Settings.AlwaysOnTop,
+			AlwaysOnTop: app.settings.AlwaysOnTop,
 			// A silent start keeps it hidden; a window opening anywhere but
 			// its saved position opens once it has its place, without a flash
 			// at the old one.

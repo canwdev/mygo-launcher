@@ -934,16 +934,16 @@ func (msgs Messages) NameHint() string {
 	return Catalog.Format(msgs.locale, "nameHint", nil)
 }
 
-// Path says "Path"
+// PathOrCommand says "Path or command"
 // in the language the app shows.
-func Path() string {
-	return Catalog.Say("path", nil)
+func PathOrCommand() string {
+	return Catalog.Say("pathOrCommand", nil)
 }
 
-// Path says "Path"
+// PathOrCommand says "Path or command"
 // in the language of msgs.
-func (msgs Messages) Path() string {
-	return Catalog.Format(msgs.locale, "path", nil)
+func (msgs Messages) PathOrCommand() string {
+	return Catalog.Format(msgs.locale, "pathOrCommand", nil)
 }
 
 // Browse says "Browse…"
@@ -1366,40 +1366,52 @@ func (msgs Messages) ConvertedToRelative() string {
 	return Catalog.Format(msgs.locale, "convertedToRelative", nil)
 }
 
-// DataRefreshed says "Data refreshed"
-// in the language the app shows.
-func DataRefreshed() string {
-	return Catalog.Say("dataRefreshed", nil)
-}
-
-// DataRefreshed says "Data refreshed"
-// in the language of msgs.
-func (msgs Messages) DataRefreshed() string {
-	return Catalog.Format(msgs.locale, "dataRefreshed", nil)
-}
-
-// ReloadedStore says "Reloaded from go-launcher-data.json"
+// ReloadedStore says "Reloaded from launcher-data.json"
 // in the language the app shows.
 func ReloadedStore() string {
 	return Catalog.Say("reloadedStore", nil)
 }
 
-// ReloadedStore says "Reloaded from go-launcher-data.json"
+// ReloadedStore says "Reloaded from launcher-data.json"
 // in the language of msgs.
 func (msgs Messages) ReloadedStore() string {
 	return Catalog.Format(msgs.locale, "reloadedStore", nil)
 }
 
-// StoreInvalid says "go-launcher-data.json is not valid JSON; change ignored"
+// StoreInvalid says "launcher-data.json is not valid JSON; change ignored"
 // in the language the app shows.
 func StoreInvalid() string {
 	return Catalog.Say("storeInvalid", nil)
 }
 
-// StoreInvalid says "go-launcher-data.json is not valid JSON; change ignored"
+// StoreInvalid says "launcher-data.json is not valid JSON; change ignored"
 // in the language of msgs.
 func (msgs Messages) StoreInvalid() string {
 	return Catalog.Format(msgs.locale, "storeInvalid", nil)
+}
+
+// ReloadedSettings says "Reloaded from launcher-settings.json"
+// in the language the app shows.
+func ReloadedSettings() string {
+	return Catalog.Say("reloadedSettings", nil)
+}
+
+// ReloadedSettings says "Reloaded from launcher-settings.json"
+// in the language of msgs.
+func (msgs Messages) ReloadedSettings() string {
+	return Catalog.Format(msgs.locale, "reloadedSettings", nil)
+}
+
+// SettingsInvalid says "launcher-settings.json is not valid JSON; change ignored"
+// in the language the app shows.
+func SettingsInvalid() string {
+	return Catalog.Say("settingsInvalid", nil)
+}
+
+// SettingsInvalid says "launcher-settings.json is not valid JSON; change ignored"
+// in the language of msgs.
+func (msgs Messages) SettingsInvalid() string {
+	return Catalog.Format(msgs.locale, "settingsInvalid", nil)
 }
 
 // PathMissing says "This item's file or folder does not exist"
@@ -1666,28 +1678,40 @@ func (msgs Messages) Custom() string {
 	return Catalog.Format(msgs.locale, "custom", nil)
 }
 
-// ScrollView says "Scroll view"
+// View says "View"
+// in the language the app shows.
+func View() string {
+	return Catalog.Say("view", nil)
+}
+
+// View says "View"
+// in the language of msgs.
+func (msgs Messages) View() string {
+	return Catalog.Format(msgs.locale, "view", nil)
+}
+
+// PagedView says "Paged"
+// in the language the app shows.
+func PagedView() string {
+	return Catalog.Say("pagedView", nil)
+}
+
+// PagedView says "Paged"
+// in the language of msgs.
+func (msgs Messages) PagedView() string {
+	return Catalog.Format(msgs.locale, "pagedView", nil)
+}
+
+// ScrollView says "Scroll"
 // in the language the app shows.
 func ScrollView() string {
 	return Catalog.Say("scrollView", nil)
 }
 
-// ScrollView says "Scroll view"
+// ScrollView says "Scroll"
 // in the language of msgs.
 func (msgs Messages) ScrollView() string {
 	return Catalog.Format(msgs.locale, "scrollView", nil)
-}
-
-// ToggleScrollView says "Toggle scroll view"
-// in the language the app shows.
-func ToggleScrollView() string {
-	return Catalog.Say("toggleScrollView", nil)
-}
-
-// ToggleScrollView says "Toggle scroll view"
-// in the language of msgs.
-func (msgs Messages) ToggleScrollView() string {
-	return Catalog.Format(msgs.locale, "toggleScrollView", nil)
 }
 
 // SwitchLayout says "Switch layout"
@@ -2504,30 +2528,6 @@ func Data() string {
 // in the language of msgs.
 func (msgs Messages) Data() string {
 	return Catalog.Format(msgs.locale, "data", nil)
-}
-
-// Refresh says "Refresh"
-// in the language the app shows.
-func Refresh() string {
-	return Catalog.Say("refresh", nil)
-}
-
-// Refresh says "Refresh"
-// in the language of msgs.
-func (msgs Messages) Refresh() string {
-	return Catalog.Format(msgs.locale, "refresh", nil)
-}
-
-// RefreshHint says "Apply an edit made to the data file by hand"
-// in the language the app shows.
-func RefreshHint() string {
-	return Catalog.Say("refreshHint", nil)
-}
-
-// RefreshHint says "Apply an edit made to the data file by hand"
-// in the language of msgs.
-func (msgs Messages) RefreshHint() string {
-	return Catalog.Format(msgs.locale, "refreshHint", nil)
 }
 
 // DataDirectory says "Data directory"

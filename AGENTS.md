@@ -114,12 +114,12 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
   系统外观（主界面「切明暗没反应」就是这么来的）。
 - 明暗的真正切换仍由 `mygo.Theme.SetSource` 通知原生标题栏、菜单与 WebView；窗口画的部分由
   MyGo 的 ThemeChanged 回调重挑 `SetThemes` 里的那一个，`build` 读 `Theme()` 因此重建。
-- 强调色来自 `ui-state.json` 的 `accent`（`bang-1`…`bang-5`，即 MyGO!!!!! 五位成员的配色，
+- 强调色来自 `launcher-settings.json` 的 `accent`（`bang-1`…`bang-5`，即 MyGO!!!!! 五位成员的配色，
   各有明暗两套；或自定义 `#rrggbb`），`accentText` 按亮度选字色。
 
 ### 背景材质
 
-设置 → 外观的「背景材质」（`ui-state.json` 的 `window_material`：空 / `mica` / `acrylic`）让
+设置 → 外观的「背景材质」（`launcher-settings.json` 的 `window_material`：空 / `mica` / `acrylic`）让
 Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，MyGo 报告没材质。
 
 - 窗口创建时带 `Transparent` + `Vibrancy`，所以改材质要重启才生效（设置里换材质直接
@@ -144,7 +144,7 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 
 ### 自绘窗口边框
 
-设置 → 外观的「自绘窗口边框」（`ui-state.json` 的 `custom_window_frame`，默认开启，无
+设置 → 外观的「自绘窗口边框」（`launcher-settings.json` 的 `custom_window_frame`，默认开启，无
 `omitempty`，所以关掉必须显式写 `false`）让主窗口使用 `mygo.TitleBarHidden` +
 `mygo.WindowOptions.HideWindowButtons`，由视图自己画标题栏、最小化 / 最大化 / 关闭按钮以及
 窗口外框（`src/window_frame.go`）；设置窗口始终使用系统标题栏，不跟随这个开关。窗口选项只在创建
@@ -178,7 +178,7 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - store 的 `categories` 在界面叫「页面」，`slots` 里的 `null` 叫「空白」；内部标识符仍是
   tab / slots。
 - 窗口纵向：50 DIP 顶栏（`src/view_header.go`）+ 内容区 + 底部忙碌条。顶栏从左到右是页面胶囊
-  与「新建页面」、搜索、设置，没有品牌和大标题。卷轴视图（`ui-state.json` 的 `scroll_view`，
+  与「新建页面」、搜索、设置，没有品牌和大标题。卷轴视图（`launcher-settings.json` 的 `scroll_view`，
   默认关闭）下顶栏不显示页面胶囊，改由 `ui.Spacer()` 占位。
 - **所有页面常挂**：`body()` 用 `ui.For` 按页面 GUID 建每个页面，页面自己按 `shownTab()` 绑定
   `Hidden`、`Opacity` 与 `IgnoreInput`。换页只是写 `active` 信号，不建也不重排——拖着一个条目去
@@ -219,7 +219,7 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
   名字一行放不下时由 `titleFit` 先**收紧字距**（负数 `LetterSpacing`，最多 `titleTight`＝0.04
   倍字号，字母之间仍留缝），不够再把字号缩小（最小 `titleMinSize`＝10），两者都由实测宽度定；
   收到最小字号仍放不下就按两行排。这一手由设置 → 外观 → 自定义的「名称适应宽度」控制
-  （`ui-state.json` 的 `item_name_fit`，**默认关闭**，关着时就是格子字号＋两行）。量过的名字缓存
+  （`launcher-settings.json` 的 `item_name_fit`，**默认关闭**，关着时就是格子字号＋两行）。量过的名字缓存
   在 `view.titles`（字号＋字距），一次建树不重复量。
 - **悬停与键盘选中各是一个绝对定位的子层**：悬停层读 `hover`/`keyboardNav`，只在指针停着且不是
   键盘导航时画 `p.hover`；键盘选中层读 `keyboardNav`/`sel`，画 `p.selection()`（强调色按明暗取
@@ -368,10 +368,10 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 
 ### 绘制与内存
 
-`main()` 在开窗前按 `ui-state.json` 的 `gpu` 设 `MYGO_GPU`（**默认 `1`**，显卡绘制；关掉是内存
+`main()` 在开窗前按 `launcher-settings.json` 的 `gpu` 设 `MYGO_GPU`（**默认 `1`**，显卡绘制；关掉是内存
 绘制、占用低一些；显式环境变量优先），切换后要新进程才生效，所以设置里一动开关就
 `relaunchApp()`（`src/view_settings.go` 的包级变量，测试里替换成计数器，同背景材质）。`gpu` 在
-`ui-state.json` 里不 omitempty：默认值是「真」，键省略会被读成「真」，关掉必须显式写 `false`。
+`launcher-settings.json` 里不 omitempty：默认值是「真」，键省略会被读成「真」，关掉必须显式写 `false`。
 内存绘制时这个窗口常驻约 40MB，GPU 约 86MB。窗口离屏（关到托盘、自动隐藏）时 `releaseMemory`
 调 `debug.FreeOSMemory`。
 
@@ -382,7 +382,7 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - **帧内文案走 `v.msgs()`**，不要直接调包级 `locales.X()`——那读的是应用语言。无头
   `ui.Tester` 的语言是 `""`（英语），测试才能稳定断言英文。应用层提示、对话框标题和错误文字
   用包级函数。
-- 语言偏好是 `ui-state.json` 的 `language`（`auto` / `en` / `zh-Hans`），启动时
+- 语言偏好是 `launcher-settings.json` 的 `language`（`auto` / `en` / `zh-Hans`），启动时
   `applyLanguage` 调一次 `mygo.App.SetLocale`；`MYGO_LOCALE` 设置时优先。
 - 运行时长不翻译：`formatRuntime` 直接写 `1h30m`，没有时长返回空串。
 - **语义相同的文案共用一个键**，别为不同位置各加一条；只有中文同字、英文语义不同的才分开
@@ -391,9 +391,14 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 ## 设置窗口
 
 - `src/view_settings.go`：`openSettings` 首次创建、之后只显示并聚焦；独立窗口 780×640（最小
-  640×420），`StateKey: "settings-sections"`，无最大/最小化，标题「设置 - <标题>」。
+  640×420），无最大/最小化，标题「设置 - <标题>」。设置窗口不做持久化（没有 `StateKey`）：
+  主窗口可见时弹在它旁边（`placeSettingsNearMain` 自动选尽量不遮住主窗口的一边，留在工作区内）；
+  没有可见主窗口时遵循 `window_position`（`fallbackSettingsPosition`，`last` 用主窗口上次的矩形，
+  没有记录退回指针处）。
   设置窗口注册 `Cmd+W` 与 Esc 关闭（`closeSettingsWindow`）；对话框、弹出层等子层先被 MyGo 的
   `layerEscape` 收走，有子层时 Esc 只关子层。
+- `window-state.json` 只记主窗口几何；旧版本给设置窗口留下的 `settings` 与
+  `settings-sections` 两个键在 `windowStateStore.LoadWindowStates` 读取时清掉。
 - 左侧 180 DIP 导航 + 右侧内容页，当前页存在 `view.settingsPage`。`app.win` 为 nil 时
   `openSettings` 返回，测试用 `ui.NewTester(v.settingsView, 780, 640)` + `openSettingsPage`。
 - **每一页的滚动位置存在 `view.settingsScroll`**（按页 id，`settingsScrollOf`）：这一页会因为
@@ -403,7 +408,7 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - `App.refresh` 分别请主窗口和设置窗口重建（各自的 `win.Update` 里 `v.refresh` /
   `v.refreshSettings`），设置窗口开着时跟着重画；
   1.0 的 `Invalidate` 只重画、不跑视图。页面：外观（第一张卡不设小标题：语言、主题、强调色、
-  背景材质、窗口透明度、背景与背景透明度；第二张小标题「自定义」：卷轴视图、图标大小、
+  背景材质、窗口透明度、背景与背景透明度；第二张小标题「自定义」：视图（分页 / 卷轴分段）、图标大小、
   名称适应宽度、程序图标、窗口标题）、
   行为（启动与窗口：开机自启动、快捷键、窗口位置、置顶；操作：启动条目后最小化、滚轮切页、
   计时器；后台与性能：GPU 绘制、关闭后在托盘运行、不在任务栏显示）、数据（路径与数据两组）、
@@ -414,9 +419,10 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 
 - `src/launch_args.go` 解析 `--silent`（静默）和 `--position last|cursor|center`（本次启动的
   位置，空格与 `=` 都行）；未知参数忽略，`--silent` 压过位置，不打印任何内容。
-- `ui-state.json` 的 `window_position`（`last` / `cursor` / `center`，默认 `cursor`）决定窗口
+- `launcher-settings.json` 的 `window_position`（`last` / `cursor` / `center`，默认 `cursor`）决定窗口
   每次被唤出时开在哪里：上次位置、指针中心，或**鼠标所在那块屏幕**的中央。启动、托盘点击与
-  托盘「打开」、全局快捷键都走 `showMainAtPreference`；`--position` 压过它。
+  托盘「打开」、全局快捷键都走 `showMainAtPreference`；`--position` 压过它。设置窗口没有可见的
+  主窗口可依附时也按它摆。
 - 「上次位置」之外的两种先 `Hidden` 再在 `OnReadyToShow` 里 `showMainAt` 定位显示，避免在旧
   位置闪一下。定位是 `src/window_place.go` 的纯函数（`placeWindowAtCursor` /
   `placeWindowInCenter`），窗口比工作区大时贴左上角。已经最大化的窗口唤出时保持最大化、不重摆
@@ -427,7 +433,7 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 
 ## 全局快捷键
 
-`ui-state.json` 的 `shortcut` 由 `src/shortcut.go` 在 `WhenReady` 里注册，改变时先解绑再注册，
+`launcher-settings.json` 的 `shortcut` 由 `src/shortcut.go` 在 `WhenReady` 里注册，改变时先解绑再注册，
 失败则保留旧值并提示。录制用只读 `TextInput` + `OnTextKey`：普通键必须带 Ctrl/Alt/Super，
 F1–F12 可单独用。按下时主窗口可见且聚焦就隐藏，否则 `showMainAtPreference`。测试要把
 `registerShortcut` / `unregisterShortcut` 换成假函数——真注册需要 message loop。
@@ -485,26 +491,31 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
 - 都在 `mygo-launcher-data/`，位置由 `src/data_root.go` 决定：安装版在
   `%LOCALAPPDATA%\MyGo Launcher\`（按卸载项的 `InstallLocation` 判断），便携版和开发构建在 exe
   旁。旧版留在安装目录的数据由 `migrateDataDir` 首次启动迁走，卸载器默认保留用户数据。
-- 内容：`go-launcher-data.json`（store：`version` / `apps` / `categories` / `settings`）、
-  `ui-state.json`（窗口偏好）、`window-state.json`（两个窗口的几何）、`cached-icons/`、
-  `custom-icons/`、`crash-YYYYMMDD-HHMMSS.log`（仅崩溃或卡死时留下）。
+- 内容：`launcher-data.json`（`version` 2 / `apps` / `categories`，不含设置；条目的 id 就是
+  `apps` 的键，文件里不再重复写 `guid`）、`launcher-settings.json`（`settings` 下平铺所有行为与
+  窗口设置）、`window-state.json`（仅主窗口几何）、`cached-icons/`、`custom-icons/`、
+  `session-YYYYMMDD-HHMMSS.log`（仅崩溃或卡死时留下；旧的 `crash-` 时间戳日志启动时改名）。
+- **旧文件自动升级**（`src/storage_migrate.go`，启动时在 `prepareDataBase` 后运行）：
+  `go-launcher-data.json` 与 `ui-state.json` 自动改成新文件并删除；新文件已存在时不覆盖，只有
+  对应新文件都写成功后才删旧数据文件。损坏的旧数据/偏好文件改名为 `.corrupt-<时间戳>` 留底；
+  卸载器仍按原样处理数据目录。
 - **崩溃日志**（`src/crash_log.go`）：`WhenReady` 里调用 `installCrashLog`，用
-  `debug.SetCrashOutput` 指向本次运行的数据目录 `crash-YYYYMMDD-HHMMSS.log`，覆盖 MyGo 默认的用户日志目录（dev 也会写）；
+  `debug.SetCrashOutput` 指向本次运行的数据目录 `session-YYYYMMDD-HHMMSS.log`（旧的 `crash-` 时间戳日志先改名），覆盖 MyGo 默认的用户日志目录（dev 也会写）；
   正常退出时 `discardEmptyCrashLog` 删掉空文件，只有崩溃或卡死写入过内容才保留；
   未处理 panic / 致命错误由 Go 运行时追加。主窗口卡死由 `startHangWatch` 每 2 秒用
   `IsHungAppWindow` 轮询本进程窗口，连续 3 次（约 6 秒）才判定，写时间戳、版本和全部 goroutine
   栈，同一次卡死只写一次；文件超过 1 MB 时清空后留下新的一份。
-- store 只经 `App.save` → `writeStoreAtomic` 写入并记录指纹，监听器（`src/store_watch.go`）
-  据此区分自己的写入和手工编辑。
-- **格式版本**在 `version` 字段（`storeVersion`，目前 1），每次写入都带；没有这个字段的文件
-  来自它存在之前，读成 0。改动字段含义或删字段时递增版本，并在 `parseStore` 里按
-  `raw.Version` 迁移。
-- **设置项用可选键**：`parseStore` 读的是 `storeJSON` / `storedSettings`（字段都是 `*bool`），
-  键缺失取该设置的默认值，写了 `false` 就保持关闭——这是旧文件兼容的唯一手段。**新增设置项要
-  同时在 `Settings` 和 `storedSettings` 里加一行**，漏了会读不到文件里的值。
-- 非法 JSON 的两条路径不同：运行中手改到一半，`reloadStoreIfChanged` 返回
-  `storeReloadInvalid`，保留当前 store 并弹提示；**启动时**遇到非法 JSON，`loadStore` 调
-  `quarantineStore` 把文件改名为 `go-launcher-data.json.corrupt-<时间戳>`（改名失败则复制留底），
+- 数据经 `App.save` → `writeStoreAtomic`，设置经 `App.writeSettings` → `writeSettingsAtomic`，各自
+  记录指纹；监听器（`src/store_watch.go`）监视数据目录里的这两个 JSON（目录监视，忽略其余文件），
+  据此区分自己的写入和手工编辑。数据页的「刷新」按钮已删除，手改 JSON 自动应用。
+- **格式版本**在数据文件的 `version` 字段（`storeVersion`，目前 2），每次写入都带；没有这个字段
+  的文件读成 0，旧版在升级时迁移。改动字段含义、删字段或拆分存储时递增版本。
+- **设置项**：`Settings` 是行为设置与窗口偏好的合并结构，`launcher-settings.json` 把它平铺写在
+  `settings` 下；`parseSettings` 从默认值开始读，缺键取默认、显式 `false` 保持关闭，随后做取值校验。
+  `storedSettings` 只留给旧数据文件升级时读取旧的五个行为键。新增设置项加在 `Settings` 的 JSON 字段里。
+- 非法 JSON 的两条路径不同：运行中手改到一半，`reloadStoreIfChanged` / `reloadSettingsIfChanged`
+  返回 `storeReloadInvalid`，保留当前状态并弹提示；**启动时**遇到非法数据 JSON，`loadStore` 调
+  `quarantineStore` 把文件改名为 `launcher-data.json.corrupt-<时间戳>`（改名失败则复制留底），
   再以默认 store 启动，不提示——原来的字节留在数据目录里，之后的保存只写新文件。
 - 条目路径相对 `absBase`（除非开了「新条目使用绝对路径」），图标路径**始终**相对数据文件夹，
   `convertItemPaths` 不转换图标路径。
@@ -587,7 +598,8 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
 | `src/shell_actions_*.go` | 文件与 shell 位置的「属性」和原生系统菜单 |
 | `src/running_*.go` / `src/system_locations_*.go` | 枚举运行中的窗口；系统位置列表 |
 | `src/tray.go` | 托盘图标、菜单，以及关闭窗口时隐藏到托盘的拦截 |
-| `src/ui_state.go` / `src/window_state_store.go` | `ui-state.json` 偏好；`window-state.json` |
+| `src/store.go` / `src/storage_migrate.go` | 数据文件与结构、原子写入、旧数据文件和 ui-state.json 升级 |
+| `src/ui_state.go` / `src/window_state_store.go` | `launcher-settings.json` 设置；`window-state.json` 主窗口几何 |
 | `src/window_place.go` / `src/window_opacity.go` | 窗口位置（指针、屏幕中央、上次）与窗口透明度 |
 | `src/launch_*.go` / `src/lnk_*.go` / `src/singleton_*.go` / `src/open_dialog_*.go` | 进程启动与提权、`.lnk` / `.url` 解析、按安装目录单实例、添加文件的打开对话框 |
 | `src/claunch.go` / `src/utils.go` / `src/version.go` | CLaunch 迁移；路径与时长辅助；`appVersion` |

@@ -19,7 +19,7 @@ type view struct {
 	// background.
 	tray *mygo.Tray
 
-	prefs uiPrefs
+	prefs *uiPrefs
 
 	// openAtLogin is what the user's Run entry says about starting the
 	// launcher at login, read when the settings open and after each change.
@@ -330,7 +330,8 @@ type view struct {
 }
 
 func newView(app *App) *view {
-	prefs := loadPrefs()
+	app.settings = loadPrefs()
+	prefs := &app.settings
 	v := &view{
 		app:               app,
 		prefs:             prefs,
@@ -401,9 +402,9 @@ func newView(app *App) *view {
 	app.view = v
 	// The tray-only mode needs the background setting: without a tray, a
 	// window with no taskbar button and no minimize would have no way back.
-	if v.prefs.TrayOnly && !app.store.Settings.BackgroundOnClose {
+	if v.prefs.TrayOnly && !app.settings.BackgroundOnClose {
 		v.prefs.TrayOnly = false
-		savePrefs(v.prefs)
+		_ = app.writeSettings()
 	}
 	return v
 }
@@ -545,7 +546,7 @@ func (v *view) build() {
 
 	// A runtime display that counts up needs a frame now and then; the clock
 	// goroutine redraws while this says so.
-	v.app.tick.Store(v.anyRunning() && v.app.store.Settings.AutoTime)
+	v.app.tick.Store(v.anyRunning() && v.app.settings.AutoTime)
 
 	v.keyboard()
 
@@ -1047,8 +1048,14 @@ func (v *view) emptyState() {
 // msgs says the app's texts in the language the window shows.
 func (v *view) msgs() locales.Messages { return locales.In(v.lang) }
 
-// savePrefs writes the view's own settings.
+// writePrefs writes the settings file through the app, recording its
+// fingerprint without redrawing.
+func (v *view) writePrefs() {
+	_ = v.app.writeSettings()
+}
+
+// savePrefs writes the settings and redraws the window's structure.
 func (v *view) savePrefs() {
-	savePrefs(v.prefs)
+	v.writePrefs()
 	v.refresh()
 }

@@ -55,7 +55,7 @@ func (v *view) setActiveTab(guid string) {
 	v.setActive(guid)
 	v.centerNav = true
 	v.centerStrip()
-	savePrefs(v.prefs)
+	v.writePrefs()
 	v.app.refreshVisibleSpecials()
 }
 

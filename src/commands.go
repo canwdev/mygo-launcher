@@ -145,7 +145,7 @@ func (v *view) baseline(guid string) int64 {
 // liveMs is what this session adds to the runtime: the time the tracked process
 // has been running, while auto timing is on.
 func (v *view) liveMs(guid string) int64 {
-	if !v.app.store.Settings.AutoTime {
+	if !v.app.settings.AutoTime {
 		return 0
 	}
 	st, ok := v.states[guid]
@@ -188,7 +188,6 @@ func (v *view) openEdit(guid string) {
 	if item == nil {
 		return
 	}
-	v.editOpen.Set(true)
 	v.editNew, v.editGUID = false, guid
 	v.editName.Set(item.Name)
 	v.editPath.Set(item.Path)
@@ -197,6 +196,7 @@ func (v *view) openEdit(guid string) {
 	v.editIcon.Set(item.Icon)
 	v.editIconIndex.Set("0")
 	v.editAdmin.Set(item.RunAsAdmin)
+	v.editOpen.Set(true)
 }
 
 // updateIconFromDialog regenerates the icon from the fields as they are in the
@@ -251,7 +251,6 @@ func (v *view) openCreateIn(tabGUID string) {
 		tabGUID = v.tabGUID()
 	}
 	v.editNewTab = tabGUID
-	v.editOpen.Set(true)
 	v.editNew, v.editGUID = true, ""
 	v.editName.Set("")
 	v.editPath.Set("")
@@ -260,6 +259,7 @@ func (v *view) openCreateIn(tabGUID string) {
 	v.editIcon.Set("")
 	v.editAdmin.Set(false)
 	v.editIconIndex.Set("0")
+	v.editOpen.Set(true)
 }
 
 func (v *view) saveItemDialog() {
@@ -424,7 +424,7 @@ func (v *view) batchUpdateIcons() {
 				}
 				item.Icon = r.icon
 			}
-			v.app.saveSettings()
+			v.app.save()
 			v.app.notifySettings(v.msgs().UpdatedIcons(len(results)))
 		})
 	}()
@@ -493,17 +493,4 @@ func (v *view) convertPaths(absolute bool) {
 	} else {
 		v.app.notifySettings(m.ConvertedToRelative())
 	}
-}
-
-// refreshData applies an edit made by hand and says so, as "Refresh" does.
-func (v *view) refreshData() {
-	if !v.beginDataAction() {
-		return
-	}
-	defer v.endDataAction()
-	if msg := v.app.storeFileEventMessage(); msg != "" {
-		v.app.notifySettings(msg)
-	}
-	v.app.refresh()
-	v.app.notifySettings(v.msgs().DataRefreshed())
 }

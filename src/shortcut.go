@@ -20,7 +20,7 @@ var (
 	unregisterShortcut = func(acc string) { mygo.GlobalShortcut.Unregister(acc) }
 )
 
-// registerSavedShortcut binds the shortcut kept in ui-state.json, once the app
+// registerSavedShortcut binds the shortcut kept in launcher-settings.json, once the app
 // runs; one the system refuses stays in the settings with its reason.
 func (v *view) registerSavedShortcut() {
 	acc := strings.TrimSpace(v.prefs.Shortcut)

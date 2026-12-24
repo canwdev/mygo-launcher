@@ -17,7 +17,7 @@ func (v *view) runtimeField(item *AppItem, st ItemState, key cellRef) ui.Element
 	guid := item.GUID
 	color := p.muted
 	// A running process locks the runtime only while its clock is moving.
-	timed := st.Running && v.app.store.Settings.AutoTime
+	timed := st.Running && v.app.settings.AutoTime
 
 	m := v.msgs()
 	hint := m.AutoTiming()

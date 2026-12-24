@@ -15,7 +15,7 @@ func TestTimerOffDoesNotTrack(t *testing.T) {
 	}
 	app.store.Apps["x"] = &AppItem{GUID: "x", Name: "Tool", Path: "tool.exe"}
 	app.runtimeStats["x"] = 0
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 
 	plan, err := app.planLaunch("x")
 	if err != nil || !plan.track {
@@ -26,7 +26,7 @@ func TestTimerOffDoesNotTrack(t *testing.T) {
 		t.Fatalf("a running program is refused while timing, err=%v", err)
 	}
 
-	app.store.Settings.AutoTime = false
+	app.settings.AutoTime = false
 	plan, err = app.planLaunch("x")
 	if err != nil {
 		t.Fatalf("the same program starts again with the timer off: %v", err)
@@ -40,7 +40,7 @@ func TestTimerOffDoesNotTrack(t *testing.T) {
 // 刷新，并让旧进程退出后不再补计时。
 func TestStopTimingForgetsProcesses(t *testing.T) {
 	app := newTestApp(t)
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	app.store.Apps["x"] = &AppItem{GUID: "x", Name: "Tool", Path: "tool.exe"}
 	app.runtimeStats["x"] = 1000
 	p := &runningProc{timed: true}
@@ -58,7 +58,7 @@ func TestStopTimingForgetsProcesses(t *testing.T) {
 		t.Fatal("the clock must stop redrawing runtimes")
 	}
 
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	app.finishProcess("x", p, 5000)
 	if got := app.runtimeStats["x"]; got != 1000 {
 		t.Fatalf("a process started before the timer stopped adds nothing, runtime=%d", got)

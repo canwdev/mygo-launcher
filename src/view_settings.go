@@ -44,13 +44,14 @@ func (v *view) openSettings() {
 		return
 	}
 	v.refreshOpenAtLogin()
+	x, y := v.settingsWindowPosition(780, 640)
 	wOpts := mygo.WindowOptions{
 		Title:           v.msgs().Settings() + " - " + v.appTitle(),
 		Width:           780,
 		Height:          640,
+		Position:        &mygo.Point{X: x, Y: y},
 		MinWidth:        640,
 		MinHeight:       420,
-		StateKey:        "settings-sections",
 		DisableMaximize: true,
 		DisableMinimize: true,
 		AutoHideMenuBar: true,
@@ -86,8 +87,7 @@ type settingsSection struct {
 const settingsSidebarWidth = 180
 
 // settingsView is the content of the settings window: a sidebar of pages and
-// the page shown, whose choices the launcher keeps in its store and in
-// ui-state.json, grouped in cards as MyGo Music groups its own.
+// the page shown, whose choices live together in launcher-settings.json, grouped in cards as MyGo Music groups its own.
 func (v *view) settingsView() {
 	c := ui.Current()
 	v.settingsCtx = c
@@ -377,10 +377,14 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 	// The launcher's own marks: the grid's icons, the icon it shows in the
 	// system, and the title of its window.
 	group(m.Custom(), func() {
-		row(m.ScrollView(), "", func() {
-			switchTo(&v.prefs.ScrollView, m.ToggleScrollView(), func() {
-				v.setScrollView(v.prefs.ScrollView)
-			})
+		row(m.View(), "", func() {
+			current := 0
+			if v.prefs.ScrollView {
+				current = 1
+			}
+			segmented(current, func(k int) {
+				v.setScrollView(k == 1)
+			}, m.PagedView(), m.ScrollView())
 		})
 		row(m.IconSize(), "", func() {
 			sizes := []string{"small", "medium", "large"}
@@ -437,7 +441,7 @@ func (v *view) settingsAppearance(m locales.Messages, group settingsGroup, row s
 // settingsBehavior is the page of starting and summoning the launcher, the
 // window it shows, using its items, and how it keeps running.
 func (v *view) settingsBehavior(m locales.Messages, group settingsGroup, row settingsRow) {
-	s := &v.app.store.Settings
+	s := &v.app.settings
 	group(m.StartupAndWindow(), func() {
 		row(m.OpenAtLogin(), m.OpenAtLoginHint(), func() {
 			// The switch reads the view's signal, which refreshOpenAtLogin
@@ -519,7 +523,7 @@ func (v *view) settingsBehavior(m locales.Messages, group settingsGroup, row set
 // launcher's data: reloading it, its folder, the icons, the availability check
 // and the CLaunch migration.
 func (v *view) settingsData(m locales.Messages, group settingsGroup, row settingsRow) {
-	s := &v.app.store.Settings
+	s := &v.app.settings
 	group(m.Paths(), func() {
 		row(m.AbsolutePaths(), m.AbsolutePathsHint(), func() {
 			switchTo(&s.AbsolutePaths, m.ToggleAbsolutePaths(), func() {
@@ -538,11 +542,6 @@ func (v *view) settingsData(m locales.Messages, group settingsGroup, row setting
 		})
 	})
 	group(m.Data(), func() {
-		row(m.Refresh(), m.RefreshHint(), func() {
-			ui.Button(m.Refresh()).Disabled(v.dataBusy).OnClick(func() {
-				v.refreshData()
-			})
-		})
 		row(m.DataDirectory(), filepath.Join(dataBase(), dataDir), func() {
 			ui.Button(m.RevealInFolder()).OnClick(func() {
 				v.app.openDataDir()
@@ -655,7 +654,7 @@ func (v *view) titleDialog() {
 func (v *view) applyTitle() {
 	v.prefs.Title = strings.TrimSpace(v.titleDraft.Peek())
 	v.titleOpen.Set(false)
-	savePrefs(v.prefs)
+	v.writePrefs()
 	title := v.appTitle()
 	if v.app.win != nil {
 		v.app.win.SetTitle(title)
@@ -686,7 +685,7 @@ func (v *view) migrateCLaunch() {
 	if !v.beginDataAction() {
 		return
 	}
-	absolute := v.app.store.Settings.AbsolutePaths
+	absolute := v.app.settings.AbsolutePaths
 	v.migrateStatus = v.msgs().MigratingCLaunch()
 	v.app.setBusy(v.migrateStatus)
 	// The settings window is where the button was clicked: put the dialog over
@@ -752,7 +751,7 @@ func (v *view) applyCLaunchImport(imp cLaunchImport) {
 // takes the light or dark theme of the accent (applyPalette).
 func (v *view) changeTheme(mode string) {
 	v.prefs.Theme = mode
-	savePrefs(v.prefs)
+	v.writePrefs()
 	if v.app.win == nil {
 		return // headless: there is no theme source to change
 	}
@@ -767,7 +766,7 @@ func (v *view) changeTheme(mode string) {
 // language is set outside the frame, as the theme is.
 func (v *view) changeLanguage(lang string) {
 	v.prefs.Language = lang
-	savePrefs(v.prefs)
+	v.writePrefs()
 	if v.app.win == nil {
 		return // headless: there is no app locale to change
 	}
@@ -800,9 +799,9 @@ func localeTag(pref string) string {
 	return ""
 }
 
-// changedSettings keeps the view's own settings and redraws both windows.
+// changedSettings keeps the settings and redraws both windows.
 func (v *view) changedSettings() {
-	savePrefs(v.prefs)
+	v.writePrefs()
 	v.app.refresh()
 }
 

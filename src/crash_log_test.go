@@ -36,8 +36,8 @@ func TestCrashLogLivesInDataDir(t *testing.T) {
 		t.Fatalf("crash log path = %q, want parent %q", path, dir)
 	}
 	name := filepath.Base(path)
-	if !regexp.MustCompile(`^crash-\d{8}-\d{6}\.log$`).MatchString(name) {
-		t.Fatalf("crash log name %q must carry a timestamp", name)
+	if !regexp.MustCompile(`^session-\d{8}-\d{6}\.log$`).MatchString(name) {
+		t.Fatalf("session log name %q must carry a timestamp", name)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "crash.log")); !os.IsNotExist(err) {
 		t.Fatalf("the old fixed crash.log must not be created: %v", err)
@@ -135,5 +135,35 @@ func TestHangDetectorLogsOncePerEpisode(t *testing.T) {
 	d.poll()
 	if writes != 2 {
 		t.Fatalf("a later hang must be reported, writes %d", writes)
+	}
+}
+
+// TestCrashLogRenamesLegacyFiles 验证旧版 crash- 时间戳日志在启动时改名为
+// session-，内容保持不变。
+func TestCrashLogRenamesLegacyFiles(t *testing.T) {
+	newTestApp(t)
+	old := setCrashOutput
+	setCrashOutput = func(*os.File) error { return nil }
+	t.Cleanup(func() { setCrashOutput = old })
+
+	dir := filepath.Join(dataBase(), dataDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(dir, "crash-20261223-085741.log")
+	if err := os.WriteFile(legacy, []byte("old report"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := installCrashLog(); err != nil {
+		t.Fatalf("installCrashLog: %v", err)
+	}
+	discardEmptyCrashLog()
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("the legacy file must be renamed away, err=%v", err)
+	}
+	renamed := filepath.Join(dir, "session-20261223-085741.log")
+	data, err := os.ReadFile(renamed)
+	if err != nil || string(data) != "old report" {
+		t.Fatalf("the renamed session log must keep its report, got %q err=%v", data, err)
 	}
 }

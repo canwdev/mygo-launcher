@@ -13,15 +13,16 @@ import (
 )
 
 // Crash and hang reports live beside the store, inside mygo-launcher-data, one
-// timestamped file per run: crash-YYYYMMDD-HHMMSS.log. No file is left behind
+// timestamped file per run: session-YYYYMMDD-HHMMSS.log. No file is left behind
 // after a normal quit; the empty file reserved for the runtime's crash output
 // is removed on the way out, and only a crash (or a hang report) keeps it.
 const (
-	crashLogPrefix   = "crash-"
-	crashLogExt      = ".log"
-	maxCrashLogBytes = 1 << 20
-	hangPollInterval = 2 * time.Second
-	hangConfirmPolls = 3 // about 6 seconds of confirmed unresponsiveness
+	crashLogPrefix       = "session-"
+	legacyCrashLogPrefix = "crash-"
+	crashLogExt          = ".log"
+	maxCrashLogBytes     = 1 << 20
+	hangPollInterval     = 2 * time.Second
+	hangConfirmPolls     = 3 // about 6 seconds of confirmed unresponsiveness
 )
 
 var (
@@ -56,6 +57,27 @@ var setCrashOutput = func(f *os.File) error {
 	return debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
+// renameLegacyCrashLogs gives older timestamped crash logs the less alarming
+// session- name, without overwriting a file already at the new path.
+func renameLegacyCrashLogs(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, legacyCrashLogPrefix) || !strings.HasSuffix(name, crashLogExt) {
+			continue
+		}
+		target := crashLogPrefix + strings.TrimPrefix(name, legacyCrashLogPrefix)
+		targetPath := filepath.Join(dir, target)
+		if _, err := os.Stat(targetPath); err == nil {
+			continue
+		}
+		_ = os.Rename(filepath.Join(dir, name), targetPath)
+	}
+}
+
 // removeEmptyCrashLogs clears empty crash logs an earlier run left behind after
 // a hard exit: a normal quit removes its own, and a crash writes into it.
 func removeEmptyCrashLogs(dir string) {
@@ -86,6 +108,7 @@ func installCrashLog() error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	renameLegacyCrashLogs(dir)
 	removeEmptyCrashLogs(dir)
 	path := crashLogPathAt(time.Now())
 	f, err := openCrashLogFile(path)

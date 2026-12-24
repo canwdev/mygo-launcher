@@ -19,7 +19,7 @@ MyGo Music 相同：MyGo 的 updater 插件负责检查、展示和安装，`myg
 
 ## 测试版通道
 
-`ui-state.json` 的 `update_channel` 保存通道（`stable` 或 `beta`，缺省为 `stable`）。启动时在启用
+`launcher-settings.json` 的 `update_channel` 保存通道（`stable` 或 `beta`，缺省为 `stable`）。启动时在启用
 updater 插件之前调用 `mygo.Updater.SetSource(newReleaseSource())`，并按通道调用
 `mygo.Updater.SetPrereleases(channel == "beta")`，在设置里切换后立即生效。
 
@@ -96,7 +96,7 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat /path/to/mygo-update.key)" \
 - `src/updates.go` — updater 插件、偏好、更新通道和测试替换点。
 - `src/updates_source.go` — 直接从 GitHub 的 `releases/latest/download` 与 `releases.atom` 读更新，
   绕开 GitHub REST API 的未登录频控。
-- `src/ui_state.go` — `ui-state.json` 里的 `update_channel`。
+- `src/ui_state.go` — `launcher-settings.json` 里的 `update_channel`。
 - `src/view_settings.go` — 关于分组里的更新通道、更新设置与手动检查。
 - `src/main.go` — App.Run 前按通道设置预发布并启用插件。
 - `locales/*.json` — 更新相关文案，改完运行 `go tool mygo generate`。

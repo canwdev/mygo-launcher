@@ -132,7 +132,7 @@ func TestPruneKeepsCustomIconsWhenPrefsUnreadable(t *testing.T) {
 	}
 	keep := filepath.Join(dir, "keep.png")
 	writePNG(t, keep, 4, 4, color.NRGBA{A: 255})
-	if err := os.WriteFile(filepath.Join(dataBase(), uiStateFile), []byte("{"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dataBase(), settingsFile), []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -155,7 +155,7 @@ func TestCustomAppIconSquares(t *testing.T) {
 	prefs := loadPrefs()
 	prefs.AppIcon = stored
 	savePrefs(prefs)
-	v.prefs = prefs
+	*v.prefs = prefs
 
 	custom := v.customAppIcon()
 	if custom == nil {
@@ -257,20 +257,20 @@ func TestTooltipsFollowTheTheme(t *testing.T) {
 // 图标路径不会被采用。
 func TestPrefsAppearanceDefaults(t *testing.T) {
 	newTestApp(t)
-	path := filepath.Join(dataBase(), uiStateFile)
-	if err := os.WriteFile(path, []byte(`{"background_opacity":0.7}`), 0o644); err != nil {
+	path := filepath.Join(dataBase(), settingsFile)
+	if err := os.WriteFile(path, []byte(`{"settings":{"background_opacity":0.7}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPrefs().BackgroundOpacity; got != 0.7 {
 		t.Fatalf("the saved opacity must load, got %v", got)
 	}
-	if err := os.WriteFile(path, []byte(`{}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPrefs().BackgroundOpacity; got != 0.4 {
 		t.Fatalf("without a value the opacity defaults to 0.4, got %v", got)
 	}
-	if err := os.WriteFile(path, []byte(`{"app_icon":"C:/elsewhere.png","background":"../wall.png"}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"settings":{"app_icon":"C:/elsewhere.png","background":"../wall.png"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	prefs := loadPrefs()
@@ -438,7 +438,7 @@ func TestViewFollowsTheSystemWhileAuto(t *testing.T) {
 	}
 }
 
-// TestPrefsTolerateBOM 验证带 BOM 的 ui-state.json 照常读出来，而不是静默回落到
+// TestPrefsTolerateBOM 验证带 BOM 的 launcher-settings.json 照常读出来，而不是静默回落到
 // 默认设置：记事本保存会加这个 BOM，回落等于把用户的设置清空一次。
 func TestPrefsTolerateBOM(t *testing.T) {
 	old := absBase
@@ -447,8 +447,8 @@ func TestPrefsTolerateBOM(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(absBase, dataDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := `{"theme":"dark","accent":"bang-4","window_material":"mica","icon_size":"large"}`
-	path := filepath.Join(dataBase(), uiStateFile)
+	body := `{"settings":{"theme":"dark","accent":"bang-4","window_material":"mica","icon_size":"large"}}`
+	path := filepath.Join(dataBase(), settingsFile)
 	if err := os.WriteFile(path, append([]byte{0xEF, 0xBB, 0xBF}, body...), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -39,22 +39,27 @@ func TestScrollViewToggleByIcon(t *testing.T) {
 	}
 }
 
-// TestScrollViewSetting 验证设置 → 外观 → 自定义里的卷轴视图开关。
+// TestScrollViewSetting 验证设置 → 外观 → 自定义里的「视图」用分段按钮切换分页与卷轴。
 func TestScrollViewSetting(t *testing.T) {
 	_, v, _ := newTestView(t, 720, 460)
 	settings := newTestSettings(t, v)
 	openSettingsPage(t, settings, "Appearance")
-	if err := settings.Click("Toggle scroll view"); err != nil {
-		t.Fatalf("toggle scroll view: %v", err)
+	for _, label := range []string{"View", "Paged", "Scroll"} {
+		if !settings.HasText(label) {
+			t.Fatalf("the view row must show %q, texts %q", label, settings.Texts())
+		}
+	}
+	if err := settings.Click("Scroll"); err != nil {
+		t.Fatalf("choose the scroll view: %v", err)
 	}
 	if !v.prefs.ScrollView || !loadPrefs().ScrollView {
-		t.Fatal("turning the scroll view on must be saved")
+		t.Fatal("choosing the scroll view must be saved")
 	}
-	if err := settings.Click("Toggle scroll view"); err != nil {
-		t.Fatalf("toggle scroll view again: %v", err)
+	if err := settings.Click("Paged"); err != nil {
+		t.Fatalf("choose the paged view: %v", err)
 	}
 	if v.prefs.ScrollView || loadPrefs().ScrollView {
-		t.Fatal("turning the scroll view off must be saved")
+		t.Fatal("choosing the paged view must be saved")
 	}
 }
 

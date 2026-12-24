@@ -31,7 +31,7 @@ func (v *view) applyWindowOpacity() {
 // so the drag goes on.
 func (v *view) setWindowOpacity(opacity float64) {
 	v.prefs.WindowOpacity = min(1, max(minWindowOpacity, opacity))
-	savePrefs(v.prefs)
+	v.writePrefs()
 	v.applyWindowOpacity()
 	v.app.invalidate()
 }
@@ -41,6 +41,6 @@ func (v *view) setWindowOpacity(opacity float64) {
 // place.
 func (v *view) setBackgroundOpacity(value float64) {
 	v.prefs.BackgroundOpacity = value
-	savePrefs(v.prefs)
+	v.writePrefs()
 	v.app.invalidate()
 }

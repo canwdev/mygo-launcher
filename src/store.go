@@ -19,17 +19,24 @@ import (
 // application data for an installed one.
 const (
 	dataDir        = "mygo-launcher-data"
-	saveFile       = dataDir + "/go-launcher-data.json"
+	dataFile       = dataDir + "/launcher-data.json"
+	settingsFile   = dataDir + "/launcher-settings.json"
 	iconsDir       = dataDir + "/cached-icons"
 	customIconsDir = dataDir + "/custom-icons"
-	uiStateFile    = dataDir + "/ui-state.json"
 )
 
-// storeVersion is the format version of saveFile, kept in its "version" field.
+// Files from before data and settings were split: the launcher upgrades them
+// once and removes them.
+const (
+	legacyDataFile    = dataDir + "/go-launcher-data.json"
+	legacyUiStateFile = dataDir + "/ui-state.json"
+)
+
+// storeVersion is the format version of dataFile, kept in its "version" field.
 // It is written on every save; a file without it comes from before the field
 // existed. Raise it when a field changes meaning or goes away, and migrate the
 // older versions in parseStore.
-const storeVersion = 1
+const storeVersion = 2
 
 // absBase is the directory stored paths are relative to, and dataBase the
 // folder holding mygo-launcher-data.
@@ -37,7 +44,9 @@ var absBase, _ = filepath.Abs(".")
 
 // AppItem is one entry of the launcher: a program, a file or a folder.
 type AppItem struct {
-	GUID       string `json:"guid"`
+	// GUID is the map key of the item in the store; it is not written into the
+	// file, so the key is its one persisted identity.
+	GUID       string `json:"-"`
 	Name       string `json:"name"`
 	Path       string `json:"path"`
 	Icon       string `json:"icon,omitempty"`
@@ -61,31 +70,13 @@ type CategoryNode struct {
 	Slots []*string `json:"slots"`
 }
 
-type Settings struct {
-	AbsolutePaths bool `json:"absolute_paths"`
-	// AutoTime shows and accumulates an item's runtime while its process runs.
-	// With it off the runtime is hidden and the clock never moves: the item
-	// still starts and stops.
-	AutoTime bool `json:"auto_time"`
-	// AutoHide minimizes the launcher when an item is launched. It is the
-	// master switch of the window hiding: with it off nothing is minimized at
-	// all, and nothing brings the window back either way.
-	AutoHide bool `json:"auto_hide"`
-	// AlwaysOnTop keeps the window above the others (the app menu's "Always on
-	// top"), restored at startup and applied as it is toggled.
-	AlwaysOnTop bool `json:"always_on_top"`
-	// BackgroundOnClose hides the window in the tray instead of quitting when
-	// it is closed, and keeps the tray icon shown.
-	BackgroundOnClose bool `json:"background_on_close"`
-}
-
 type AppStore struct {
 	// Version is the format the file is written in, storeVersion for a file
-	// the app writes itself; 0 for one from before the field existed.
+	// the app writes itself; 0 or 1 for one from before the split, migrated
+	// on load.
 	Version    int                 `json:"version"`
 	Apps       map[string]*AppItem `json:"apps"` // global app pool
 	Categories []CategoryNode      `json:"categories"`
-	Settings   Settings            `json:"settings"`
 }
 
 // envRoots are the folders a stored path may name with a variable instead of a
@@ -185,23 +176,20 @@ func defaultStore() AppStore {
 		Categories: []CategoryNode{
 			{GUID: uuid.NewString(), Name: locales.DefaultTabName(), Slots: []*string{}},
 		},
-		Settings: Settings{AbsolutePaths: true, AutoHide: true, AlwaysOnTop: false, BackgroundOnClose: true},
 	}
 }
 
-// storeJSON is the store as the file holds it. The settings are pointers so
-// that a key an older file lacks is told from one the user set to false: a
-// file written before the setting existed takes its default, while a setting
-// turned off stays off. Adding a setting means adding it here as well; a nil
-// pointer is the default.
+// storeJSON is the store as the file holds it. Older data files may still
+// carry a settings object, which is ignored here; the upgrade moves it to
+// launcher-settings.json.
 type storeJSON struct {
 	Version    int                 `json:"version"`
 	Apps       map[string]*AppItem `json:"apps"`
 	Categories []CategoryNode      `json:"categories"`
-	Settings   storedSettings      `json:"settings"`
 }
 
-// storedSettings is Settings with every key optional, as the file may hold it.
+// storedSettings is the old data file's settings object, with every key
+// optional so the upgrade keeps the defaults the oldest files implied.
 type storedSettings struct {
 	AbsolutePaths     *bool `json:"absolute_paths"`
 	AutoTime          *bool `json:"auto_time"`
@@ -210,22 +198,20 @@ type storedSettings struct {
 	BackgroundOnClose *bool `json:"background_on_close"`
 }
 
-// settings builds what the app runs with: a key the file lacks keeps the
-// default the oldest files implied.
-func (s storedSettings) settings() Settings {
-	keep := func(dst bool, src *bool) bool {
+// apply copies the old data file's settings into dst with the old defaults:
+// a missing auto_hide or background_on_close stays on, the rest off.
+func (s storedSettings) apply(dst *Settings) {
+	keep := func(dflt bool, src *bool) bool {
 		if src != nil {
 			return *src
 		}
-		return dst
+		return dflt
 	}
-	return Settings{
-		AbsolutePaths:     keep(false, s.AbsolutePaths),
-		AutoTime:          keep(false, s.AutoTime),
-		AutoHide:          keep(true, s.AutoHide),
-		AlwaysOnTop:       keep(false, s.AlwaysOnTop),
-		BackgroundOnClose: keep(true, s.BackgroundOnClose),
-	}
+	dst.AbsolutePaths = keep(false, s.AbsolutePaths)
+	dst.AutoTime = keep(false, s.AutoTime)
+	dst.AutoHide = keep(true, s.AutoHide)
+	dst.AlwaysOnTop = keep(false, s.AlwaysOnTop)
+	dst.BackgroundOnClose = keep(true, s.BackgroundOnClose)
 }
 
 // parseStore reads the store JSON and fills in defaults (the auto_hide key of
@@ -243,7 +229,6 @@ func parseStore(data []byte) (AppStore, bool) {
 		Version:    raw.Version,
 		Apps:       raw.Apps,
 		Categories: raw.Categories,
-		Settings:   raw.Settings.settings(),
 	}
 	if store.Apps == nil {
 		store.Apps = map[string]*AppItem{}
@@ -256,9 +241,8 @@ func parseStore(data []byte) (AppStore, bool) {
 			continue
 		}
 		app.Path = normalizePath(app.Path)
-		if app.GUID == "" {
-			app.GUID = guid
-		}
+		// The map key is the item's identity: an old guid field is ignored.
+		app.GUID = guid
 		if app.Name == "" {
 			app.Name = defaultTitle(absPath(app.Path))
 		}
@@ -282,7 +266,7 @@ func parseStore(data []byte) (AppStore, bool) {
 }
 
 func loadStore() AppStore {
-	path := filepath.Join(dataBase(), saveFile)
+	path := filepath.Join(dataBase(), dataFile)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -305,7 +289,7 @@ func loadStore() AppStore {
 }
 
 // quarantineStore moves a store file that could not be read out of the way, to
-// go-launcher-data.json.corrupt-<timestamp> beside it, so nothing is lost and
+// launcher-data.json.corrupt-<timestamp> beside it, so nothing is lost and
 // the app can still save. A file that cannot be moved is copied instead; one
 // that cannot be read either is left where it is.
 func quarantineStore(path string) {
@@ -337,7 +321,7 @@ func writeStoreAtomic(store AppStore) ([]byte, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dataBase(), saveFile)
+	path := filepath.Join(dataBase(), dataFile)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return nil, err

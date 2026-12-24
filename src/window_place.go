@@ -32,6 +32,104 @@ func clampAxis(pos, size, start, span int) int {
 	return max(start, min(pos, start+span-size))
 }
 
+// settingsWindowGap is the space left between the main window and a settings
+// window placed beside it.
+const settingsWindowGap = 12
+
+// placeSettingsNearMain puts a settings window next to the main window, choosing
+// the side with the least overlap: right, left, below or above it, kept inside
+// the work area. When a side fits without covering the main window it is used;
+// when the screen has no such room the overlap is kept as small as possible.
+func placeSettingsNearMain(width, height int, main, work mygo.Rectangle) (x, y int) {
+	if main.Width <= 0 || main.Height <= 0 {
+		return placeWindowInCenter(width, height, work)
+	}
+	if work.Width <= 0 || work.Height <= 0 {
+		return main.X + main.Width + settingsWindowGap, main.Y
+	}
+	centeredY := main.Y + (main.Height-height)/2
+	centeredX := main.X + (main.Width-width)/2
+	candidates := [][2]int{
+		{main.X + main.Width + settingsWindowGap, centeredY},  // right
+		{main.X - width - settingsWindowGap, centeredY},       // left
+		{centeredX, main.Y + main.Height + settingsWindowGap}, // below
+		{centeredX, main.Y - height - settingsWindowGap},      // above
+	}
+	bestX, bestY := candidates[0][0], candidates[0][1]
+	bestOverlap := -1
+	for _, c := range candidates {
+		cx := clampAxis(c[0], width, work.X, work.Width)
+		cy := clampAxis(c[1], height, work.Y, work.Height)
+		r := mygo.Rectangle{X: cx, Y: cy, Width: width, Height: height}
+		overlap := rectOverlapArea(r, main)
+		if bestOverlap < 0 || overlap < bestOverlap {
+			bestX, bestY, bestOverlap = cx, cy, overlap
+		}
+	}
+	return bestX, bestY
+}
+
+// rectOverlapArea is the area two rectangles share.
+func rectOverlapArea(a, b mygo.Rectangle) int {
+	w := min(a.X+a.Width, b.X+b.Width) - max(a.X, b.X)
+	h := min(a.Y+a.Height, b.Y+b.Height) - max(a.Y, b.Y)
+	if w <= 0 || h <= 0 {
+		return 0
+	}
+	return w * h
+}
+
+// fallbackSettingsPosition places the settings window when there is no visible
+// main window to sit beside: it follows the window-position preference.
+// "last" uses the main window's last remembered rectangle, and the pointer
+// position when none was ever saved.
+func fallbackSettingsPosition(width, height int, place windowPlace, cursor mygo.Point, work mygo.Rectangle, lastMain *mygo.Rectangle, lastWork mygo.Rectangle) (x, y int) {
+	switch place {
+	case placeCenter:
+		return placeWindowInCenter(width, height, work)
+	case placeLast:
+		if lastMain != nil && lastMain.Width > 0 && lastMain.Height > 0 {
+			if lastWork.Width <= 0 || lastWork.Height <= 0 {
+				lastWork = work
+			}
+			return placeSettingsNearMain(width, height, *lastMain, lastWork)
+		}
+	}
+	return placeWindowAtCursor(width, height, cursor, work)
+}
+
+// settingsWindowPosition picks where the settings window opens: beside the
+// visible main window when there is one, otherwise where the window-position
+// preference asks.
+func (v *view) settingsWindowPosition(width, height int) (x, y int) {
+	cursor := mygo.Screen.CursorScreenPoint()
+	work := mygo.Screen.DisplayNearestPoint(cursor).WorkArea
+	if w := v.app.win; w != nil && w.IsVisible() && !w.IsMinimized() {
+		b := w.Bounds()
+		mainRect := mygo.Rectangle{X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
+		if mainRect.Width > 0 && mainRect.Height > 0 {
+			mainWork := mygo.Screen.DisplayNearestPoint(mygo.Point{X: mainRect.X + mainRect.Width/2, Y: mainRect.Y + mainRect.Height/2}).WorkArea
+			if mainWork.Width <= 0 || mainWork.Height <= 0 {
+				mainWork = work
+			}
+			return placeSettingsNearMain(width, height, mainRect, mainWork)
+		}
+	}
+	place := v.startupPlace(launchOptions{})
+	var lastMain *mygo.Rectangle
+	var lastWork mygo.Rectangle
+	if place == placeLast {
+		if states, err := (windowStateStore{}).LoadWindowStates(); err == nil {
+			if st, ok := states[windowStateKey]; ok && st.Width > 0 && st.Height > 0 {
+				r := mygo.Rectangle{X: st.X, Y: st.Y, Width: st.Width, Height: st.Height}
+				lastMain = &r
+				lastWork = mygo.Screen.DisplayNearestPoint(mygo.Point{X: r.X + r.Width/2, Y: r.Y + r.Height/2}).WorkArea
+			}
+		}
+	}
+	return fallbackSettingsPosition(width, height, place, cursor, work, lastMain, lastWork)
+}
+
 // windowPlace is where the main window shows whenever it is brought up.
 type windowPlace string
 

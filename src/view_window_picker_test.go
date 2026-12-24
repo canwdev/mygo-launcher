@@ -334,7 +334,7 @@ func fillCreateDialog(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatalf("focus the name field: %v", err)
 	}
 	tt.Type(name)
-	if err := tt.Click("Path"); err != nil {
+	if err := tt.Click("Path or command"); err != nil {
 		t.Fatalf("focus the path field: %v", err)
 	}
 	tt.Type("C:/tools/" + name + ".exe")

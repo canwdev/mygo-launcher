@@ -360,7 +360,7 @@ func (v *view) chooseFolderEntry(entry folderEntry) {
 		v.app.notify(err.Error())
 		return
 	}
-	if v.app.store.Settings.AutoHide {
+	if v.app.settings.AutoHide {
 		v.app.minimize()
 	}
 }

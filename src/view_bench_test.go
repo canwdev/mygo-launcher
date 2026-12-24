@@ -35,6 +35,7 @@ func benchView(b *testing.B, n int) (*App, *view, *ui.Tester) {
 	b.Cleanup(func() { absBase = old })
 	app := &App{
 		store:        loadStore(),
+		settings:     loadPrefs(),
 		runtimeStats: map[string]int64{},
 		running:      map[string]*runningProc{},
 		icons:        map[string]ui.ImageSource{},
@@ -110,7 +111,7 @@ func benchHover(b *testing.B, n int) {
 	app, v, tt := benchView(b, n)
 	// With the timer on, the cell the pointer rests on shows its runtime: what a
 	// hover must not rebuild the grid for.
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	v.refresh()
 	tt.Frame()
 	tab := app.store.Categories[0].GUID

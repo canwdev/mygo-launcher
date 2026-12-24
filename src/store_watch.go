@@ -12,20 +12,21 @@ import (
 	"go-launcher/locales"
 )
 
-// The store file is watched so edits made by hand apply to the running app: a
-// change to mygo-launcher-data/go-launcher-data.json is read back, compared with
-// the fingerprint of the last write (content hash) to tell it from the app's
-// own saves, and applied. Content that is not valid JSON keeps the store as it
-// is, and says so, so a half-finished edit is not taken as an empty store.
+// The data and settings files are watched so edits made by hand apply to the
+// running app: a change to launcher-data.json or launcher-settings.json is read
+// back, compared with the fingerprint of the last write (content hash) to tell
+// it from the app's own saves, and applied. Content that is not valid JSON
+// keeps what the app has, and says so, so a half-finished edit is not taken as
+// an empty file.
 const (
 	// storeWatchRetry is how long to wait before watching again, after the
-	// folder or the file went away.
+	// folder went away.
 	storeWatchRetry = 2 * time.Second
 )
 
-// storeFileState is the last known state of saveFile: mtime and size for the
-// cheap "did not change" test, and the content hash that tells the app's own
-// writes from someone else's.
+// storeFileState is the last known state of a watched file: mtime and size for
+// the cheap "did not change" test, and the content hash that tells the app's
+// own writes from someone else's.
 type storeFileState struct {
 	modTime time.Time
 	size    int64
@@ -49,9 +50,9 @@ const (
 	storeReloadInvalid                          // the file is not valid JSON; it was ignored
 )
 
-// syncStoreFileState records the file as it is on disk, as the app starts.
+// syncStoreFileState records the data file as it is on disk, as the app starts.
 func (a *App) syncStoreFileState() {
-	data, err := os.ReadFile(filepath.Join(dataBase(), saveFile))
+	data, err := os.ReadFile(filepath.Join(dataBase(), dataFile))
 	if err != nil {
 		return
 	}
@@ -60,21 +61,42 @@ func (a *App) syncStoreFileState() {
 	a.fileMu.Unlock()
 }
 
-// rememberStoreFile records the fingerprint of the bytes just written or read.
-// The caller holds fileMu.
+// syncSettingsFileState records the settings file as it is on disk at startup.
+func (a *App) syncSettingsFileState() {
+	data, err := os.ReadFile(filepath.Join(dataBase(), settingsFile))
+	if err != nil {
+		return
+	}
+	a.fileMu.Lock()
+	a.rememberSettingsFile(data)
+	a.fileMu.Unlock()
+}
+
+// rememberStoreFile records the fingerprint of the data bytes just written or
+// read. The caller holds fileMu.
 func (a *App) rememberStoreFile(data []byte) {
+	a.storeFile = a.fileState(filepath.Join(dataBase(), dataFile), data)
+}
+
+// rememberSettingsFile records the fingerprint of the settings bytes just
+// written or read. The caller holds fileMu.
+func (a *App) rememberSettingsFile(data []byte) {
+	a.prefsFile = a.fileState(filepath.Join(dataBase(), settingsFile), data)
+}
+
+func (a *App) fileState(path string, data []byte) storeFileState {
 	state := storeFileState{hash: contentHash(data)}
-	if info, err := os.Stat(filepath.Join(dataBase(), saveFile)); err == nil {
+	if info, err := os.Stat(path); err == nil {
 		state.modTime = info.ModTime()
 		state.size = info.Size()
 	}
-	a.storeFile = state
+	return state
 }
 
-// reloadStoreIfChanged applies an edit made by hand, if the file changed since
-// the last write. It runs on the main thread, and does not redraw.
+// reloadStoreIfChanged applies an edit made by hand, if the data file changed
+// since the last write. It runs on the main thread, and does not redraw.
 func (a *App) reloadStoreIfChanged() storeReloadResult {
-	path := filepath.Join(dataBase(), saveFile)
+	path := filepath.Join(dataBase(), dataFile)
 	info, err := os.Stat(path)
 	if err != nil {
 		return storeReloadNone // being replaced, or gone: the next event tells
@@ -110,8 +132,48 @@ func (a *App) reloadStoreIfChanged() storeReloadResult {
 	}
 	a.applyStoreLocked(store)
 	if a.win != nil {
-		a.win.SetAlwaysOnTop(store.Settings.AlwaysOnTop)
+		a.win.SetAlwaysOnTop(a.settings.AlwaysOnTop)
 	}
+	return storeReloadApplied
+}
+
+// reloadSettingsIfChanged applies an edit made by hand to launcher-settings.json.
+func (a *App) reloadSettingsIfChanged() storeReloadResult {
+	path := filepath.Join(dataBase(), settingsFile)
+	info, err := os.Stat(path)
+	if err != nil {
+		return storeReloadNone
+	}
+	a.fileMu.Lock()
+	known := a.prefsFile
+	a.fileMu.Unlock()
+	if known.matches(info) {
+		return storeReloadNone
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return storeReloadNone
+	}
+	hash := contentHash(data)
+	info, err = os.Stat(path)
+	if err != nil {
+		return storeReloadNone
+	}
+	next := storeFileState{modTime: info.ModTime(), size: info.Size(), hash: hash}
+
+	a.fileMu.Lock()
+	if hash == a.prefsFile.hash {
+		a.prefsFile = next
+		a.fileMu.Unlock()
+		return storeReloadNone
+	}
+	settings, ok := parseSettings(data)
+	a.prefsFile = next
+	a.fileMu.Unlock()
+	if !ok {
+		return storeReloadInvalid
+	}
+	a.applySettings(settings)
 	return storeReloadApplied
 }
 
@@ -126,7 +188,7 @@ func (a *App) applyStoreLocked(store AppStore) {
 		}
 	}
 	a.runtimeStats = stats
-	if store.Settings.AutoTime {
+	if a.settings.AutoTime {
 		for guid := range a.running {
 			if store.Apps[guid] == nil {
 				delete(a.running, guid)
@@ -147,36 +209,99 @@ func (a *App) applyStoreLocked(store AppStore) {
 	a.missing = nil
 }
 
-// storeFileEventMessage applies an edit made to the store file by hand and
-// returns what to tell the user, or "" when there was nothing to say.
-func (a *App) storeFileEventMessage() string {
-	switch a.reloadStoreIfChanged() {
-	case storeReloadApplied:
-		return locales.ReloadedStore()
-	case storeReloadInvalid:
-		return locales.StoreInvalid()
+// applySettings replaces the settings with one edited by hand and brings the
+// running app's state in step with what can change without a restart.
+func (a *App) applySettings(settings Settings) {
+	old := a.settings
+	a.settings = settings
+	if a.win != nil {
+		a.win.SetAlwaysOnTop(settings.AlwaysOnTop)
+		if settings.TrayOnly != old.TrayOnly {
+			a.win.SetSkipTaskbar(settings.TrayOnly)
+			a.win.SetMinimizable(!settings.TrayOnly)
+		}
 	}
-	return ""
+	v := a.view
+	if v == nil {
+		return
+	}
+	if settings.ActiveTab != old.ActiveTab {
+		if a.hasTab(settings.ActiveTab) {
+			v.active.Set(settings.ActiveTab)
+			if settings.ScrollView {
+				v.scrollPending = settings.ActiveTab
+			}
+			v.centerNav = true
+		} else if len(a.store.Categories) > 0 {
+			a.settings.ActiveTab = a.store.Categories[0].GUID
+			v.active.Set(a.settings.ActiveTab)
+		}
+	}
+	if settings.WindowOpacity != old.WindowOpacity {
+		v.applyWindowOpacity()
+	}
+	if settings.Theme != old.Theme && a.win != nil {
+		v.applyTheme()
+	}
+	if settings.Language != old.Language && a.win != nil {
+		mygo.App.SetLocale(localeTag(settings.Language))
+	}
+	if settings.Shortcut != old.Shortcut && a.win != nil {
+		_ = v.applyShortcut(settings.Shortcut)
+	}
+	if settings.BackgroundOnClose != old.BackgroundOnClose || settings.Title != old.Title {
+		v.syncTray()
+	}
 }
 
-// handleStoreFileEvent applies an edit from outside and tells the user.
+// storeFileEventMessages applies edits made to the data and settings files by
+// hand and returns what to tell the user, or nothing when there was none.
+func (a *App) storeFileEventMessages() []string {
+	var msgs []string
+	switch a.reloadSettingsIfChanged() {
+	case storeReloadApplied:
+		msgs = append(msgs, locales.ReloadedSettings())
+	case storeReloadInvalid:
+		msgs = append(msgs, locales.SettingsInvalid())
+	}
+	switch a.reloadStoreIfChanged() {
+	case storeReloadApplied:
+		msgs = append(msgs, locales.ReloadedStore())
+	case storeReloadInvalid:
+		msgs = append(msgs, locales.StoreInvalid())
+	}
+	return msgs
+}
+
+// handleStoreFileEvent applies edits from outside and tells the user.
 func (a *App) handleStoreFileEvent() {
-	if msg := a.storeFileEventMessage(); msg != "" {
+	for _, msg := range a.storeFileEventMessages() {
 		a.notify(msg)
 	}
 	a.refresh()
 }
 
-// startStoreWatcher watches the store file for edits made by hand.
+// startStoreWatcher watches the data folder for edits to the two JSON files
+// made by hand. Watching the folder rather than each file catches files that
+// are replaced atomically or created after the app started.
 func (a *App) startStoreWatcher() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.watchCancel = cancel
-	path := filepath.Join(dataBase(), saveFile)
+	dir := filepath.Join(dataBase(), dataDir)
+	dataName, settingsName := filepath.Base(dataFile), filepath.Base(settingsFile)
 	go func() {
 		for ctx.Err() == nil {
-			w, err := mygo.WatchFiles(ctx, path, mygo.FileWatchOptions{})
+			w, err := mygo.WatchFiles(ctx, dir, mygo.FileWatchOptions{
+				Ignore: func(path string, isDir bool) bool {
+					if isDir {
+						return true
+					}
+					name := filepath.Base(filepath.FromSlash(path))
+					return name != dataName && name != settingsName
+				},
+			})
 			if err != nil {
-				// Not there yet: the app writes it on its first save.
+				// The folder may not exist yet: retry until it does.
 				if !sleepCtx(ctx, storeWatchRetry) {
 					return
 				}
@@ -184,7 +309,7 @@ func (a *App) startStoreWatcher() {
 			}
 			for {
 				if _, err := w.Next(ctx); err != nil {
-					break // the file went away or the watch was stopped
+					break // the folder went away or the watch was stopped
 				}
 				a.dispatch(func() { a.handleStoreFileEvent() })
 			}

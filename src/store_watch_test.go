@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// writeManualStore 模拟用户手动编辑 go-launcher-data.json。
+// writeManualStore 模拟用户手动编辑 launcher-data.json。
 func writeManualStore(t *testing.T, store AppStore) {
 	t.Helper()
 	data, err := json.MarshalIndent(store, "", "  ")
@@ -24,7 +24,7 @@ func writeManualStore(t *testing.T, store AppStore) {
 
 func writeManualBytes(t *testing.T, data []byte) {
 	t.Helper()
-	path := filepath.Join(absBase, saveFile)
+	path := filepath.Join(absBase, dataFile)
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestReloadStoreDropsItemsRemovedOnDisk(t *testing.T) {
 func TestRuntimeText(t *testing.T) {
 	app := newTestApp(t)
 	v := newView(app)
-	app.store.Settings.AutoTime = true
+	app.settings.AutoTime = true
 	app.store.Apps["a"] = &AppItem{GUID: "a", Name: "A", RuntimeMs: 90_000}
 	app.runtimeStats["a"] = 90_000
 	v.states = app.state()
@@ -184,7 +184,7 @@ func TestStopStoreWatcherIsIdempotent(t *testing.T) {
 func TestStoreWatchDeliversEdits(t *testing.T) {
 	app := newTestApp(t)
 	app.save()
-	path := filepath.Join(absBase, saveFile)
+	path := filepath.Join(absBase, dataFile)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -211,5 +211,114 @@ func TestStoreWatchDeliversEdits(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("no event arrived within 10s of an edit")
+	}
+}
+
+func writeManualSettings(t *testing.T, settings Settings) {
+	t.Helper()
+	data, err := json.MarshalIndent(settingsFileJSON{Settings: settings}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeManualSettingsBytes(t, data)
+}
+
+func writeManualSettingsBytes(t *testing.T, data []byte) {
+	t.Helper()
+	path := filepath.Join(absBase, settingsFile)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := os.Chtimes(path, now, now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestReloadSettingsIfChangedIgnoresOwnWrites 验证应用自己保存设置后不会被
+// 监听当成手工修改再读一遍。
+func TestReloadSettingsIfChangedIgnoresOwnWrites(t *testing.T) {
+	app := newTestApp(t)
+	app.settings.Title = "Own"
+	app.saveSettings()
+	if got := app.reloadSettingsIfChanged(); got != storeReloadNone {
+		t.Fatalf("own write must not be treated as an external edit, got %v", got)
+	}
+	if app.settings.Title != "Own" {
+		t.Fatalf("the in-memory settings must stay intact, got %+v", app.settings)
+	}
+}
+
+// TestReloadSettingsIfChangedAppliesManualEdit 验证手改 launcher-settings.json
+// 会更新正在运行的设置和第两个窗口共用的那份状态。
+func TestReloadSettingsIfChangedAppliesManualEdit(t *testing.T) {
+	app, v, _ := newTestView(t, 720, 460)
+	app.saveSettings()
+
+	edited := *v.prefs
+	edited.Theme = "dark"
+	edited.Title = "Edited"
+	edited.AutoTime = true
+	edited.GPU = false
+	edited.WindowOpacity = 0.7
+	edited.WindowMaterial = "mica"
+	writeManualSettings(t, edited)
+
+	if got := app.reloadSettingsIfChanged(); got != storeReloadApplied {
+		t.Fatalf("manual settings edit should be applied, got %v", got)
+	}
+	if app.settings.Theme != "dark" || app.settings.Title != "Edited" || !app.settings.AutoTime ||
+		app.settings.GPU || app.settings.WindowOpacity != 0.7 || app.settings.WindowMaterial != "mica" {
+		t.Fatalf("manual settings edit not applied: %+v", app.settings)
+	}
+	if v.prefs.Title != "Edited" || v.prefs.Theme != "dark" {
+		t.Fatalf("the view must share the reloaded settings, got %+v", *v.prefs)
+	}
+	if got := app.reloadSettingsIfChanged(); got != storeReloadNone {
+		t.Fatalf("the same revision must only be applied once, got %v", got)
+	}
+}
+
+// TestReloadSettingsIfChangedIgnoresInvalidContent 验证设置文件被改坏时保留
+// 原设置，只报告一次。
+func TestReloadSettingsIfChangedIgnoresInvalidContent(t *testing.T) {
+	app := newTestApp(t)
+	app.settings.Title = "Kept"
+	app.saveSettings()
+	writeManualSettingsBytes(t, []byte(`{"settings": {`))
+
+	if got := app.reloadSettingsIfChanged(); got != storeReloadInvalid {
+		t.Fatalf("invalid JSON should be reported as invalid, got %v", got)
+	}
+	if app.settings.Title != "Kept" {
+		t.Fatalf("a broken edit must not wipe the settings, got %+v", app.settings)
+	}
+	if got := app.reloadSettingsIfChanged(); got != storeReloadNone {
+		t.Fatalf("the same broken revision must only be reported once, got %v", got)
+	}
+}
+
+// TestHandleStoreFileEventAppliesBothFiles 验证监听事件同时应用数据文件和
+// 设置文件的修改，并给出手工修改的提示。
+func TestHandleStoreFileEventAppliesBothFiles(t *testing.T) {
+	app := newTestApp(t)
+	app.save()
+	app.saveSettings()
+
+	writeManualStore(t, testStoreWithHandItem())
+	edited := app.settings
+	edited.Title = "Watched"
+	writeManualSettings(t, edited)
+
+	app.handleStoreFileEvent()
+	if app.store.Apps["hand"] == nil || app.store.Apps["hand"].Name != "Hand edited" {
+		t.Fatalf("the data edit must be applied: %+v", app.store.Apps)
+	}
+	if app.settings.Title != "Watched" {
+		t.Fatalf("the settings edit must be applied: %+v", app.settings)
+	}
+	msgs := app.takeToasts(toastMain)
+	if len(msgs) != 2 {
+		t.Fatalf("both files should report their reload, got %q", msgs)
 	}
 }

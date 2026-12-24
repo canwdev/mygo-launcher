@@ -29,7 +29,7 @@ type palette struct {
 //
 // accentPresets are the accent colors the settings offer, from the website's
 // --bang-1 to --bang-5, each with its light and dark appearance. The id is what
-// ui-state.json keeps; the custom option keeps a #rrggbb instead.
+// launcher-settings.json keeps; the custom option keeps a #rrggbb instead.
 var accentPresets = []struct {
 	id, label   string
 	light, dark style.Color
