@@ -130,8 +130,8 @@ func (v *view) attachHeaderTip(anchor ui.Element, ctx *ui.Context, id, text stri
 	if hideOnPress {
 		// A control hides its tooltip as it is pressed; a title-bar drag
 		// handle leaves the pointer's own hover to take it away.
-		anchor.OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress {
+		anchor.OnPress(func(down bool) {
+			if down {
 				v.hideHeaderTip(id)
 			}
 		})

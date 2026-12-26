@@ -91,6 +91,36 @@ func (v *view) header() {
 			}
 			v.navStrip(c.Size().Peek().Width)
 			nav := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(navHeight), s.Grow(1), s.Shrink(1), s.MinWidth(0)).TrackScroll(v.navScroll)
+			// The empty end of the strip takes a dragged page too: it lands
+			// after the last chip.
+			nav.OnDragMove(func(_ dragTab, _ ui.Point) {
+				if cats := v.app.store.Categories; len(cats) > 0 {
+					v.dragMark.Set(dropMark{cell: cellRef{tab: cats[len(cats)-1].GUID, slot: -1}, after: true})
+				}
+			})
+			nav.OnDragOver(func(_ dragTab, over bool) {
+				if over {
+					return
+				}
+				cats := v.app.store.Categories
+				if len(cats) == 0 {
+					return
+				}
+				m := v.dragMark.Peek()
+				if m.cell == (cellRef{tab: cats[len(cats)-1].GUID, slot: -1}) && m.after {
+					v.dragMark.Set(dropMark{})
+				}
+			})
+			nav.OnDrop(func(dragged dragTab, _ ui.Point) {
+				from := v.tabIndexByGUID(dragged.guid)
+				n := len(v.app.store.Categories)
+				if from < 0 || n == 0 {
+					return
+				}
+				if landed := dropTo(from, n, false); landed != from {
+					v.later(func() { v.moveTab(from, landed) })
+				}
+			})
 
 			nav.Children(func() {
 				ui.Row().Style(s.Gap(chipGap), s.Align(s.Center)).Children(func() {

@@ -217,8 +217,8 @@ func (v *view) gridCell(tab *CategoryNode, index int, guid *string, m iconMetric
 		v.pointerOff(key)
 		v.hideItemTip(key)
 	})
-	card.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerPress {
+	card.OnPress(func(down bool) {
+		if down {
 			v.hideItemTip(key)
 		}
 	})
@@ -405,11 +405,7 @@ func (v *view) dropLineAt(key cellRef, after bool) bool {
 // lifted reports whether a cell is being carried, by the pointer or by a finger:
 // it is drawn as picked up, so that what stays behind says where it came from.
 func (v *view) lifted(key cellRef) bool {
-	if v.dragSource.Get() == key {
-		return true
-	}
-	touch := v.touch.Get()
-	return touch.held && touch.grab.kind == touchGrabItem && touch.grab.tab == key.tab && touch.grab.slot == key.slot
+	return v.dragSource.Get() == key
 }
 
 // emptyCell is a cell holding nothing: it takes a dropped item, its hole drags,

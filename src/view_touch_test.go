@@ -7,15 +7,41 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The touch tests send what MyGo's Windows backend sends for a finger: the
-// finger's own events (TouchDown, TouchMove, TouchUp), and for each move past
-// the slop a precise scroll of what it moved, as the touch gesture makes of it.
-// They do not use Tester.FingerDown: that turns on MyGo's touch handling for the
-// whole test process, the way its phones have it, which a window on Windows
-// does not.
+// The touch tests send what MyGo's Windows backend sends for a finger: the raw
+// TouchDown/Move/Up events for OnTouch, and the Touch: true pointer events of
+// MyGo's touch engine (FingerDown/Move/Up/Cancel) for taps, panning, long
+// press, scrolling with inertia and drags (docs/TOUCH.md). A real finger sends
+// both sets, in that order; fingerDown and friends do the same.
 
-// TestFingerScrollPansTheGrid 验证手指在页面上滑动滚动网格，不切换页面：MyGo 把
-// 手指的滚动和触摸板的一样报成精确滚动，只有页面上的手指能区分二者。
+// fingerDown puts a finger on the window at p: the raw touch event first, then
+// MyGo's pointer events and the frame that follows them.
+func fingerDown(tt *ui.Tester, p ui.Point) {
+	tt.Touch(1, ui.TouchBegan, p)
+	tt.FingerDown(p)
+}
+
+// fingerMove moves the finger to p and draws the frame.
+func fingerMove(tt *ui.Tester, p ui.Point) {
+	tt.Touch(1, ui.TouchMoved, p)
+	tt.FingerMove(p)
+	tt.Frame()
+}
+
+// fingerUp lifts the finger at p, as the platform does after the raw event.
+func fingerUp(tt *ui.Tester, p ui.Point) {
+	tt.Touch(1, ui.TouchEnded, p)
+	tt.FingerUp(p)
+}
+
+// fingerCancel takes the finger away: the raw cancel and the system's cancel
+// of the press.
+func fingerCancel(tt *ui.Tester, p ui.Point) {
+	tt.Touch(1, ui.TouchCanceled, p)
+	tt.FingerCancel()
+}
+
+// TestFingerScrollPansTheGrid 验证手指在页面上滑动滚动网格，不切换页面：
+// MyGo 的触摸引擎把手势当成滚动，启动器的滚轮切页不插手。
 func TestFingerScrollPansTheGrid(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	for i := 0; i < 60; i++ {
@@ -30,17 +56,17 @@ func TestFingerScrollPansTheGrid(t *testing.T) {
 	tt.Frame()
 	first := v.prefs.ActiveTab
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: 360, Y: 300})
-	tt.Scroll(ui.Point{X: 360, Y: 300}, 0, 140)
-	tt.Frame()
+	fingerDown(tt, ui.Point{X: 360, Y: 300})
+	fingerMove(tt, ui.Point{X: 360, Y: 240})
+	fingerMove(tt, ui.Point{X: 360, Y: 160})
 	if v.prefs.ActiveTab != first {
-		t.Fatalf("a finger's scroll must not turn the page, got %q", v.prefs.ActiveTab)
+		t.Fatalf("a finger's move must not turn the page, got %q", v.prefs.ActiveTab)
 	}
 	if pv := v.pageState(v.tab()); pv.gridScroll.Y() == 0 {
-		t.Fatalf("a finger's scroll must pan the grid, Y=%v MaxY=%v", pv.gridScroll.Y(), pv.gridScroll.MaxY())
+		t.Fatalf("a finger's move must pan the grid, Y=%v MaxY=%v", pv.gridScroll.Y(), pv.gridScroll.MaxY())
 	}
 
-	tt.Touch(1, ui.TouchEnded, ui.Point{X: 360, Y: 160})
+	fingerUp(tt, ui.Point{X: 360, Y: 160})
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
 		t.Fatalf("lifting the finger must not turn the page either, got %q", v.prefs.ActiveTab)
@@ -48,7 +74,7 @@ func TestFingerScrollPansTheGrid(t *testing.T) {
 }
 
 // TestFingerScrollDoesNotTurnPagesWhenTheWheelDoesNot 验证关掉滚轮切页时手指的
-// 滚动照旧滚动网格，而不是什么都不做。
+// 滑动照旧滚动网格，而不是什么都不做。
 func TestFingerScrollDoesNotTurnPagesWhenTheWheelDoesNot(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	for i := 0; i < 60; i++ {
@@ -63,21 +89,22 @@ func TestFingerScrollDoesNotTurnPagesWhenTheWheelDoesNot(t *testing.T) {
 	tt.Frame()
 	first := v.prefs.ActiveTab
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: 360, Y: 300})
-	tt.Scroll(ui.Point{X: 360, Y: 300}, 0, 100)
+	fingerDown(tt, ui.Point{X: 360, Y: 300})
+	fingerMove(tt, ui.Point{X: 360, Y: 250})
+	fingerMove(tt, ui.Point{X: 360, Y: 200})
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
-		t.Fatalf("a finger's scroll must not turn the page, got %q", v.prefs.ActiveTab)
+		t.Fatalf("a finger's move must not turn the page, got %q", v.prefs.ActiveTab)
 	}
-	if pv := v.pageState(v.tab()); pv.gridScroll.Y() < 100 {
-		t.Fatalf("a finger's scroll must pan the grid by what it moved, Y=%v", pv.gridScroll.Y())
+	if pv := v.pageState(v.tab()); pv.gridScroll.Y() == 0 {
+		t.Fatalf("a finger's move must pan the grid, Y=%v", pv.gridScroll.Y())
 	}
-	tt.Touch(1, ui.TouchEnded, ui.Point{X: 360, Y: 200})
+	fingerUp(tt, ui.Point{X: 360, Y: 200})
 	tt.Frame()
 }
 
-// TestFingerScrollBeforeTheFrameSeesIt 验证手指刚落下、帧还没看见它时到来的第一次
-// 滚动也不切页：平台把手指的移动和它滚动一起送来，帧稍后才建。
+// TestFingerScrollBeforeTheFrameSeesIt 验证手指落下后、帧还没跑时到来的精确滚动
+// 也不切页：手指的点按和滚动由 MyGo 的触摸引擎处理，启动器只看 touchIDs 兜底。
 func TestFingerScrollBeforeTheFrameSeesIt(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
@@ -90,13 +117,13 @@ func TestFingerScrollBeforeTheFrameSeesIt(t *testing.T) {
 	first := v.prefs.ActiveTab
 
 	tt.Touch(1, ui.TouchBegan, ui.Point{X: 360, Y: 300})
-	v.touchHolds = false // what the frame before the scroll would have had
+	v.touchHolds = false // what a frame that has not seen the raw touch yet would have
 	if !v.wheelScroll(ui.ScrollEvent{DY: 400, Precise: true, X: 360, Y: 300}) {
-		t.Fatal("a precise scroll is taken, its page turn waiting for the frame")
+		t.Fatal("a precise scroll is taken, its page turn waiting for the finger")
 	}
 	tt.Frame()
 	if v.prefs.ActiveTab != first {
-		t.Fatalf("a finger's scroll must not turn the page before the frame sees it either, got %q", v.prefs.ActiveTab)
+		t.Fatalf("a precise scroll while a finger rests must not turn the page, got %q", v.prefs.ActiveTab)
 	}
 	tt.Touch(1, ui.TouchEnded, ui.Point{X: 360, Y: 300})
 	tt.Frame()
@@ -118,6 +145,9 @@ func TestTouchpadTurnsPagesAfterAFingerLeaves(t *testing.T) {
 	tt.Frame()
 
 	tt.Scroll(ui.Point{X: 360, Y: 300}, 0, 140)
+	for tt.Animating() {
+		tt.Frame()
+	}
 	tt.Frame()
 	if v.prefs.ActiveTab != "second" {
 		t.Fatalf("a touchpad must turn pages once no finger is on the page, got %q", v.prefs.ActiveTab)
@@ -154,7 +184,7 @@ func TestFingerOnChipKeepsThePage(t *testing.T) {
 }
 
 // TestFingerHoldDragsAnItem 验证按住条目半秒再移动就是拖拽：落到另一个条目的右半边
-// 排到它后面，网格本身不跟着滚。
+// 排到它后面，网格本身不跟着滚。拖动走 MyGo 的 Drag，和鼠标同一条路。
 func TestFingerHoldDragsAnItem(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	// A grid taller than its view, so that a scroll under the drag would show.
@@ -163,61 +193,63 @@ func TestFingerHoldDragsAnItem(t *testing.T) {
 	}
 	cells := touchCells(t, tt, "Alpha", "Beta")
 	alpha, beta := cells[0], cells[1]
+	tab := app.store.Categories[0].GUID
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	fingerDown(tt, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	holdFinger(tt)
-	if v.touchState != touchArmed {
-		t.Fatalf("a hold on an item must arm the drag, state %v", v.touchState)
-	}
 
 	x, y := beta.X+beta.W*0.9, beta.Y+beta.H/2
-	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
-	tt.Scroll(ui.Point{X: x, Y: y}, 0, 30) // the platform's precise scroll of the finger's move
+	fingerMove(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
-	if v.touchDrag == nil {
-		t.Fatal("moving an armed finger must drag the item")
+	if got := v.dragSource.Peek(); got != (cellRef{tab: tab, slot: 0}) {
+		t.Fatalf("a held item moved must drag, source %+v", got)
 	}
-	if got := v.touchDrag.over; got.tab != app.store.Categories[0].GUID || got.slot != 1 || !got.after {
+	if got := v.dragMark.Peek(); got.cell != (cellRef{tab: tab, slot: 1}) || !got.after {
 		t.Fatalf("the drag aims at %+v, want after Beta", got)
 	}
 	if pv := v.pageState(&app.store.Categories[0]); pv.gridScroll.Y() != 0 {
 		t.Fatalf("the grid must not scroll under a dragged item, Y=%v", pv.gridScroll.Y())
 	}
 
-	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
+	fingerUp(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := tabSlots(app, 0); len(got) != 62 || got[0] != "b" || got[1] != "a" {
 		t.Fatalf("slots = %v, want Alpha moved after Beta", got)
 	}
-	if v.touchState != touchIdle || v.touchGrab != nil || v.touchDrag != nil {
-		t.Fatalf("the drag must end with the finger, state %v", v.touchState)
+	if v.dragSource.Peek().ok() || v.dragMark.Peek().cell.ok() {
+		t.Fatalf("the drag must end with the finger: source %+v mark %+v", v.dragSource.Peek(), v.dragMark.Peek())
 	}
 }
 
-// TestFingerHoldLiftKeepsTheItem 验证按住后松手不拖动任何东西：那一次松手是 MyGo
-// 的右键，菜单由它打开（测试模拟不了平台补发的那次按下和抬起）。
+// TestFingerHoldLiftKeepsTheItem 验证按住后松手不拖动任何东西：MyGo 把这次长按
+// 当成右键，在松手时打开菜单。
 func TestFingerHoldLiftKeepsTheItem(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	tt.Frame()
 	alpha := touchCells(t, tt, "Alpha", "Beta")[0]
+	at := ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2}
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	fingerDown(tt, at)
 	holdFinger(tt)
-	if v.touchState != touchArmed {
-		t.Fatalf("a hold on an item must arm the drag, state %v", v.touchState)
+	if v.dragSource.Peek().ok() {
+		t.Fatalf("a hold alone must not start a drag, source %+v", v.dragSource.Peek())
 	}
-	tt.Touch(1, ui.TouchEnded, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	fingerUp(tt, at)
 	tt.Frame()
 	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("slots = %v, want them as they were", got)
 	}
-	if v.touchState != touchIdle {
-		t.Fatalf("the hold must end with the finger, state %v", v.touchState)
+	if len(tt.Menu()) == 0 {
+		t.Fatal("holding an item and letting go must open its menu")
+	}
+	tt.CloseMenu()
+	if v.dragSource.Peek().ok() || v.dragMark.Peek().cell.ok() {
+		t.Fatalf("the hold must leave no drag behind: source %+v mark %+v", v.dragSource.Peek(), v.dragMark.Peek())
 	}
 }
 
 // TestFingerQuickMoveScrollsInsteadOfDragging 验证手指没有按住就滑走是滚动，不是
-// 拖拽：MyGo 的触摸手势这时已经把移动当成了滚动。
+// 拖拽：MyGo 的触摸引擎这时把它当滚动。
 func TestFingerQuickMoveScrollsInsteadOfDragging(t *testing.T) {
 	app, v, tt := newTestView(t, 720, 460)
 	for i := 0; i < 60; i++ {
@@ -228,19 +260,21 @@ func TestFingerQuickMoveScrollsInsteadOfDragging(t *testing.T) {
 	alpha := touchCells(t, tt, "Alpha", "Beta")[0]
 	cx, cy := alpha.X+alpha.W/2, alpha.Y+alpha.H/2
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: cx, Y: cy})
-	tt.Touch(1, ui.TouchMoved, ui.Point{X: cx, Y: cy - 60})
-	tt.Scroll(ui.Point{X: cx, Y: cy}, 0, 60)
+	fingerDown(tt, ui.Point{X: cx, Y: cy})
+	fingerMove(tt, ui.Point{X: cx, Y: cy - 60})
+	fingerMove(tt, ui.Point{X: cx, Y: cy - 120})
 	tt.Frame()
-	if v.touchState != touchScrolling || v.touchGrab != nil || v.touchDrag != nil {
-		t.Fatalf("a finger that moves at once scrolls, state %v", v.touchState)
-	}
 	if pv := v.pageState(v.tab()); pv.gridScroll.Y() == 0 {
-		t.Fatal("the finger's scroll must pan the grid")
+		t.Fatal("the finger's move must pan the grid")
 	}
 	if got := tabSlots(app, 0); len(got) != 62 || got[0] != "a" {
 		t.Fatalf("slots = %v, want them unmoved", got)
 	}
+	if v.dragSource.Peek().ok() || v.dragMark.Peek().cell.ok() {
+		t.Fatalf("a quick move must not drag anything: source %+v mark %+v", v.dragSource.Peek(), v.dragMark.Peek())
+	}
+	fingerUp(tt, ui.Point{X: cx, Y: cy - 120})
+	tt.Frame()
 }
 
 // TestFingerDragsAnItemToAnotherPage 验证把条目拖到另一个页面的胶囊上，它就落到
@@ -258,16 +292,16 @@ func TestFingerDragsAnItemToAnotherPage(t *testing.T) {
 		t.Fatal("no Second tab")
 	}
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	fingerDown(tt, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	holdFinger(tt)
 	x, y := second.X+second.W/2, second.Y+second.H/2
-	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
+	fingerMove(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
-	if v.touchDrag == nil || v.touchDrag.over.tab != "second" || v.touchDrag.over.slot != -1 {
-		t.Fatalf("the drag aims at %+v, want the Second tab", v.touchDrag)
+	if v.chipOver.Peek() != "second" {
+		t.Fatalf("the drag aims at chip %q, want second", v.chipOver.Peek())
 	}
 
-	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
+	fingerUp(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := tabSlots(app, 1); len(got) != 1 || got[0] != "a" {
 		t.Fatalf("second tab = %v, want Alpha moved there", got)
@@ -284,33 +318,31 @@ func TestFingerDragCancelDropsNothing(t *testing.T) {
 	cells := touchCells(t, tt, "Alpha", "Beta")
 	alpha, beta := cells[0], cells[1]
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	fingerDown(tt, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	holdFinger(tt)
 	x, y := beta.X+beta.W*0.9, beta.Y+beta.H/2
-	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
+	fingerMove(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
-	if v.touchDrag == nil {
-		t.Fatal("moving an armed finger must drag the item")
+	if !v.dragSource.Peek().ok() {
+		t.Fatal("moving a held finger must start a drag")
 	}
-	// The system takes the finger: a TouchCanceled for the one followed, which
-	// is what the platform sends a window that hears fingers.
-	tt.Touch(1, ui.TouchCanceled, ui.Point{X: x, Y: y})
+	// The system takes the finger: the raw cancel and the cancel of the press.
+	fingerCancel(tt, ui.Point{X: x, Y: y})
+	tt.CancelPress()
 	tt.Frame()
 	if got := tabSlots(app, 0); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("slots = %v, want them as they were", got)
 	}
-	if v.touchState != touchIdle {
-		t.Fatalf("the canceled drag must end, state %v", v.touchState)
+	if v.dragSource.Peek().ok() || v.dragMark.Peek().cell.ok() {
+		t.Fatalf("the canceled drag must end: source %+v mark %+v", v.dragSource.Peek(), v.dragMark.Peek())
 	}
 }
 
 // holdFinger rests the finger longer than the hold, a frame at a time: a still
 // finger sends no event, and the frames that could see the hold elapse come from
-// After, which the Tester's clock only reaches as Advance runs.
+// the timer MyGo armed, which the Tester's clock only reaches as Advance runs.
 func holdFinger(tt *ui.Tester) {
-	// The hold is timed from where the finger landed, so the clock moves past
-	// it and the callback that arms the drag runs.
-	tt.Advance(touchHold + 100*time.Millisecond)
+	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 }
 
@@ -352,19 +384,19 @@ func TestFingerHoldDragsAPage(t *testing.T) {
 		t.Fatal("no Default chip")
 	}
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: third.X + third.W/2, Y: third.Y + third.H/2})
+	fingerDown(tt, ui.Point{X: third.X + third.W/2, Y: third.Y + third.H/2})
 	holdFinger(tt)
-	if v.touchGrab == nil || v.touchGrab.kind != touchGrabChip || v.touchGrab.tab != "third" {
-		t.Fatalf("a hold on a chip must pick the page up, grab %+v", v.touchGrab)
-	}
 
 	x, y := defaultChip.X+2, defaultChip.Y+defaultChip.H/2
-	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
+	fingerMove(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
-	if v.touchDrag == nil || v.touchDrag.over.tab != first || v.touchDrag.over.after {
-		t.Fatalf("the drag aims at %+v, want before the first page", v.touchDrag)
+	if v.chipDragging.Peek() != "third" {
+		t.Fatalf("the dragged page must be third, got %q", v.chipDragging.Peek())
 	}
-	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
+	if got := v.dragMark.Peek(); got.cell != (cellRef{tab: first, slot: -1}) || got.after {
+		t.Fatalf("the drag aims at %+v, want before the first page", got)
+	}
+	fingerUp(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := categoryGUIDs(app); len(got) != 3 || got[0] != "third" || got[1] != first || got[2] != "second" {
 		t.Fatalf("pages = %v, want Third moved before the first", got)
@@ -395,16 +427,16 @@ func TestFingerDragsAPageToTheStripEnd(t *testing.T) {
 		t.Fatal("no Default chip")
 	}
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
+	fingerDown(tt, ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
 	holdFinger(tt)
 	strip := v.navRect
 	x, y := strip.X+strip.W-6, strip.Y+strip.H/2
-	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
+	fingerMove(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
-	if v.touchDrag == nil || v.touchDrag.over.tab != "third" || !v.touchDrag.over.after {
-		t.Fatalf("the drag aims at %+v, want the end of the strip", v.touchDrag)
+	if got := v.dragMark.Peek(); got.cell != (cellRef{tab: "third", slot: -1}) || !got.after {
+		t.Fatalf("the drag aims at %+v, want the end of the strip", got)
 	}
-	tt.Touch(1, ui.TouchEnded, ui.Point{X: x, Y: y})
+	fingerUp(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
 	if got := categoryGUIDs(app); len(got) != 3 || got[0] != "second" || got[1] != "third" || got[2] != first {
 		t.Fatalf("pages = %v, want the first moved to the end", got)
@@ -412,7 +444,7 @@ func TestFingerDragsAPageToTheStripEnd(t *testing.T) {
 }
 
 // TestFingerHoldLiftOnAChipKeepsThePages 验证按住胶囊后松手不改变顺序：那一次松手
-// 是平台的右键菜单。
+// 是打开的右键菜单。
 func TestFingerHoldLiftOnAChipKeepsThePages(t *testing.T) {
 	app, v, tt := newTestView(t, 900, 460)
 	app.store.Categories = append(app.store.Categories, CategoryNode{GUID: "second", Name: "Second"})
@@ -424,19 +456,24 @@ func TestFingerHoldLiftOnAChipKeepsThePages(t *testing.T) {
 	if !ok {
 		t.Fatal("no Second chip")
 	}
+	at := ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2}
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
+	fingerDown(tt, at)
 	holdFinger(tt)
-	if v.touchState != touchArmed {
-		t.Fatalf("a hold on a chip must arm its drag, state %v", v.touchState)
+	if v.chipDragging.Peek() != "" {
+		t.Fatalf("a hold alone must not drag a page, got %q", v.chipDragging.Peek())
 	}
-	tt.Touch(1, ui.TouchEnded, ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
+	fingerUp(tt, at)
 	tt.Frame()
 	if got := categoryGUIDs(app); len(got) != 2 || got[0] == "second" {
 		t.Fatalf("pages = %v, want them as they were", got)
 	}
-	if v.touchState != touchIdle {
-		t.Fatalf("the hold must end with the finger, state %v", v.touchState)
+	if len(tt.Menu()) == 0 {
+		t.Fatal("holding a chip and letting go must open its menu")
+	}
+	tt.CloseMenu()
+	if v.chipDragging.Peek() != "" {
+		t.Fatalf("the hold must leave no dragged page behind, got %q", v.chipDragging.Peek())
 	}
 }
 
@@ -452,24 +489,25 @@ func categoryGUIDs(app *App) []string {
 // TestFingerDragAsksForNoBuild 验证按住拖一格整个过程不要求重建：手势只写信号，结构版本
 // 不动——这是 B0 表里 BenchmarkTouchMove 要量的那件事（松手改的是 store，那时才该重建）。
 func TestFingerDragAsksForNoBuild(t *testing.T) {
-	_, v, tt := newTestView(t, 720, 460)
+	app, v, tt := newTestView(t, 720, 460)
 	tt.Frame()
 	cells := touchCells(t, tt, "Alpha", "Beta")
 	alpha, beta := cells[0], cells[1]
+	tab := app.store.Categories[0].GUID
 
-	tt.Touch(1, ui.TouchBegan, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
+	fingerDown(tt, ui.Point{X: alpha.X + alpha.W/2, Y: alpha.Y + alpha.H/2})
 	holdFinger(tt)
 	rev := v.structRev.Peek()
 
 	x, y := beta.X+beta.W*0.9, beta.Y+beta.H/2
-	tt.Touch(1, ui.TouchMoved, ui.Point{X: x, Y: y})
+	fingerMove(tt, ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.Touch(1, ui.TouchMoved, ui.Point{X: x + 6, Y: y})
+	fingerMove(tt, ui.Point{X: x + 6, Y: y})
 	tt.Frame()
 	if got := v.structRev.Peek(); got != rev {
 		t.Fatalf("dragging with a finger must ask for no build, the structure went %d → %d", rev, got)
 	}
-	if v.touchDrag == nil || v.touchDrag.over.slot != 1 {
-		t.Fatalf("the finger must be dragging over Beta, %+v", v.touchDrag)
+	if got := v.dragMark.Peek(); !got.cell.ok() || got.cell.tab != tab || got.cell.slot != 1 || !got.after {
+		t.Fatalf("the finger must be dragging over Beta, mark %+v", got)
 	}
 }

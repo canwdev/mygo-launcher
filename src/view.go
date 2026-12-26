@@ -64,8 +64,9 @@ type view struct {
 	pending          []func()
 	pendingScheduled bool
 
-	// busy is the line shown while a long task runs.
-	busy string
+	// busy is the line shown while a long task runs, bound at the foot of the
+	// window: App.setBusy writes it from any goroutine, without a build.
+	busy *ui.Signal[string]
 
 	// customAccentOpen says the settings' custom accent picker shows, and
 	// customAccent is the color that picker edits. The signal lives with the
@@ -184,25 +185,10 @@ type view struct {
 	hoverIgnoredTab string
 
 	// touchHolds says a finger rests on the page, and touchIDs which fingers
-	// are down now. A finger's scroll pans the grid where the wheel and the
-	// touchpad turn pages, and MyGo gives both as precise scrolls, so the
-	// fingers are what tells them apart (view_tabs.go).
+	// are down now: a finger on the page keeps a precise scroll from turning
+	// pages and keeps a chip's hover from opening its page (view_touch.go).
 	touchHolds bool
-
-	// touchState is what the view makes of the finger it follows: the hold that
-	// picks an item up, the drag that moves it, or the scroll it gives up to.
-	// touchFinger is the finger followed, touchStart when it landed, touchGrab
-	// what the hold picked up, and touchDrag where it drags it (view_touch.go).
-	touchState  touchState
-	touchFinger uint64
-	touchStart  time.Time
-	touchIDs    map[uint64]bool // the fingers down now
-	touchGrab   *touchGrab
-	touchDrag   *touchDrag
-	// touch publishes the gesture for what shows it (noteTouch): a finger's move
-	// comes as a scroll, so what a hold picked up and where it drags must show
-	// without a build.
-	touch *ui.Signal[touchNow]
+	touchIDs   map[uint64]bool // the fingers down now
 
 	// iconTimer redraws the app icons after the accent picker settles;
 	// aboutIcon is the tinted icon of the settings' About row, kept until the
@@ -369,7 +355,7 @@ func newView(app *App) *view {
 		itemTip:           ui.NewSignal(itemTipState{}),
 		headerTip:         ui.NewSignal(headerTipState{}),
 		active:            ui.NewSignal(""),
-		touch:             ui.NewSignal(touchNow{}),
+		busy:              ui.NewSignal(app.busyMessage()),
 		chipOver:          ui.NewSignal(""),
 		chipDragging:      ui.NewSignal(""),
 		launchAt:          map[string]time.Time{},
@@ -542,7 +528,6 @@ func (v *view) build() {
 	// The folder panel anchors to the cell of the item it lists, which must be
 	// built this frame: a page switch takes it away.
 	v.folderAnchored = false
-	v.showBusy()
 
 	// A runtime display that counts up needs a frame now and then; the clock
 	// goroutine redraws while this says so.
@@ -569,21 +554,15 @@ func (v *view) build() {
 
 	page := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 	// The whole window takes the wheel and the pointer: the wheel turns pages,
-	// and the pointer ends the keys' navigation (see view_tabs.go). A move
-	// without a press comes only as OnPointerMove; a press and what it drags
-	// come as OnPointer.
+	// and a press or move ends the keys' navigation (see view_tabs.go).
+	// OnPointerMove hears the bare pointer; OnPress hears presses without
+	// blocking the finger gestures MyGo's touch engine gives the page.
 	page.OnScroll(func(ev ui.ScrollEvent) bool {
 		return v.wheelScroll(ev)
 	})
-	page.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress, ui.PointerMove:
-			v.pointerX, v.pointerY = ev.Window.X, ev.Window.Y
+	page.OnPress(func(down bool) {
+		if down {
 			v.pointerBack()
-		case ui.PointerCancel:
-			// The system took the gesture, as for a call: a finger it takes
-			// with it is no longer followed, and what it dragged goes back.
-			v.endTouch()
 		}
 	})
 	page.OnPointerMove(func(x, y float32) {
@@ -639,7 +618,6 @@ func (v *view) build() {
 	})
 	v.dialogs()
 	v.search()
-	v.touchPreview()
 
 	// A page added or taken away moves the chips: the page shown centers the
 	// strip again once it has its place. A page merely turned centered it then
@@ -691,13 +669,6 @@ func (v *view) applyTheme() {
 	}
 }
 
-// showBusy reads the busy line that goroutines queued for this build. It is a
-// plain field read in the body; the toasts go through flushToasts, posted by
-// App.notify, since showing one writes a signal the body must not write.
-func (v *view) showBusy() {
-	v.busy = v.app.busyMessage()
-}
-
 // flushToasts shows the toasts goroutines queued for the main window, as a
 // posted event handler.
 func (v *view) flushToasts() {
@@ -722,15 +693,15 @@ func (v *view) showToasts(target toastTarget) {
 }
 
 // busyLine is the strip at the foot of the window shown while a long task
-// runs.
+// runs. It follows the busy signal, so a goroutine starting or ending a task
+// changes the strip without building the window again.
 func (v *view) busyLine() {
-	if v.busy == "" {
-		return
-	}
 	p := v.pal
-	ui.Row().Style(s.Height(30), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(p.hairline), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.Spinner().Style(s.Width(12), s.Height(12))
-		ui.Text(v.busy).Style(s.FontSize(12), s.TextColor(p.muted))
+	ui.Show(func() bool { return v.busy.Get() != "" }, func() {
+		ui.Row().Style(s.Height(30), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(p.hairline), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+			ui.Spinner().Style(s.Width(12), s.Height(12))
+			ui.Text(func() string { return v.busy.Get() }).Style(s.FontSize(12), s.TextColor(p.muted))
+		})
 	})
 }
 

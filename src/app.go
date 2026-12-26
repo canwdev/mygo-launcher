@@ -376,11 +376,25 @@ func (a *App) notifyErr(err error) {
 }
 
 // setBusy shows (or clears, with "") the busy line; safe from any goroutine.
+// It updates the busy-line signal alone: the strip is bound to it, so showing
+// or clearing it does not rebuild the window.
 func (a *App) setBusy(msg string) {
 	a.msgMu.Lock()
+	changed := a.busy != msg
 	a.busy = msg
 	a.msgMu.Unlock()
-	a.refresh()
+	if !changed {
+		return
+	}
+	v := a.view
+	if v == nil || v.busy == nil {
+		return
+	}
+	if a.win != nil {
+		a.win.Update(func() { v.busy.Set(msg) })
+	} else {
+		v.busy.Set(msg)
+	}
 }
 
 // takeToasts returns the toasts queued for target since the last call, leaving

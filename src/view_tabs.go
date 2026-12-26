@@ -271,11 +271,7 @@ func (v *view) chipTakes(guid string) bool {
 // chipLifted reports whether a chip is being carried, by the pointer or by a
 // finger.
 func (v *view) chipLifted(guid string) bool {
-	if v.chipDragging.Get() == guid {
-		return true
-	}
-	touch := v.touch.Get()
-	return touch.held && touch.grab.kind == touchGrabChip && touch.grab.tab == guid
+	return v.chipDragging.Get() == guid
 }
 
 // chipLines makes a chip show where a dragged page lands: one accent bar in the
@@ -307,15 +303,11 @@ func (v *view) chipLines(guid string, beside cellRef, p palette) {
 // wheelScroll switches pages with a vertical wheel when the preference asks, and
 // takes the wheel so that the grid does not scroll. Shift swaps the two: while
 // the wheel switches pages, Shift+wheel scrolls, and while it does not, Shift
-// turns it on. A finger on the page is not the wheel: its scroll pans the grid,
-// whatever the preference says (trackTouches). The whole window content is the
+// turns it on. A finger on the page is not the wheel: its move scrolls the grid
+// through MyGo's touch engine, and any precise scroll that still arrives while
+// it rests is left to the grid (view_touch.go). The whole window content is the
 // target; the system's title bar is outside it.
 func (v *view) wheelScroll(ev ui.ScrollEvent) bool {
-	// A finger's move comes as a scroll, not as a pointer's move, so the scroll
-	// is what tells a held finger it moved, and what moves what it drags.
-	if v.onFingerScroll(ev) {
-		return true
-	}
 	if v.folderGUID != "" {
 		// The folder panel takes the wheel: its list scrolls, and nothing turns
 		// the page behind it.
@@ -376,36 +368,6 @@ func (v *view) wheelScroll(ev ui.ScrollEvent) bool {
 		v.turnPage(-1, ev.Precise)
 	}
 	return true
-}
-
-// onFingerScroll reads a finger's move, which the platform sends as a scroll: a
-// held finger that moves gives its scroll to the grid, and a drag follows it. It
-// reports whether the finger took the scroll.
-func (v *view) onFingerScroll(ev ui.ScrollEvent) bool {
-	switch v.touchState {
-	case touchHeld:
-		// It scrolls, as a finger does everywhere: the wheel's page turn leaves
-		// it alone, and the grid pans.
-		v.touchState = touchScrolling
-		return false
-	case touchArmed:
-		if v.touchGrab == nil {
-			return false
-		}
-		v.touchState = touchDragging
-		v.touchDrag = &touchDrag{x: ev.X, y: ev.Y, over: v.touchDropAt(v.touchGrab, ev.X, ev.Y)}
-		v.noteTouch()
-		return true
-	case touchDragging:
-		if v.touchDrag == nil {
-			return false
-		}
-		v.touchDrag.x, v.touchDrag.y = ev.X, ev.Y
-		v.touchDrag.over = v.touchDropAt(v.touchGrab, ev.X, ev.Y)
-		v.noteTouch()
-		return true
-	}
-	return false
 }
 
 // pointerBack ends keyboard navigation when the pointer moves or presses, and

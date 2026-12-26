@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -135,20 +136,20 @@ func BenchmarkHover200(b *testing.B)  { benchHover(b, 200) }
 // asks of this is that the gesture asks for no build at all
 // (TestFingerDragAsksForNoBuild says so); this is what a frame of it costs.
 func benchTouchMove(b *testing.B, n int) {
-	app, v, tt := benchView(b, n)
-	tab := app.store.Categories[0].GUID
-	held := *app.store.Categories[0].Slots[0]
-	v.touchGrab = &touchGrab{kind: touchGrabItem, guid: held, slot: 0, tab: tab}
-	v.touchState = touchArmed
-	v.noteTouch()
+	_, _, tt := benchView(b, n)
+	tt.Frame()
+	cell, ok := tt.Find("A rather longer program name 0")
+	if !ok {
+		b.Fatal("no first cell")
+	}
+	fingerDown(tt, ui.Point{X: cell.X + cell.W/2, Y: cell.Y + cell.H/2})
+	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 	at := []ui.Point{{X: 60, Y: 120}, {X: 150, Y: 120}}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		p := at[i%2]
-		// What the platform sends for a finger that moves: a precise scroll.
-		v.onFingerScroll(ui.ScrollEvent{X: p.X, Y: p.Y, DY: 2, Precise: true})
+		tt.FingerMove(at[i%2])
 		tt.Frame()
 	}
 }

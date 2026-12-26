@@ -3266,6 +3266,51 @@ func TestViewFileDragMarksClear(t *testing.T) {
 	}
 }
 
+// TestSetBusyDoesNotRebuildView 验证忙碌条由信号绑定：开始或结束一个后台任务只改底部
+// 这条，不重建整棵树（拖拽文件添加条目时以前会连着重建几次，画面闪一下）。
+func TestSetBusyDoesNotRebuildView(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 520)
+	tt.Frame()
+	rev := v.structRev.Peek()
+	app.setBusy("Adding files")
+	if got := v.structRev.Peek(); got != rev {
+		t.Fatalf("setting the busy line must not rebuild, rev %d to %d", rev, got)
+	}
+	tt.Frame()
+	if !tt.HasText("Adding files") {
+		t.Fatalf("the busy line must show, texts %q", tt.Texts())
+	}
+	app.setBusy("")
+	if got := v.structRev.Peek(); got != rev {
+		t.Fatalf("clearing the busy line must not rebuild, rev %d to %d", rev, got)
+	}
+	tt.Frame()
+	if tt.HasText("Adding files") {
+		t.Fatalf("the busy line must hide, texts %q", tt.Texts())
+	}
+}
+
+// TestViewAddFileRebuildsOnce 验证添加文件只重建一次：写入自己的数据文件后，
+// 监听器看到的是自己的写入，不该再重建一遍。
+func TestViewAddFileRebuildsOnce(t *testing.T) {
+	app, v, tt := newTestView(t, 720, 520)
+	tt.Frame()
+	file := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(file, []byte("note"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rev := v.structRev.Peek()
+	app.addPaths([]string{file}, app.store.Categories[0].GUID)
+	app.handleStoreFileEvent() // what the watcher delivers for the app's own write
+	tt.Frame()
+	if got := v.structRev.Peek(); got != rev+1 {
+		t.Fatalf("adding one file must rebuild once, rev %d to %d", rev, got)
+	}
+	if !tt.HasText("note") {
+		t.Fatalf("the added file must show, texts %q", tt.Texts())
+	}
+}
+
 // TestViewBrowseIconImportsToCustomIcons 验证在图标字段里浏览选择的文件会立刻
 // 复制进 custom-icons，字段显示的是相对路径而不是用户的原文件。
 func TestViewBrowseIconImportsToCustomIcons(t *testing.T) {

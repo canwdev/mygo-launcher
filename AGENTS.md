@@ -81,8 +81,9 @@ GOOS=linux go build -o build/launcher-linux ./src   # _other.go 桩必须能编�
   （`src/open_dialog_windows.go`）：MyGo 的会解引用 `.lnk`，让快捷方式变成目标程序并丢参数。
 - `app.win` 在 `WhenReady` 之前和测试里都是 nil，窗口操作统一走 `app.dispatch` /
   `App.refresh` / `minimize` / `restore`。`App.refresh` 会请窗口重建一次视图（`win.Update`
-  里 `view.refresh`）——`Invalidate` 在 1.0 只重画、不再跑视图，运行状态、忙碌条等结构变化靠
-  这一次重建；消息条走 posted 的 `flushToasts`（body 里不能写信号）。
+  里 `view.refresh`）——`Invalidate` 在 1.0 只重画、不再跑视图，运行状态等结构变化靠这一次
+  重建；忙碌条走 `v.busy` 信号（`App.setBusy` 只写它，不重建），消息条走 posted 的
+  `flushToasts`（body 里不能写信号）。文件监听到自己的写入或没变化时不要 `refresh()`。
 - **测试的 Tester 打开了就是一个窗口**：同一个 view 上同时有两棵在跑的树时，消息条只被先建的
   那棵取走。换 Tester 前先 `tt.Close()`（`view_test.go` 的 `TestItemMenuReportsMissingFileActions`）。
 - **样式状态只能是常量**：`s.Hover(...)`、`s.Pressed(...)`、`s.Enter(...)` 里的属性必须是常量，
@@ -256,20 +257,20 @@ Windows 11 在窗口背后画系统材质（Mica、Acrylic）；Win10 没有，M
 - `page` 挂 `OnScroll(v.wheelScroll)`：开启「滚轮切换页面」时竖直滚轮被吃掉并切页，Shift
   则滚动网格；一次事件最多切一页。指针停在胶囊上滚轮切页时，用 `hoverIgnoredTab` 压掉它的
   200ms 悬停切换。
-- **手指不是滚轮**：手指一落地就记进 `touchIDs`，`wheelScroll` 交给 `onFingerScroll`——平台把
-  手指的移动只发成精确滚动，所以有手指时竖直滚动留给网格、不切页；`turnPage` 直接看 `touchIDs` /
-  `touchHolds` 决定不切页（触摸事件先到，细节见 `docs/TOUCH.md`）。
-  手指停住时胶囊不按悬停切页（`restOnChip` 看 `touchHolds`）。测试里别用 `Tester.FingerDown`
-  （会为整个测试进程打开 MyGo 的移动端触摸路径），用 `Tester.Touch(id, ui.TouchBegan/Moved/
-  Ended, p)` 加 `Scroll`；手指被系统带走用 `tt.Touch(id, ui.TouchCanceled, p)`，
-  `Tester.FingerCancel()` 发的那次到底层收不到。
-- **触屏拖拽**（`src/view_touch.go`）：平台把手指的移动只发成滚动，`Drag`/`Dragged` 收不到指针
-  移动，所以条目和页面胶囊由启动器自己的手势拖（`touchGrab` 的 kind 分两者）：跟上一根手指 →
-  按住 500ms 武装并记下源格或源胶囊 → 移动满 8 DIP 开始拖（`onFingerScroll` 吃掉滚动，网格和
-  胶囊条都不滚）→ 抬手走 `dropDragged`/`moveItemToTab`（条目）或 `moveTab`（胶囊）。武装的阈值
-  和 MyGo 补右键的相同，所以按住松手仍是平台开的菜单，按住移动才是拖。手势的状态全在 `touch`
-  信号里（`touchGrab`/`touchDrag`），拖动副本是绑信号的自绘 `ui.Overlay`；落点用 `cellRect` /
-  `tabRects` 算，不读 `Bounds()`。
+- **手指不是滚轮**：Windows 上 MyGo 把每根手指同时发成原始 `Touch` 事件和 `Touch: true` 的
+  指针事件，移动由 MyGo 的触摸引擎直接滚 `ScrollView`，不再产生精确滚动事件；`page.OnTouch`
+  只把手指记进 `touchIDs` / `touchHolds`，供滚轮切页兜底（`turnPage`、`wheelScroll` 的
+  `Precise && touchHolds`）和 `restOnChip` / `restOnChipAgain` 抑制悬停切页（细节见
+  `docs/TOUCH.md`）。测试用 `src/view_touch_test.go` 的 `fingerDown/Move/Up/Cancel`（原始
+  `Tester.Touch` 加 `Tester.FingerDown/Move/Up/Cancel`，模拟后端同时发的两套事件）；按住不动
+  要 `tt.Advance(600ms)`。
+- **触屏拖拽走 MyGo Drag**：条目、空白格、页面胶囊按住 500ms 由 MyGo 的触摸引擎抬起 `Drag` 源，
+  移动与松手走普通 `Drag` / `OnDrop`（和鼠标同一条路径，`dragSource`、`dragMark`、
+  `chipDragging`、`chipOver` 照常工作），原地松手打开右键菜单；拖动副本由 MyGo 画，落点几何仍用
+  `cellRect` / `tabRects`。**别只用 `OnPointer` 做按下通知**：有 `OnPointer` 的元素会被触摸引擎当成
+  跟随手指，挡住 `ScrollView` 滑动和长按拖动；按下的副作用用 `OnPress`，右键菜单用
+  `ContextMenu`（文件夹面板行的 shell 菜单挂在空构建器上排进 `later`）。`src/view_touch.go` 只剩
+  `onTouch` 记账；胶囊条末尾的空白落点挂在 `nav` 的 `dragTab` 拖放回调上。
 
 ### 键盘与 Tooltip
 
@@ -556,9 +557,10 @@ API。所以回调必须做成包级变量（`src/running_windows.go` 的 `enumW
 - 状态已经是信号的（`v.editIcon`、`v.runtimeMinutes`、`v.searchQuery`、各 `*Open`）用
   `.Set(…)` 写、`.Peek()` 读，不要再写普通字段。
 - `Tester` 的 1.0 写法：`Access`→`AccessNamed`、`Move`→`MoveTo`、`ClickAt`/`Press`/`Release`/
-  `Scroll`/`Wheel`/`Touch` 收 `ui.Point`、`SetSize`→`Resize`；手指用
-  `Touch(id, ui.TouchBegan/Moved/Ended, p)`，别用 `FingerDown`（会给整个测试进程打开移动端
-  触摸路径），手指被系统带走用 `Touch(id, ui.TouchCanceled, p)`（`FingerCancel()` 收不到）。
+  `Scroll`/`Wheel`/`Touch` 收 `ui.Point`、`SetSize`→`Resize`；手指事件用 helper
+  `fingerDown/Move/Up/Cancel`（原始 `Tester.Touch` 加 `Tester.FingerDown/Move/Up/Cancel`），
+  只发 `Touch` 到不了 MyGo 的触摸引擎。滚轮滚动的测试在点击被滚到的控件前先
+  `for tt.Animating() { tt.Frame() }` 再补一帧。
 - 输入框的 placeholder 不进 `Texts()`，要读无障碍树（`AccessByRole(ui.RoleTextField, "")` 的
   `Placeholder`）；label 与控件同名时用 `AccessNamed`。
 - 拖动用 `PressButton` / `MoveTo` / `ReleaseButton`（或 `Drag`）；`tt.Type` 是追加。

@@ -273,9 +273,15 @@ func (a *App) storeFileEventMessages() []string {
 	return msgs
 }
 
-// handleStoreFileEvent applies edits from outside and tells the user.
+// handleStoreFileEvent applies edits from outside and tells the user. The
+// watcher also sees the app's own writes; when neither file changed, there is
+// nothing to redraw and the view is left alone.
 func (a *App) handleStoreFileEvent() {
-	for _, msg := range a.storeFileEventMessages() {
+	msgs := a.storeFileEventMessages()
+	if len(msgs) == 0 {
+		return
+	}
+	for _, msg := range msgs {
 		a.notify(msg)
 	}
 	a.refresh()

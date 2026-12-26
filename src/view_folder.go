@@ -323,12 +323,14 @@ func (v *view) folderRow(entry folderEntry) {
 		// the panel is not changed while its rows build.
 		v.later(func() { v.chooseFolderEntry(entry) })
 	})
-	row.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind != ui.PointerPress || ev.Button != 1 || !canUseShellActions(entry.path) {
+	// The right-click menu is the shell's own, as in Explorer. The builder adds
+	// no items of its own: it only queues the shell menu, so MyGo shows no
+	// empty menu of its own. It blocks until closed; the panel then reads the
+	// folder again, for a rename or a delete.
+	row.ContextMenu(func(*ui.Menu) {
+		if !canUseShellActions(entry.path) {
 			return
 		}
-		// The shell's own menu, as in Explorer. It blocks until closed; the
-		// panel then reads the folder again, for a rename or a delete.
 		path, dir := entry.path, v.folderDir
 		v.later(func() {
 			v.app.dispatch(func() {

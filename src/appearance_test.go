@@ -507,6 +507,12 @@ func TestSettingsPageKeepsItsScroll(t *testing.T) {
 	settings.Frame()
 
 	settings.Wheel(ui.Point{X: 500, Y: 300}, 0, 600, false, 0)
+	// MyGo's wheel scrolls smoothly now: let its glide reach the end before
+	// pressing what it scrolled to.
+	for settings.Animating() {
+		settings.Frame()
+	}
+	settings.Frame()
 	st := v.settingsScrollOf("appearance")
 	if st.Y() == 0 {
 		t.Fatalf("the page must scroll, Y=%v MaxY=%v", st.Y(), st.MaxY())
